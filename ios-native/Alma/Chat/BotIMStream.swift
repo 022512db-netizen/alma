@@ -113,6 +113,24 @@ enum BotIMLayout {
         return m.imHasContent || !m.imHerdrChats.isEmpty
     }
 
+    /// A room's face and the gap after it.
+    static let face: CGFloat = 24
+    static let faceGap: CGFloat = 8
+    /// What stays clear beside a bot's bubble, and beside your own: the main
+    /// conversation's (PersonalBubble, UserRow).
+    static let clearTheirs: CGFloat = 40
+    static let clearMine: CGFloat = 48
+
+    /// A bubble's widest in a column this wide: as wide as the main
+    /// conversation's, less the face in a room. It was 72% of the column, so
+    /// on a phone a short reply took a line more than the same words in the
+    /// main conversation (X: @zzzjjyxx). Nil before the column is measured.
+    static func maxBubble(column: CGFloat, side: Side, face hasFace: Bool) -> CGFloat? {
+        guard column > 0 else { return nil }
+        let clear = side == .mine ? clearMine : clearTheirs + (hasFace ? face + faceGap : 0)
+        return max(0, column - clear)
+    }
+
     /// The clock a pause is marked with, in the reader's own format.
     static func label(_ date: Date) -> String {
         date.formatted(date: .omitted, time: .shortened)
@@ -215,8 +233,8 @@ struct BotIMRow: View {
     /// The Select Text sheet, from the long-press menu's Select Text or Quote….
     @State private var selecting = false
 
-    /// The transcript's width, to cap a bubble at 72% of it. Measured in a
-    /// background so it never takes part in the cell's own sizing.
+    /// The transcript's width, which a bubble's widest comes from. Measured in
+    /// a background so it never takes part in the cell's own sizing.
     @State private var column: CGFloat = 0
 
     /// Bubble text: 14pt on a 1.5 line height (SF sets 14pt at about 16.7,
@@ -225,12 +243,13 @@ struct BotIMRow: View {
     private static let lineSpacing: CGFloat = 4
     private static let padH: CGFloat = 12
     private static let padV: CGFloat = 8
-    private static let avatar: CGFloat = 24
+
+    /// A room's bubble with a face, or the room for one, beside it.
+    private var hasFace: Bool { info.kind == .room && info.author != nil }
 
     /// A bubble's widest, and how wide a picture inside it may be.
     private var maxBubble: CGFloat? {
-        let w = column - 2 * Theme.Spacing.gutter
-        return w > 0 ? w * 0.72 : nil
+        BotIMLayout.maxBubble(column: column - 2 * Theme.Spacing.gutter, side: info.side, face: hasFace)
     }
     private var maxContent: CGFloat? {
         maxBubble.map { max(80, $0 - 2 * Self.padH) }
@@ -261,7 +280,7 @@ struct BotIMRow: View {
                     .padding(.bottom, 8)
                     .accessibilityAddTraits(.isHeader)
             }
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 0) {
                 if info.side == .theirs {
                     avatarColumn
                     bubbleColumn
@@ -330,13 +349,16 @@ struct BotIMRow: View {
     /// of it beside the rest, so the group's bubbles line up.
     @ViewBuilder
     private var avatarColumn: some View {
-        if info.kind == .room, info.author != nil {
-            if info.groupHead, let author = info.author {
-                BotAvatarCircle(avatar: author.avatar, fallback: author.slug.isEmpty ? author.name : author.slug,
-                                colorHex: author.color, size: Self.avatar)
-            } else {
-                Color.clear.frame(width: Self.avatar, height: 1)
+        if hasFace {
+            SwiftUI.Group {
+                if info.groupHead, let author = info.author {
+                    BotAvatarCircle(avatar: author.avatar, fallback: author.slug.isEmpty ? author.name : author.slug,
+                                    colorHex: author.color, size: BotIMLayout.face)
+                } else {
+                    Color.clear.frame(width: BotIMLayout.face, height: 1)
+                }
             }
+            .padding(.trailing, BotIMLayout.faceGap)
         }
     }
 
@@ -403,6 +425,8 @@ struct BotIMRow: View {
                     .lineSpacing(Self.lineSpacing)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    // The chat's water passes here too, as through its Markdown.
+                    .sendRippleLeaf()
             }
         }
         .padding(.horizontal, Self.padH)

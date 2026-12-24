@@ -377,6 +377,54 @@ final class BotIMStreamTests: XCTestCase {
         }
     }
 
+    /// A bubble is as wide as the main conversation's: 40pt clear beside a
+    /// reply, 48 beside your own, and a room's face comes off the bubble, not
+    /// off the edge (X: @zzzjjyxx; it was 72% of the column).
+    func testBubbleIsAsWideAsTheMainConversations() {
+        let column: CGFloat = 402 - 32
+        XCTAssertEqual(BotIMLayout.maxBubble(column: column, side: .theirs, face: false), 330)
+        XCTAssertEqual(BotIMLayout.maxBubble(column: column, side: .mine, face: false), 322)
+        XCTAssertEqual(BotIMLayout.maxBubble(column: column, side: .theirs, face: true), 298)
+        XCTAssertEqual(BotIMLayout.maxBubble(column: 20, side: .theirs, face: true), 0)
+        XCTAssertNil(BotIMLayout.maxBubble(column: 0, side: .theirs, face: false))
+    }
+
+    /// The same words in the main conversation, a bot DM and a bot room, for
+    /// the eye: /tmp/bot-im-md/bot-im-width-{light,dark}.png on the
+    /// simulator's host. The bubbles end on one line.
+    func testBubbleWidthShots() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let dir = "/tmp/bot-im-md"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let words = "明天上午十点前把周报发给我就行，重点写这周上线的两个功能和还没解决的问题，其他的可以简单带过，不用太长。"
+        let dm = [message("u1", 0, role: "user", text: words), message("b1", 20, text: words)]
+        let room = [message("b2", 0, botId: "designer", botName: "Designer", text: words),
+                    message("b3", 20, botId: "designer", botName: "Designer", text: words)]
+        let dmRows = BotIMLayout.rows(for: dm, kind: .dm)
+        let roomRows = BotIMLayout.rows(for: room, kind: .room)
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = UIWindow(windowScene: scene)
+            window.overrideUserInterfaceStyle = style
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 780)
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                Text(words).font(.system(size: 14)).lineSpacing(4).modifier(PersonalBubble())
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                ForEach(Array(zip(dmRows, dm)), id: \.0.messageId) { row, m in BotIMRow(info: row, message: m) }
+                ForEach(Array(zip(roomRows, room)), id: \.0.messageId) { row, m in BotIMRow(info: row, message: m) }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Personal.page))
+            window.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            window.layoutIfNeeded()
+            let img = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try? img.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-im-width-\(style == .dark ? "dark" : "light").png"))
+            window.isHidden = true
+        }
+    }
+
     /// A reply in a bot DM carries the message it answers at the top of its
     /// bubble, and a bubble with emoji on it shows them under it:
     /// /tmp/bot-im-md/bot-dm-actions-{light,dark}.png on the simulator's host.
