@@ -2547,6 +2547,12 @@ class AppModel {
                 if (tid != null && visibleThread?.threadId != tid) failedReplies = failedReplies + tid
             }
             "settings_changed" -> scope.launch { refreshSettings() }
+            // A provider or one of its models was changed on the computer:
+            // the list to pick from, and the window the ring counts against.
+            "providers_changed" -> {
+                scope.launch { refreshModels() }
+                refreshContextUsage()
+            }
             "subagent_message_added", "subagent_message_delta" -> {
                 val ctx = e.data["context"]
                 val tid = ctx?.get("threadId")?.string ?: e.threadId

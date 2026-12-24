@@ -2485,6 +2485,11 @@ final class AppModel {
             }
         case "settings_changed":
             Task { await refreshSettings() }
+        case "providers_changed":
+            // A provider or one of its models was changed on the computer:
+            // the list to pick from, and the window the ring counts against.
+            Task { await refreshModels() }
+            refreshContextUsage()
         case "subagent_message_added", "subagent_message_delta":
             let ctx = e.data["context"]
             let tid = ctx?["threadId"]?.string ?? e.threadId

@@ -52,6 +52,9 @@ type Service struct {
 	Admit     func(c *wshub.Client) bool
 
 	Channel *wshub.Channel
+	// Changed is called after every frame Go sends on /ws/providers: the
+	// phones have no socket there and hear of it over /ws/threads.
+	Changed func()
 
 	// TestModel builds the model POST /api/providers/:id/test calls (B43);
 	// nil leaves the route to Node. TestInternal and Now are for tests.
@@ -144,6 +147,9 @@ func (s *Service) broadcast(typ string, data any) {
 	m.Set("data", data)
 	m.Set("timestamp", timestamp(time.Now()))
 	s.Channel.Broadcast(jsonx.Marshal(m), nil)
+	if s.Changed != nil {
+		s.Changed()
+	}
 }
 
 func isPluginProvider(id string) bool { return strings.HasPrefix(id, "plugin:") }

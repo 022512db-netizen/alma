@@ -1959,6 +1959,19 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
+	if s.Providers != nil {
+		// A phone's model list and the ring in its composer follow a change
+		// made on the computer, such as a model's context window
+		// (Discord: Blues). One word for a burst of changes.
+		s.Providers.Changed = later(300*time.Millisecond, func() {
+			if s.Threads == nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.Threads.Broadcast(ctx, "providers_changed", map[string]any{}, nil)
+		})
+	}
 	{
 		// Sync project sort / order settings changes to mobile clients over /ws/threads
 		// (mobile opens /ws/threads rather than /ws/settings; Discord: 不想睡觉).
@@ -2493,6 +2506,9 @@ func (s *Server) syncBroadcast(channel string, msg []byte) bool {
 		return false
 	}
 	ch.Broadcast(msg, nil)
+	if channel == "providers" && s.Providers.Changed != nil {
+		s.Providers.Changed()
+	}
 	return true
 }
 
