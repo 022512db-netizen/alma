@@ -65,19 +65,32 @@ struct ComposerBarLayout: Layout {
         return Row(proposals: proposals, widths: widths, height: height)
     }
 
+    /// The field at its own height, or, where the page has less room than
+    /// that, in what is left: its words scroll, and the buttons stay in the
+    /// bar (iPhone Duo's outer screen, the keyboard up and a photo attached:
+    /// send hung out of the card).
+    private func fit(_ field: LayoutSubview, width: CGFloat, room: CGFloat?) -> (proposal: ProposedViewSize, height: CGFloat) {
+        let own = ProposedViewSize(width: width, height: nil)
+        let height = field.sizeThatFits(own).height
+        guard let room, height > room + 0.5 else { return (own, height) }
+        let less = ProposedViewSize(width: width, height: max(0, room))
+        return (less, field.sizeThatFits(less).height)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let field = subviews.first else { return .zero }
         let buttons = subviews.dropFirst().map { $0.sizeThatFits(.unspecified) }
         let buttonsHeight = buttons.map(\.height).max() ?? 0
         let width = proposal.width ?? 320
         if card {
-            let fh = field.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
             let r = row(width: width, buttons: Array(subviews.dropFirst()))
-            return CGSize(width: width, height: fh + (buttons.isEmpty ? 0 : rowGap + r.height))
+            let under = buttons.isEmpty ? 0 : rowGap + r.height
+            let fh = fit(field, width: width, room: proposal.height.map { $0 - under }).height
+            return CGSize(width: width, height: fh + under)
         }
         // A slot with nothing in it (send, between sends) takes no spacing.
         let taken = buttons.reduce(0) { $0 + $1.width + ($1.width > 0 ? spacing : 0) }
-        let fh = field.sizeThatFits(ProposedViewSize(width: max(0, width - taken), height: nil)).height
+        let fh = fit(field, width: max(0, width - taken), room: proposal.height).height
         return CGSize(width: width, height: max(fh, buttonsHeight))
     }
 
@@ -85,8 +98,10 @@ struct ComposerBarLayout: Layout {
         guard let field = subviews.first else { return }
         let buttons = Array(subviews.dropFirst())
         if card {
-            field.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
             let r = row(width: bounds.width, buttons: buttons)
+            let under = buttons.isEmpty ? 0 : rowGap + r.height
+            field.place(at: bounds.origin, anchor: .topLeading,
+                        proposal: fit(field, width: bounds.width, room: bounds.height - under).proposal)
             // The rest on the right, from send leftwards; the leading ones
             // (+, then a conversation's tools) left to right.
             var x = bounds.maxX
@@ -114,7 +129,7 @@ struct ComposerBarLayout: Layout {
             left += size.width + (size.width > 0 ? spacing : 0)
         }
         let fieldWidth = max(0, x - left)
-        let fh = field.sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil)).height
+        let fh = fit(field, width: fieldWidth, room: bounds.height).height
         field.place(at: CGPoint(x: left, y: bounds.maxY - fh), anchor: .topLeading,
                     proposal: ProposedViewSize(width: fieldWidth, height: fh))
     }

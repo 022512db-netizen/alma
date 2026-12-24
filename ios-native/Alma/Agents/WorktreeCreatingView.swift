@@ -488,39 +488,14 @@ struct WorktreeCreatingView: View {
                         withAnimation(Motion.snappy) { proxy.scrollTo("wt-card", anchor: .bottom) }
                     }
                 }
-            } else if !c.inWorktree {
-                // A chat in the workspace's own folder: nothing to explain,
-                // the agent's mark and the composer say it.
-                VStack(spacing: 10) {
-                    if let agent = c.agent {
-                        Image(agent.image)
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 28, height: 28)
-                            .foregroundStyle(Theme.Text.secondary.opacity(0.75))
-                    }
-                    Text("New chat")
-                        .font(.headline)
-                        .foregroundStyle(Theme.Text.primary)
-                }
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { focusRequest += 1 }
             } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.branch")
-                        .font(.title3)
-                        .foregroundStyle(Theme.Text.secondary.opacity(0.75))
-                    Text("New worktree chat")
-                        .font(.headline)
-                        .foregroundStyle(Theme.Text.primary)
-                    Text(readyDetail(c))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 320)
+                // The words give their room up to the composer: iPhone Duo's
+                // outer screen has little left with the keyboard up and a
+                // photo attached.
+                ViewThatFits(in: .vertical) {
+                    hint(c)
+                    hintTitle(c)
+                    Color.clear
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -531,6 +506,43 @@ struct WorktreeCreatingView: View {
         .animation(Motion.snappy, value: c.pendingPrompt != nil)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerBar(c)
+        }
+    }
+
+    private func hintTitle(_ c: WorktreeCreation) -> some View {
+        Text(c.inWorktree ? "New worktree chat" : "New chat")
+            .font(.headline)
+            .foregroundStyle(Theme.Text.primary)
+    }
+
+    @ViewBuilder
+    private func hint(_ c: WorktreeCreation) -> some View {
+        if c.inWorktree {
+            VStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.title3)
+                    .foregroundStyle(Theme.Text.secondary.opacity(0.75))
+                hintTitle(c)
+                Text(readyDetail(c))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+            }
+        } else {
+            // A chat in the workspace's own folder: nothing to explain, the
+            // agent's mark and the composer say it.
+            VStack(spacing: 10) {
+                if let agent = c.agent {
+                    Image(agent.image)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 28, height: 28)
+                        .foregroundStyle(Theme.Text.secondary.opacity(0.75))
+                }
+                hintTitle(c)
+            }
         }
     }
 

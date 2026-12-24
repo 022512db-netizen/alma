@@ -133,6 +133,15 @@ struct DevHerdrSurface: View {
                     }
                     guard let agents = app.agentFleet(only: nil), let w = agents.snapshot.workspace(ws) else { return }
                     AgentsHomeView.devStart(.claude, in: w, agents: agents, app: app)
+                    // ALMA_DEV_HERDR_NEWTAB_PHOTO=1: a photo already on it.
+                    guard env["ALMA_DEV_HERDR_NEWTAB_PHOTO"] == "1" else { return }
+                    let photo = UIGraphicsImageRenderer(size: CGSize(width: 192, height: 192)).image { c in
+                        UIColor.systemTeal.setFill()
+                        c.fill(CGRect(x: 0, y: 0, width: 192, height: 192))
+                    }
+                    for c in WorktreeCreations.shared.items.values where c.attachments.isEmpty {
+                        c.attachments = [.init(thumbnail: photo, path: "/tmp/photo.jpg")]
+                    }
                 }
             }
             // ALMA_DEV_HERDR_STARTING=<n>[:fail]: a new worktree chat whose

@@ -19,7 +19,8 @@ struct AgentComposerCard<Content: View>: View {
         ComposerBarLayout(card: true) { content() }
             .composerGlassContainer(spacing: 4)
             .padding(8)
-            .frame(minHeight: 52)
+            // No minHeight here: on a short page it let the card be squashed
+            // to that, under its own field and buttons, which hung out.
             // Not interactive glass: it would swell under an open menu and
             // take the taps on its lowest row (see AttachMenuButton).
             .composerGlassPiece(shape, id: "bar", in: glassSpace)

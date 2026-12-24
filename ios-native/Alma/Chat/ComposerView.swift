@@ -671,7 +671,8 @@ struct ComposerView: View {
         }
         .composerGlassContainer(spacing: Self.blend)
         .padding(pieces ? 0 : 8)
-        .frame(minHeight: pieces ? Self.pieceSize : 52)
+        // None for a card, which is taller (see AgentComposerCard).
+        .frame(minHeight: pieces ? Self.pieceSize : card ? nil : 52)
         .background {
             HoldToTalkPanelAnchor(active: hold != nil, aim: holdAim, sending: hold == .sending, polishing: holdPolishing,
                                   settledWords: holdSettled, dictation: dictation,
