@@ -57,6 +57,9 @@ type cvIndT struct {
 	todoOpen, todoAll, todoSeen bool
 	planOpen, planAll, planSeen bool
 
+	// The step each open list last brought into view ("" while closed).
+	todoAt, planStep string
+
 	plan     *api.CVIndPlan
 	planAt   int64
 	planBusy bool
@@ -144,6 +147,7 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 func (a *App) cvIndMount(id string, t *cvIndT) {
 	t.rt, t.hasRT = nil, false
 	t.todoSeen, t.planSeen = false, false
+	t.todoAt, t.planStep = "", ""
 	t.recipes, t.sugg, t.dlgOpen = nil, nil, false
 	a.cvIndFetchPlan(id, false)
 	a.cvBannerFetch(id)
@@ -294,6 +298,32 @@ func cvIndCollapse(c *ui.Context, key string, open bool, fn func()) {
 	}
 }
 
+// cvIndListMax is the most an open list takes over the composer: a plan of
+// a hundred steps scrolls in it, and the chat keeps the rest of the window.
+func cvIndListMax(c *ui.Context) float32 {
+	_, wh := c.Size()
+	return min(max(wh*0.32, 96), 300)
+}
+
+// cvIndAhead is how many steps after the current one come into view with
+// it.
+const cvIndAhead = 2
+
+// cvIndBring is whether an open list has a new current step to bring into
+// view: on opening, and as the work moves on, but not under the pointer of
+// someone reading the list.
+func cvIndBring(at *string, open bool, cur string, list ui.Element) bool {
+	if !open {
+		*at = ""
+		return false
+	}
+	if cur == "" || cur == *at || (*at != "" && list.Hovered()) {
+		return false
+	}
+	*at = cur
+	return true
+}
+
 // cvIndCard is rounded-lg border border-border/50 bg-muted/30
 // overflow-hidden mb-2.
 func cvIndCard(c *ui.Context, p *theme.Palette, key string) ui.Element {
@@ -308,7 +338,7 @@ func cvIndText(c *ui.Context, s string, size, lh float32, col ui.Color) ui.Eleme
 // ---- TodoListIndicator ----
 
 func (a *App) cvTodoList(c *ui.Context, p *theme.Palette, id string, t *cvIndT, todos []api.CVIndTodo, generating bool) {
-	done := 0
+	done, at := 0, -1
 	var current *api.CVIndTodo
 	for i := range todos {
 		switch todos[i].Status {
@@ -316,7 +346,7 @@ func (a *App) cvTodoList(c *ui.Context, p *theme.Palette, id string, t *cvIndT, 
 			done++
 		case "in_progress":
 			if current == nil {
-				current = &todos[i]
+				current, at = &todos[i], i
 			}
 		}
 	}
@@ -384,11 +414,20 @@ func (a *App) cvTodoList(c *ui.Context, p *theme.Palette, id string, t *cvIndT, 
 			})
 		})
 		cvIndCollapse(c, "cvind-todo-list", open, func() {
-			ui.Column(c).Padding(0, 9.75, 9.75, 9.75).Gap(2.5).Children(func() {
+			list := ui.Scroll(c.Key("cvind-todo-sc")).MaxHeight(cvIndListMax(c)).Padding(0, 9.75, 9.75, 9.75).Gap(2.5)
+			cur := ""
+			if at >= 0 {
+				cur = strconv.Itoa(at)
+			}
+			bring := cvIndBring(&t.todoAt, open, cur, list)
+			list.Children(func() {
 				for i := range todos {
 					td := &todos[i]
 					active := td.Status == "in_progress"
-					row := ui.Row(c.Key(i)).AlignItems(ui.Start).Gap(6.5).Padding(3, 5).Radius(radiusSm)
+					row := ui.Row(c.Key(i)).AlignItems(ui.Start).Gap(6.5).Padding(3, 5).Radius(radiusSm).Shrink(0)
+					if bring && (i == at || i == min(at+cvIndAhead, len(todos)-1)) {
+						row.ScrollIntoView()
+					}
 					if active {
 						row.Background(p.Foreground.Alpha(0.045))
 					}
@@ -527,17 +566,45 @@ func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating
 			})
 		}
 		cvIndCollapse(c, "cvind-plan-graph", open, func() {
-			ui.Column(c).Padding(3.25, 13, 9.75, 13).Gap(9.75).Children(func() {
+			list := ui.Scroll(c.Key("cvind-plan-sc")).MaxHeight(cvIndListMax(c)).Padding(3.25, 13, 9.75, 13).Gap(9.75)
+			cur := ""
+			if pl.Current != nil {
+				cur = pl.Current.ID
+			}
+			var bring [2]*api.CVIndPlanBlock
+			if cvIndBring(&t.planStep, open, cur, list) {
+				bring = cvPlanNear(pl, cur)
+			}
+			list.Children(func() {
 				for i := range pl.Tasks {
-					a.cvPlanTask(c, p, &pl.Tasks[i], generating)
+					a.cvPlanTask(c, p, &pl.Tasks[i], generating, bring)
 				}
 			})
 		})
 	})
 }
 
-func (a *App) cvPlanTask(c *ui.Context, p *theme.Palette, task *api.CVIndPlanTask, generating bool) {
-	ui.Column(c).Children(func() {
+// cvPlanNear is the plan's step ref and the one cvIndAhead after it (the
+// last, when it has fewer), across its tasks.
+func cvPlanNear(pl *api.CVIndPlan, ref string) (near [2]*api.CVIndPlanBlock) {
+	left := -1
+	for i := range pl.Tasks {
+		for j := range pl.Tasks[i].Blocks {
+			bl := &pl.Tasks[i].Blocks[j]
+			switch {
+			case left < 0 && bl.Ref == ref:
+				near[0], left = bl, cvIndAhead
+			case left > 0:
+				near[1] = bl
+				left--
+			}
+		}
+	}
+	return near
+}
+
+func (a *App) cvPlanTask(c *ui.Context, p *theme.Palette, task *api.CVIndPlanTask, generating bool, bring [2]*api.CVIndPlanBlock) {
+	ui.Column(c).Shrink(0).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6.5).Margin(0, 0, 4.875, 0).Children(func() {
 			dot := ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Shrink(0)
 			switch task.Status {
@@ -562,14 +629,17 @@ func (a *App) cvPlanTask(c *ui.Context, p *theme.Palette, task *api.CVIndPlanTas
 		})
 		ui.Column(c).Padding(0, 0, 0, 11.375).Gap(4.875).Children(func() {
 			for j := range task.Blocks {
-				a.cvPlanBlock(c, p, &task.Blocks[j], generating)
+				row := a.cvPlanBlock(c, p, &task.Blocks[j], generating)
+				if bl := &task.Blocks[j]; bl == bring[0] || bl == bring[1] {
+					row.ScrollIntoView()
+				}
 			}
 		})
 	})
 }
 
-func (a *App) cvPlanBlock(c *ui.Context, p *theme.Palette, bl *api.CVIndPlanBlock, generating bool) {
-	ui.Row(c).AlignItems(ui.Start).Gap(6.5).Children(func() {
+func (a *App) cvPlanBlock(c *ui.Context, p *theme.Palette, bl *api.CVIndPlanBlock, generating bool) ui.Element {
+	return ui.Row(c).AlignItems(ui.Start).Gap(6.5).Children(func() {
 		icon := func(svg *ui.SVG, col ui.Color) { ui.Icon(c, svg).Size(13, 13).TextColor(col).Shrink(0) }
 		fg := p.MutedForeground
 		switch bl.Status {

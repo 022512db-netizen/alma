@@ -49,6 +49,36 @@ func TestMgRollRollsThenSettles(t *testing.T) {
 	}
 }
 
+// The words around a rolling count keep their spaces, the clock's too.
+func TestMgRollKeepsSpaces(t *testing.T) {
+	const text = "50 out of 100 tasks completed"
+	width := func(draw func(c *ui.Context)) float32 {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Row(c).Size(400, 30).Children(func() { draw(c) })
+		}, 400, 30)
+		tt.Frame()
+		r, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("no %q in %q", text, tt.Texts())
+		}
+		return r.W
+	}
+	fg := ui.Hex("#1c1c21")
+	plain := width(func(c *ui.Context) {
+		ui.Text(c, text).FontSize(14).LineHeight(1.4).FontFeatures("tnum").TextColor(fg)
+	})
+	for name, draw := range map[string]func(c *ui.Context){
+		"mgRoll": func(c *ui.Context) { mgRoll(c, "n", text, 14, 1.4, fg) },
+		"mgClock": func(c *ui.Context) {
+			mgClock(c, "n", c.Now(), func(time.Duration) string { return text }, func(time.Duration) time.Duration { return 0 }, 14, 1.4, fg)
+		},
+	} {
+		if w := width(draw); w < plain-6 || w > plain+6 {
+			t.Errorf("%s is %.1f wide, the plain text %.1f", name, w, plain)
+		}
+	}
+}
+
 // While it rolls, only the number paints again, on the endless
 // animations' grid (30 a second, 10 behind another app): the view is not
 // built for it. Its clock ticks for as long as an agent works, and a frame

@@ -6,6 +6,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// mgRollCellW is the width of a character's cell. A space alone is a line's
+// trailing space, 0 wide ("5 out of 9" read "5outof9"): it takes the room
+// it has between two others.
+func mgRollCellW(c *ui.Context, r rune, span func(string) ui.Span) float32 {
+	if r != ' ' {
+		w, _ := c.MeasureText(0, span(string(r)))
+		return w
+	}
+	with, _ := c.MeasureText(0, span("0 0"))
+	without, _ := c.MeasureText(0, span("00"))
+	return with - without
+}
+
 // mgRoll is a live number that rolls: a character that changes slides up
 // and out as the new one comes up from below, softened by a little blur,
 // so a ticking clock or count reads as one moving value rather than a
@@ -40,6 +53,7 @@ func mgRoll(c *ui.Context, key any, text string, size, lh float32, fg ui.Color) 
 	now := c.Now()
 	reduce := c.Preferences().ReduceMotion
 	h := size * lh
+	span := func(ch string) ui.Span { return ui.Span{Text: ch, Size: size, Features: "tnum", Color: fg} }
 	// One value to assistive tech, not a glyph per place mid-roll.
 	row.Height(h).Role(ui.RoleText).Label(text).Children(func() {
 		for i, r := range rs {
@@ -56,6 +70,10 @@ func mgRoll(c *ui.Context, key any, text string, size, lh float32, fg ui.Color) 
 			}
 			cell := ui.Box(c.Key(place)).Height(h).ClipY().Shrink(0)
 			if st.at.IsZero() {
+				if st.cur == ' ' {
+					cell.Width(mgRollCellW(c, ' ', span))
+					continue
+				}
 				cell.Children(func() {
 					ui.Text(c.Key("new"), string(st.cur)).FontSize(size).LineHeight(lh).FontFeatures("tnum").TextColor(fg).Role(ui.RoleNone)
 				})
@@ -64,8 +82,7 @@ func mgRoll(c *ui.Context, key any, text string, size, lh float32, fg ui.Color) 
 			// Rolling: the cell takes the new glyph's width, and paints the
 			// two glyphs where the roll has them as each frame paints.
 			cur, prev, at := string(st.cur), string(st.prev), st.at
-			span := func(ch string) ui.Span { return ui.Span{Text: ch, Size: size, Features: "tnum", Color: fg} }
-			w, _ := c.MeasureText(0, span(cur))
+			w := mgRollCellW(c, st.cur, span)
 			tick := d1ClockTickOf(c) // 100ms behind another app, as LoopFrame's
 			if d1Active(c) {
 				tick = time.Second / d1LoopFPS
@@ -129,7 +146,7 @@ func mgClock(c *ui.Context, key any, since time.Time, format func(time.Duration)
 	w := float32(0)
 	ws := make([]float32, len(shape)) // each place's, as mgRoll's text cells take it
 	for i, r := range shape {
-		ws[i], _ = c.MeasureText(0, span(string(r)))
+		ws[i] = mgRollCellW(c, r, span)
 		w += ws[i]
 	}
 	tick := d1ClockTickOf(c) // 100ms behind another app, as LoopFrame's
