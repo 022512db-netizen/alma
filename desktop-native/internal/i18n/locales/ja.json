@@ -5109,6 +5109,7 @@
         "autoWorktreeAllDescription": "すべての Git プロジェクトで新しいチャットを専用のワークツリーで開始します",
         "autoCleanupWorktrees": "終わったワークツリーを片付ける",
         "autoCleanupWorktreesDescription": "ワークツリーのチャットがすべてアーカイブまたは削除されたら、そのフォルダを削除します。ブランチは残り、未コミットの変更があるワークツリーは残します",
+        "chatsDir": "チャットのファイルの保存先",
         "worktreesDir": "ワークツリーの保存先",
         "worktreesDirChoose": "フォルダを選択…",
         "outputs": {

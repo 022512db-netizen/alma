@@ -5162,6 +5162,7 @@
         "autoWorktreeAllDescription": "Новые чаты в каждом Git-проекте начинаются в своём worktree",
         "autoCleanupWorktrees": "Убирать завершённые worktree",
         "autoCleanupWorktreesDescription": "Когда все чаты в worktree отправлены в архив или удалены, удалять его папку. Ветка остаётся, а worktree с незакоммиченными изменениями сохраняется",
+        "chatsDir": "Папка для чатов",
         "worktreesDir": "Папка для worktree",
         "worktreesDirChoose": "Выбрать папку…",
         "outputs": {

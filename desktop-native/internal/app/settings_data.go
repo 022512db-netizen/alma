@@ -3,10 +3,14 @@ package app
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,6 +51,7 @@ type dataSState struct {
 	cloudKnown                bool // cloudSyncEnabled !== null
 	cloudEnabled              bool
 	cloudDir                  string
+	cloudPick                 string // the folder picked while sync is off, sent with Enable
 	cloudBusy                 bool
 
 	// Export / import
@@ -97,6 +102,9 @@ func (a *App) dataSLoadCloud(st *dataSState) {
 				return
 			}
 			st.cloudEnabled = s.Enabled
+			if s.Enabled {
+				st.cloudPick = "" // the server's own now
+			}
 			st.cloudDir = ""
 			if s.SyncDir != nil {
 				st.cloudDir = *s.SyncDir
@@ -122,11 +130,16 @@ func (a *App) dataSCloudAction(st *dataSState, steps ...string) {
 		return
 	}
 	st.cloudBusy = true
-	client := a.client
+	client, dir := a.client, st.cloudPick
 	go func() {
 		var err error
 		for _, s := range steps {
-			if err = client.CloudSync(a.ctx, s); err != nil {
+			if s == "enable" {
+				err = client.CloudSyncEnable(a.ctx, dir)
+			} else {
+				err = client.CloudSync(a.ctx, s)
+			}
+			if err != nil {
 				break
 			}
 		}
@@ -138,6 +151,33 @@ func (a *App) dataSCloudAction(st *dataSState, steps ...string) {
 			a.dataSLoadCloud(st)
 		})
 	}()
+}
+
+// dataSCloudPicked puts the snapshot in dir: at once when sync is on, else
+// with the next Enable.
+func (a *App) dataSCloudPicked(st *dataSState, dir string) {
+	st.cloudPick = dataSCloudFolder(dir)
+	if st.cloudEnabled {
+		a.dataSCloudAction(st, "enable", "push-snapshot")
+	}
+}
+
+// dataSCloudFolder is dir, or AlmaSync in it when dir has a snapshot.json
+// that isn't Alma's: the first snapshot would replace it.
+func dataSCloudFolder(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "snapshot.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return dir
+	}
+	var snap struct {
+		Version   float64        `json:"version"`
+		CreatedAt string         `json:"createdAt"`
+		Settings  map[string]any `json:"settings"`
+	}
+	if err != nil || json.Unmarshal(b, &snap) != nil || snap.Version == 0 || snap.CreatedAt == "" || snap.Settings == nil {
+		return filepath.Join(dir, "AlmaSync")
+	}
+	return dir
 }
 
 func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
@@ -170,8 +210,17 @@ func (a *App) dataSCloudCard(c *ui.Context, p *theme.Palette, st *dataSState) {
 				})
 				ui.Text(c, T("settings.data.enableCloudSyncDesc", "")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
-				if st.cloudDir != "" {
-					ui.Text(c, st.cloudDir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgFieldY, 0, 0, 0)
+				if dir := cmp.Or(st.cloudPick, st.cloudDir); dir != "" {
+					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Margin(sgFieldY, 0, 0, 0).Children(func() {
+						ui.Text(c, dir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
+						if a.rcRemote() { // another computer's folder isn't one of this one's
+							return
+						}
+						if mgBtn(c.Key("dataS-cloud-dir"), p, btnOpt{V: btnGhost, Icon: siWsFolder, IconOnly: true, Disabled: st.cloudBusy || !st.cloudKnown,
+							Label: T("workspace.worktreesDirChoose", "Choose folder…")}).Clicked() {
+							a.pickFolder(func(dir string) { a.dataSCloudPicked(st, dir) })
+						}
+					})
 				}
 				ui.Text(c, "⚠️ "+T("settings.data.experimentalFeature", "Experimental Feature")).FontSize(textXs).LineHeight(lhXs).
 					TextColor(p.MutedForeground).Margin(sgFieldY, 0, 0, 0)

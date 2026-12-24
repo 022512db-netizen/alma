@@ -1976,6 +1976,18 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
+	if s.Registry.Enabled(workspaces.Group) {
+		// Another chat folder: the chats moved there with it follow.
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			if sessionRootSetting(previous) != sessionRootSetting(current) {
+				go s.Workspaces.FollowRoot(context.Background(), "")
+			}
+		}
+	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
 		// restartSettingsDependents' auto-archive line: a new
 		// chat.autoArchiveInactiveDays runs a pass at once.
@@ -2497,6 +2509,19 @@ func (s *Server) onNodeSettingsSync(msg []byte) {
 	}
 }
 
+// sessionRootSetting is general.sessionWorkspaceRoot as it is stored.
+func sessionRootSetting(o *jsonx.Object) string {
+	if o == nil {
+		return ""
+	}
+	g, ok := jsonx.AsObject(o.Val("general"))
+	if !ok {
+		return ""
+	}
+	root, _ := g.Val("sessionWorkspaceRoot").(string)
+	return strings.TrimSpace(root)
+}
+
 func projectSortUIChanged(previous, current *jsonx.Object) bool {
 	readUI := func(o *jsonx.Object, key string) string {
 		if o == nil {
@@ -2812,6 +2837,13 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() { // G45: the boot's initializeWeixinBot
 			if s.goReady(ctx) == nil {
 				s.WeixinBrain.Boot()
+			}
+		}()
+	}
+	if s.Workspaces != nil && s.Registry.Enabled(workspaces.Group) {
+		go func() { // the chat folder was moved while Alma was closed
+			if s.goReady(ctx) == nil {
+				s.Workspaces.FollowRoot(ctx, "")
 			}
 		}()
 	}

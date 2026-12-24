@@ -25,13 +25,19 @@ func (c *Client) CloudSyncState(ctx context.Context) (*CloudSyncState, error) {
 	return &r, nil
 }
 
-// CloudSync posts one of enable, disable and push-snapshot.
+// CloudSync posts one of disable and push-snapshot.
 func (c *Client) CloudSync(ctx context.Context, action string) error {
-	var body any
-	if action == "enable" {
-		body = map[string]any{}
+	return c.do(ctx, "POST", "/api/cloud-sync/"+action, nil, nil)
+}
+
+// CloudSyncEnable turns cloud sync on, writing to dir from now on ("" keeps
+// the folder it has).
+func (c *Client) CloudSyncEnable(ctx context.Context, dir string) error {
+	body := map[string]any{}
+	if dir != "" {
+		body["syncDir"] = dir
 	}
-	return c.do(ctx, "POST", "/api/cloud-sync/"+action, body, nil)
+	return c.do(ctx, "POST", "/api/cloud-sync/enable", body, nil)
 }
 
 // ExportData downloads the backup ZIP holding the include sections.

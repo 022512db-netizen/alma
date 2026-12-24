@@ -74,7 +74,7 @@ func (a *App) settingsWorkspace(c *ui.Context, p *theme.Palette) {
 	sgStack(c, func() {
 		a.n1WsProjectsCard(c, p, st) // n1: e4daf3ae restyle (was wsProjectsCard)
 		a.n1WsHostsCard(c, p, st)    // n1: (was wsHostsCard)
-		sAdvanced(c, p, "workspace", wsAdvancedAnchors, func() { a.wsWorktreesDirRow(c, p) })
+		sAdvanced(c, p, "workspace", wsAdvancedAnchors, func() { a.wsAdvancedRows(c, p) })
 	})
 	a.wsPickerDialog(c, p, st)
 	a.wsPinsDialog(c, p, st)
@@ -318,42 +318,53 @@ func (a *App) wsAutoCleanupWorktrees() bool {
 // @lingran7031, whose C drive filled up on Windows).
 const wsWorktreesDirPath = "general.worktreesDir"
 
-var wsAdvancedAnchors = map[string]bool{"settings-workspace-worktrees-dir": true}
+// wsChatsDirPath is where chats without a project keep their files, a
+// folder a day (server-go/internal/threadshttp SessionRoot); unset is
+// ~/Documents/Alma. Until now only `alma config set` changed it (Discord:
+// aLezy).
+const wsChatsDirPath = "general.sessionWorkspaceRoot"
 
-// wsWorktreesDirRow is Advanced → "Worktree folder": a path field whose
-// placeholder is the default, and (for this computer's settings) the
+var wsAdvancedAnchors = map[string]bool{"settings-workspace-worktrees-dir": true, "settings-workspace-chats-dir": true}
+
+// wsAdvancedRows is Advanced: where this computer's folders go.
+func (a *App) wsAdvancedRows(c *ui.Context, p *theme.Palette) {
+	a.wsDirRow(c, p, "chats-dir", i18n.T("workspace.chatsDir", "Chat folder"), wsChatsDirPath, "Documents", "Alma")
+	a.wsDirRow(c, p, "worktrees-dir", i18n.T("workspace.worktreesDir", "Worktree folder"), wsWorktreesDirPath, "alma", "worktrees")
+}
+
+// wsDirRow is one folder: a path field whose placeholder is the default
+// (def, under the home folder), and (for this computer's settings) the
 // folder picker. Emptied, the setting goes and the default is back.
-func (a *App) wsWorktreesDirRow(c *ui.Context, p *theme.Palette) {
+func (a *App) wsDirRow(c *ui.Context, p *theme.Palette, key, title, path string, def ...string) {
 	s := &a.sw
-	T := i18n.T
-	a2Mark(c, p, "settings-workspace-worktrees-dir", sRowOf(c.Key("worktrees-dir"), p, sRowSpec{
-		title: T("workspace.worktreesDir", "Worktree folder"),
+	a2Mark(c, p, "settings-workspace-"+key, sRowOf(c.Key(key), p, sRowSpec{
+		title: title,
 		control: func() {
 			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Width(260).AlignItems(ui.Stretch).Children(func() {
-					s.netSInput(c, p, wsWorktreesDirPath, a.wsWorktreesDirDefault(), false, true)
+					s.netSInput(c, p, path, a.wsDirDefault(def...), false, true)
 				})
 				if a.rcRemote() { // another computer's settings: its folders aren't this one's
 					return
 				}
-				pick := mgBtn(c.Key("worktrees-dir-pick"), p, btnOpt{V: btnOutline, Icon: siWsFolder, IconOnly: true,
-					Label: T("workspace.worktreesDirChoose", "Choose folder…")})
+				pick := mgBtn(c.Key(key+"-pick"), p, btnOpt{V: btnOutline, Icon: siWsFolder, IconOnly: true,
+					Label: i18n.T("workspace.worktreesDirChoose", "Choose folder…")})
 				if pick.Clicked() {
-					a.pickFolder(func(path string) { s.set(wsWorktreesDirPath, path) })
+					a.pickFolder(func(dir string) { s.set(path, dir) })
 				}
 			})
 		}}))
 }
 
-// wsWorktreesDirDefault is the field's placeholder: the default folder, as
-// this computer names it (~ for another computer's).
-func (a *App) wsWorktreesDirDefault() string {
+// wsDirDefault is a folder field's placeholder: the default folder, as this
+// computer names it (~ for another computer's).
+func (a *App) wsDirDefault(under ...string) string {
 	if !a.rcRemote() {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			return filepath.Join(home, "alma", "worktrees")
+			return filepath.Join(append([]string{home}, under...)...)
 		}
 	}
-	return "~/alma/worktrees"
+	return "~/" + strings.Join(under, "/")
 }
 
 // wsSaveGeneral saves general.<key> at once, outside the window's Save; a

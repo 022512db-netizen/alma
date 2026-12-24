@@ -52,7 +52,7 @@ var settingsCapturePages = map[string]func(*App, *ui.Context, *theme.Palette){
 	"agents": func(a *App, c *ui.Context, p *theme.Palette) {
 		a.agAdvanced(c, p, pageState[agState](&a.sw, "agents"), agNormalize(a.sw.get("agents")))
 	},
-	"workspace": (*App).wsWorktreesDirRow,
+	"workspace": (*App).wsAdvancedRows,
 }
 
 // settingsCaptureBad are pages that panicked while being read: they are

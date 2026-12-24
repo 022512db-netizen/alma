@@ -211,6 +211,9 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	} else if waited {
 		log.Printf("[GoIdle] thread %s: waited for in-flight compaction before preparing turn", in.ThreadID)
 	}
+	if s.Workspaces != nil {
+		s.Workspaces.FollowRoot(ctx, in.ThreadID) // the chat folder may have moved since the setting did
+	}
 	provision, worktree := false, false
 	switch why := s.idleWorkspaceWhy(ctx, db, in.ThreadID); why {
 	case "":

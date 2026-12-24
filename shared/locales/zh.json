@@ -5151,6 +5151,7 @@
         "autoWorktreeAllDescription": "每个 Git 项目的新对话都在独立的工作树里开始",
         "autoCleanupWorktrees": "自动清理用完的工作树",
         "autoCleanupWorktreesDescription": "工作树里的对话都归档或删除后，删除它的文件夹。分支保留，有未提交改动的工作树不删",
+        "chatsDir": "聊天文件存放位置",
         "worktreesDir": "Worktree 存放位置",
         "worktreesDirChoose": "选择文件夹…",
         "outputs": {
