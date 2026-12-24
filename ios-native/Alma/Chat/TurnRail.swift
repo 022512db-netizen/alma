@@ -192,16 +192,42 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     /// between the ticks and the bar's capsules, and thumbs routinely land
     /// just past `anchor.maxX`. Clamped before any visible bar button.
     static let trailingGutterReach: CGFloat = 12
-    private weak var scroll: UIScrollView?
-    /// One press on every window of the rail's scene, not only the rail's
-    /// own: where a finger on the ticks lands is the system's to decide, and
-    /// on an iPhone Duo the side bar beside them can take it in a window of
-    /// its own. A press only sees touches hit-tested into its window, so one
-    /// on the conversation's window alone saw none of those, and the hold
-    /// did nothing on the real phone though it worked in the simulator.
-    private var presses: [ObjectIdentifier: TurnRailPress] = [:]
-    private var watching: [NSObjectProtocol] = []
-    private var pausedPan = false
+    private var scroll: UIScrollView? {
+        get { placed.scroll }
+        set { placed.scroll = newValue }
+    }
+    private let placed = Placed()
+
+    /// What the rail has put into the windows and changed in the
+    /// conversation, apart from the rail so its plain `deinit` can take it
+    /// back. An `isolated deinit` did that before, and iOS 26.3 could abort
+    /// in it as a chat was let go ("pointer being freed was not allocated",
+    /// inside the system's Swift runtime).
+    @MainActor
+    private final class Placed {
+        weak var scroll: UIScrollView?
+        /// One press on every window of the rail's scene, not only the rail's
+        /// own: where a finger on the ticks lands is the system's to decide, and
+        /// on an iPhone Duo the side bar beside them can take it in a window of
+        /// its own. A press only sees touches hit-tested into its window, so one
+        /// on the conversation's window alone saw none of those, and the hold
+        /// did nothing on the real phone though it worked in the simulator.
+        var presses: [ObjectIdentifier: TurnRailPress] = [:]
+        var watching: [NSObjectProtocol] = []
+        var pausedPan = false
+
+        func restorePan() {
+            guard pausedPan else { return }
+            pausedPan = false
+            scroll?.panGestureRecognizer.isEnabled = true
+        }
+
+        func takeBack() {
+            restorePan()
+            for p in presses.values { p.view?.removeGestureRecognizer(p) }
+            for o in watching { NotificationCenter.default.removeObserver(o) }
+        }
+    }
     /// A view laid over the rail's box (`TurnRailAnchor`): touches are
     /// read in it. The box used to be SwiftUI's `.global` frame, which is
     /// only read again when SwiftUI lays the rail out; a page UIKit moved
@@ -218,8 +244,8 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
 
     /// The scroll view the rail is over (its list hands it over).
     func attach(_ s: UIScrollView) {
-        if scroll !== s, pausedPan {
-            restorePan()
+        if scroll !== s, placed.pausedPan {
+            placed.restorePan()
         }
         scroll = s
     }
@@ -231,26 +257,26 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         let scene = anchor?.window?.windowScene
         let windows = scene.map { $0.windows.filter(Self.takesPress) } ?? []
         let wanted = Set(windows.map(ObjectIdentifier.init))
-        for (key, p) in presses where !wanted.contains(key) || p.view == nil {
+        for (key, p) in placed.presses where !wanted.contains(key) || p.view == nil {
             p.view?.removeGestureRecognizer(p)
-            presses[key] = nil
+            placed.presses[key] = nil
         }
-        if presses.isEmpty { restorePan() }
-        for window in windows where presses[ObjectIdentifier(window)] == nil {
+        if placed.presses.isEmpty { placed.restorePan() }
+        for window in windows where placed.presses[ObjectIdentifier(window)] == nil {
             let p = TurnRailPress(target: self, action: #selector(pressed(_:)))
             p.minimumPressDuration = Self.hold
             p.allowableMovement = Self.movementSlop
             p.delegate = self
             window.addGestureRecognizer(p)
-            presses[ObjectIdentifier(window)] = p
+            placed.presses[ObjectIdentifier(window)] = p
         }
         if windows.isEmpty {
-            for o in watching { NotificationCenter.default.removeObserver(o) }
-            watching = []
-        } else if watching.isEmpty {
+            for o in placed.watching { NotificationCenter.default.removeObserver(o) }
+            placed.watching = []
+        } else if placed.watching.isEmpty {
             let center = NotificationCenter.default
             for name in [UIWindow.didBecomeVisibleNotification, UIWindow.didBecomeHiddenNotification] {
-                watching.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                placed.watching.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.place() }
                 })
             }
@@ -264,16 +290,13 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         return !name.contains("Keyboard") && !name.contains("TextEffects")
     }
 
-    isolated deinit {
-        restorePan()
-        for p in presses.values { p.view?.removeGestureRecognizer(p) }
-        for o in watching { NotificationCenter.default.removeObserver(o) }
-    }
-
-    private func restorePan() {
-        guard pausedPan else { return }
-        pausedPan = false
-        scroll?.panGestureRecognizer.isEnabled = true
+    deinit {
+        let placed = placed
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { placed.takeBack() }
+        } else {
+            DispatchQueue.main.async { placed.takeBack() }
+        }
     }
 
     /// Live rail box size in `anchor`'s coordinate space.
@@ -531,10 +554,10 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
             }
             if let scroll {
                 scroll.panGestureRecognizer.isEnabled = false
-                pausedPan = true
+                placed.pausedPan = true
             }
         case .ended, .cancelled, .failed:
-            restorePan()
+            placed.restorePan()
         default: break
         }
         onPress?(g.state, g.location(in: anchor))

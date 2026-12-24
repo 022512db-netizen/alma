@@ -11,8 +11,13 @@ import UIKit
 /// iOS 26's anywhere-on-the-page one) stand down while the list is on top,
 /// as they would pull it the wrong way.
 ///
-/// SwiftUI owns the navigation controller's delegate, so ours sits in
-/// front of it and hands on everything but the list's transition.
+/// SwiftUI owns the navigation controller's delegate and has to stay it.
+/// With another object there before the first page has been shown, however
+/// faithfully it hands everything on, SwiftUI asks UIKit for every push and
+/// pop of its own without animation for as long as the stack lives: a chat
+/// tapped in the list was simply there, and so was the list (PM-426). Its
+/// own delegate is taught the list's transition instead (`Taught`), and
+/// does everything else as before.
 struct LeadingPush: UIViewRepresentable {
     /// The page at the stack's first level comes from the leading edge;
     /// read at the push, as the path has it then.
@@ -48,11 +53,9 @@ struct LeadingPush: UIViewRepresentable {
         return nav.topViewController === page
     }
 
-    @MainActor final class Front: NSObject, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+    @MainActor final class Front: NSObject, UIGestureRecognizerDelegate {
         private static var key: UInt8 = 0
         weak var nav: UINavigationController?
-        /// SwiftUI's delegate, which gets everything this one doesn't take.
-        nonisolated(unsafe) weak var inner: UINavigationControllerDelegate?
         var firstIsLeading: () -> Bool = { false }
         /// The list, while it is on the stack.
         weak var leadingPage: UIViewController?
@@ -77,57 +80,39 @@ struct LeadingPush: UIViewRepresentable {
                 nav.view.addGestureRecognizer(edge)
                 front.edge = edge
             }
-            // SwiftUI may put its own back: step in front of it again.
-            if nav.delegate !== front {
-                front.inner = nav.delegate
-                nav.delegate = front
-            }
+            Taught.teach(nav)
             return front
         }
 
-        // MARK: Handing on
+        // MARK: What SwiftUI's delegate asks
 
-        nonisolated override func responds(to sel: Selector!) -> Bool {
-            super.responds(to: sel) || (inner?.responds(to: sel) ?? false)
-        }
+        func willShow(_ nav: UINavigationController) { note(nav) }
 
-        nonisolated override func forwardingTarget(for sel: Selector!) -> Any? {
-            if let inner, inner.responds(to: sel) { return inner }
-            return super.forwardingTarget(for: sel)
-        }
-
-        func navigationController(_ nav: UINavigationController, willShow vc: UIViewController, animated: Bool) {
+        func didShow(_ nav: UINavigationController) {
             note(nav)
-            inner?.navigationController?(nav, willShow: vc, animated: animated)
-        }
-
-        func navigationController(_ nav: UINavigationController, didShow vc: UIViewController, animated: Bool) {
-            note(nav)
-            inner?.navigationController?(nav, didShow: vc, animated: animated)
+            // Forgotten once it has gone, not as it starts to: asked for the
+            // way out, the stack has already let go of the page.
+            if let page = leadingPage, !nav.viewControllers.contains(where: { $0 === page }) { leadingPage = nil }
             standDown(nav)
         }
 
-        func navigationController(_ nav: UINavigationController, animationControllerFor op: UINavigationController.Operation,
-                                  from: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        /// The list's own slide, or nil: SwiftUI's answer then.
+        func slide(_ nav: UINavigationController, _ op: UINavigationController.Operation,
+                   from: UIViewController, to: UIViewController) -> Slide? {
             note(nav)
             if op == .push, to === leadingPage, nav.viewControllers.count == 2 { return Slide(presenting: true) }
             if op == .pop, from === leadingPage, nav.viewControllers.count == 1 { return Slide(presenting: false) }
-            return inner?.navigationController?(nav, animationControllerFor: op, from: from, to: to)
+            return nil
         }
 
-        func navigationController(_ nav: UINavigationController,
-                                  interactionControllerFor animator: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
-            if animator is Slide { return interaction }
-            return inner?.navigationController?(nav, interactionControllerFor: animator)
-        }
+        /// The finger's hold on the slide, while it swipes the list away.
+        var hold: UIViewControllerInteractiveTransitioning? { interaction }
 
         /// Which page is the list: the first over the root while the path
-        /// says so; kept while it is still on the stack (the path has
-        /// already let go of it when it is popped).
+        /// says so.
         private func note(_ nav: UINavigationController) {
             let vcs = nav.viewControllers
             if vcs.count >= 2, firstIsLeading() { leadingPage = vcs[1] }
-            if let page = leadingPage, !vcs.contains(where: { $0 === page }), nav.transitionCoordinator == nil { leadingPage = nil }
         }
 
         /// The stack's swipes back pull from the left; on the list they'd
@@ -166,6 +151,67 @@ struct LeadingPush: UIViewRepresentable {
             default:
                 break
             }
+        }
+    }
+
+    /// SwiftUI's delegate with four of its methods overridden: a subclass of
+    /// its class made while running, as key-value observing makes one, which
+    /// the object is then moved to. It stays the same object, which is what
+    /// SwiftUI looks for. Where that can't be done the list comes in from
+    /// the right, as any page does.
+    @MainActor private enum Taught {
+        private static let prefix = "AlmaLeadingPush_"
+        private typealias Show = @convention(c) (AnyObject, Selector, UINavigationController, UIViewController, Bool) -> Void
+        private typealias Animator = @convention(c) (AnyObject, Selector, UINavigationController, Int, UIViewController, UIViewController) -> AnyObject?
+        private typealias Interactor = @convention(c) (AnyObject, Selector, UINavigationController, AnyObject) -> AnyObject?
+
+        static func teach(_ nav: UINavigationController) {
+            guard let delegate = nav.delegate, let own = object_getClass(delegate) else { return }
+            let name = NSStringFromClass(own)
+            guard !name.hasPrefix(prefix), let taught = objc_lookUpClass(prefix + name) ?? make(prefix + name, over: own) else { return }
+            object_setClass(delegate, taught)
+            // UIKit asks once, when it is set, which methods a delegate has.
+            nav.delegate = nil
+            nav.delegate = delegate
+        }
+
+        private static func make(_ name: String, over own: AnyClass) -> AnyClass? {
+            guard let made = objc_allocateClassPair(own, name, 0) else { return nil }
+            func add(_ sel: Selector, _ block: (IMP?) -> Any) {
+                guard let types = protocol_getMethodDescription(UINavigationControllerDelegate.self, sel, false, true).types else { return }
+                let had = class_getInstanceMethod(own, sel).map(method_getImplementation)
+                class_addMethod(made, sel, imp_implementationWithBlock(block(had)), types)
+            }
+            let will = #selector(UINavigationControllerDelegate.navigationController(_:willShow:animated:))
+            add(will) { had in
+                { me, nav, page, animated in
+                    Front.of(nav)?.willShow(nav)
+                    if let had { unsafeBitCast(had, to: Show.self)(me, will, nav, page, animated) }
+                } as @convention(block) @MainActor (AnyObject, UINavigationController, UIViewController, Bool) -> Void
+            }
+            let did = #selector(UINavigationControllerDelegate.navigationController(_:didShow:animated:))
+            add(did) { had in
+                { me, nav, page, animated in
+                    if let had { unsafeBitCast(had, to: Show.self)(me, did, nav, page, animated) }
+                    Front.of(nav)?.didShow(nav)
+                } as @convention(block) @MainActor (AnyObject, UINavigationController, UIViewController, Bool) -> Void
+            }
+            let animator = #selector(UINavigationControllerDelegate.navigationController(_:animationControllerFor:from:to:))
+            add(animator) { had in
+                { me, nav, op, from, to in
+                    if let op = UINavigationController.Operation(rawValue: op), let slide = Front.of(nav)?.slide(nav, op, from: from, to: to) { return slide }
+                    return had.flatMap { unsafeBitCast($0, to: Animator.self)(me, animator, nav, op, from, to) }
+                } as @convention(block) @MainActor (AnyObject, UINavigationController, Int, UIViewController, UIViewController) -> AnyObject?
+            }
+            let interactor = #selector(UINavigationControllerDelegate.navigationController(_:interactionControllerFor:))
+            add(interactor) { had in
+                { me, nav, by in
+                    if by is Slide { return Front.of(nav)?.hold }
+                    return had.flatMap { unsafeBitCast($0, to: Interactor.self)(me, interactor, nav, by) }
+                } as @convention(block) @MainActor (AnyObject, UINavigationController, AnyObject) -> AnyObject?
+            }
+            objc_registerClassPair(made)
+            return made
         }
     }
 
