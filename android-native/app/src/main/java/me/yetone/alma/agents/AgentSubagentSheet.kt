@@ -193,12 +193,11 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                     // `.defaultScrollAnchor(.bottom)`: it opens at its tail,
                     // where the latest steps and its answer are, and follows
                     // new steps while it is read there.
-                    var opened by remember { mutableStateOf(false) }
-                    LaunchedEffect(model.items.size, last) {
+                    PinEndOnChange(list, model.items, last) {
+                        // As last laid out: before the rows just come.
                         val info = list.layoutInfo
                         val atEnd = info.visibleItemsInfo.lastOrNull()?.let { it.index >= info.totalItemsCount - 2 } ?: true
-                        if (!opened || atEnd) list.scrollToItem(last)
-                        opened = true
+                        if (atEnd && !list.isScrollInProgress) last else null
                     }
                     CompositionLocalProvider(LocalHerdrPaneID provides paneID, LocalOpenHerdrSubagent provides null) {
                         LazyColumn(

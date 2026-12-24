@@ -1669,10 +1669,7 @@ private fun AgentTranscript(
     }
     // The end stays in view while following, as rows arrive and grow. (The
     // keyboard's frames are pinned where the list is laid out, below.)
-    LaunchedEffect(model.items, model.sending, following) {
-        if (!following || model.items.isEmpty()) return@LaunchedEffect
-        list.scrollToItem(lastIndex, Int.MAX_VALUE / 2)
-    }
+    PinEndOnChange(list, model.items, model.sending, following) { if (following && model.items.isNotEmpty()) lastIndex else null }
     // Rows grow after they first lay out (markdown, images fetched from the
     // Mac): while following, any gap that opens at the end is closed, as
     // iOS's bottom-anchored scroll view does.
@@ -4465,6 +4462,27 @@ internal fun Modifier.bottomInset(inset: () -> androidx.compose.ui.unit.Dp): Mod
     val b = inset().roundToPx().coerceAtLeast(0)
     val p = measurable.measure(constraints.offset(vertical = -b))
     layout(p.width, constraints.constrainHeight(p.height + b)) { p.place(0, 0) }
+}
+
+/**
+ * Keeps the end of [list] in sight in the very frame [keys] change in, at
+ * the row [last] names (null: not following). Asked for in an effect once
+ * that frame was laid out, the list drew the new row under the composer for
+ * a frame and pulled it up in the next, for every line an agent wrote
+ * (postmortem 438). requestScrollToItem is applied by the list's next
+ * measure, and right after composition that is still to come.
+ */
+@Composable
+internal fun PinEndOnChange(list: androidx.compose.foundation.lazy.LazyListState, vararg keys: Any?, last: () -> Int?) {
+    val seen = remember(list) { arrayOf<List<Any?>?>(null) }
+    val now = keys.asList()
+    SideEffect {
+        val before = seen[0]
+        // Lists by identity: a new transcript is a new list, and a long one is not read through.
+        if (before != null && before.size == now.size && now.indices.all { before[it] === now[it] || (now[it] !is List<*> && before[it] == now[it]) }) return@SideEffect
+        seen[0] = now
+        last()?.let { list.requestScrollToItem(it, Int.MAX_VALUE / 2) }
+    }
 }
 
 /**

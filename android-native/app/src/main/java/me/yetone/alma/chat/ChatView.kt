@@ -1040,7 +1040,13 @@ fun ChatView(
                     // A finger sliding over it leaves a wake through the rows.
                     .touchRipple()
                     .onSizeChanged { listHeight = it.height.toFloat() }
-                    .pinsOnInset(listState, { composerHeight }) { if (follow && !memo.dragging) pinIndex() else null }
+                    // The room for the turn's capsules grows in over a few
+                    // frames: not followed, "Thinking…" sat half under
+                    // "Working" until the first word came.
+                    .pinsOnInset(listState, { composerHeight + with(density) { statusReserve.toPx() }.let { if (memo.holdHeight > it) 0f else it } }) {
+                        if (memo.pinJob?.isActive == true) memo.pinAgain = true
+                        if (follow && !memo.dragging) pinIndex() else null
+                    }
                     .interactiveKeyboardDismiss()
                     // A mouse wheel or trackpad scroll upward lets go of auto-follow
                     // immediately without waiting to leave the bottom slack zone.
@@ -1964,7 +1970,7 @@ private fun BackRepliesCount(count: Int, onClick: () -> Unit) {
  * composed the page on every frame of the keyboard to do it (X: @Orz_C).
  * requestScrollToItem is applied by the list's measure, right after this.
  */
-private fun Modifier.pinsOnInset(
+internal fun Modifier.pinsOnInset(
     list: androidx.compose.foundation.lazy.LazyListState,
     inset: () -> Float,
     target: () -> Int?,
