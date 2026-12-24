@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import me.yetone.alma.chat.ComposerBar
 import me.yetone.alma.chat.ComposerBarLayout
 import me.yetone.alma.chat.ComposerTools
+import me.yetone.alma.chat.christmasPile
 import me.yetone.alma.design.*
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientSwing
@@ -34,10 +35,17 @@ import me.yetone.alma.personal.personalGlass
  *  (`ComposerBar`'s layout ids say which side each is on). A tap on the
  *  card itself is a tap on the field. */
 @Composable
-internal fun AgentComposerCard(onTap: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun AgentComposerCard(
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Someone in the chat said Merry Christmas. */
+    greeted: () -> Boolean = { false },
+    content: @Composable () -> Unit,
+) {
     ComposerBar(
         true,
         modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)
+            .christmasPile(ComposerBarLayout.cardRadius, greeted)
             .personalGlass(RoundedCornerShape(ComposerBarLayout.cardRadius))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap)
             .padding(8.dp),

@@ -2301,6 +2301,12 @@ final class AgentsModel {
 @MainActor
 @Observable
 final class AgentChatModel {
+    @ObservationIgnored private let greetings = Christmas.GreetingScan()
+    /// Who said Merry Christmas here, while it is Christmas.
+    var greeting: Christmas.Greeting {
+        Christmas.isOn() ? greetings.find(items, sending: sending, pane: paneID) : Christmas.Greeting()
+    }
+
     enum Phase: Equatable {
         case loading
         case ready

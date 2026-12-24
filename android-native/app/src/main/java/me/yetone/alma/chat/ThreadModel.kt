@@ -60,6 +60,12 @@ class ThreadModel private constructor(
     /** In lead mode, as the chat's links last said (or a new lead): the
      *  composer asks for a goal. */
     var leading by mutableStateOf(false)
+    private val christmas = Christmas.Scan()
+
+    /** Whether a stocking hangs in the chat, and so it may snow. Not with
+     *  each step of a reply's words, which looked through the whole chat
+     *  again; the marker opens a reply, and those are in [ChatShape]. */
+    val hasStocking: Boolean get() = christmas.finds(shape.messages)
     /** The computer this conversation lives on. Everything it sends, fetches
      *  or keeps goes there: once the phone has switched away, the model's
      *  late work finds no connection rather than another computer's. */

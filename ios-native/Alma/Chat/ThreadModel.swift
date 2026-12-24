@@ -24,6 +24,8 @@ final class ThreadModel {
     /// row turns Lead mode on before the first message goes, so the first
     /// turn already leads.
     var startsLead = false
+    /// Whether the chat has a stocking in it, and so snow.
+    @ObservationIgnored let christmas = Christmas.Scan()
     private unowned let app: AppModel
     /// The paired computer this conversation is on. A model can outlive a
     /// switch to another computer (a send awaiting its upload, an ack

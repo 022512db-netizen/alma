@@ -251,21 +251,22 @@ internal fun ChristmasStocking() {
  *  takes no touches. */
 @Composable
 internal fun ChristmasSnow(model: ThreadModel) {
-    val scan = remember(model) { Christmas.Scan() }
-    // Not with each step of a reply's words, which looked through the whole
-    // chat again; the marker opens a reply, and those are in [ChatShape].
-    ChristmasSnow { scan.finds(model.shape.messages) }
+    ChristmasSnow { model.hasStocking }
 }
 
-/** [found]: whether the chat has something to snow for. */
+/** Whether it snows now over a chat; [found]: it has something to snow for. */
 @Composable
-internal fun ChristmasSnow(found: () -> Boolean) {
+internal fun christmasFalls(found: () -> Boolean): Boolean {
     // Read so that coming back to the app looks at the clock again.
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val falls = state.isAtLeast(Lifecycle.State.STARTED) && Christmas.snow && !plainEffects && Christmas.isNear() &&
+    return state.isAtLeast(Lifecycle.State.STARTED) && Christmas.snow && !plainEffects && Christmas.isNear() &&
         // The messages first: read, they bring this back when a reply lands.
         found() && Christmas.isOn()
-    AnimatedVisibility(falls, enter = fadeIn(tween(250, easing = Motion.enter)), exit = fadeOut(tween(160, easing = Motion.enter))) {
+}
+
+@Composable
+internal fun ChristmasSnow(found: () -> Boolean) {
+    AnimatedVisibility(christmasFalls(found), enter = fadeIn(tween(250, easing = Motion.enter)), exit = fadeOut(tween(160, easing = Motion.enter))) {
         Snowfall(LocalDark.current)
     }
 }

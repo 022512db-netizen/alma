@@ -198,34 +198,45 @@ private struct Snowflake: Shape {
 /// The snow over a chat with a stocking in it, while it is Christmas. It
 /// takes no touches.
 struct ChristmasSnow: View {
+    var model: ThreadModel?
+    var greeted = false
+
+    var body: some View {
+        ChristmasWhile(model: model, greeted: greeted) { Snowfall() }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// What is there only while it snows over a chat: the flakes, and what has
+/// settled on the composer (ChristmasPile).
+struct ChristmasWhile<Content: View>: View {
     /// One of Alma's chats, or in a herdr one whether someone said it.
     var model: ThreadModel?
     var greeted = false
+    @ViewBuilder var content: Content
     @AppStorage(Christmas.snowKey) private var snow = true
     @PlainEffects private var plain
     /// Read, not asked: coming back to the app looks at the clock again, and
     /// a chat held by UIKit is told .background all along.
     @Environment(\.scenePhase) private var phase
-    @State private var scan = Christmas.Scan()
 
     private var falls: Bool {
         _ = phase
         guard snow, !plain, Christmas.isNear() else { return false }
         // The messages first: read, they bring this back when a reply lands.
-        return (greeted || model.map { scan.finds($0.messages, thread: $0.threadId) } == true) && Christmas.isOn()
+        return (greeted || model.map { $0.christmas.finds($0.messages, thread: $0.threadId) } == true) && Christmas.isOn()
     }
 
     var body: some View {
         let falls = falls
         ZStack {
             if falls {
-                Snowfall().transition(.opacity)
+                content.transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.25), value: falls)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

@@ -102,4 +102,29 @@ class ChristmasTest {
         assertEquals(Christmas.Greeting(), scan.find(hi + agent("2", "Merry")))
         assertEquals(Christmas.Greeting(true, "2"), scan.find(hi + agent("2", "Merry Christmas")))
     }
+
+    /** The desktop's shape: 2 thick at the corners, never over 10, its front
+     *  barely over the edge; a wider composer only shows more of it. */
+    @Test fun theDrifts() {
+        repeat(40) { seed ->
+            val drifts = SnowDrifts(kotlin.random.Random(seed))
+            for (span in listOf(40f, 280f, 700f, 1600f)) {
+                var peak = 0f
+                var x = 0f
+                while (x <= span) {
+                    val top = drifts.top(x, span)
+                    val lip = drifts.lip(x, span)
+                    assertTrue("$x of $span: $top $lip", top in 1.2f..10f && lip in 0f..3f)
+                    peak = maxOf(peak, top)
+                    x += 1
+                }
+                for (end in listOf(0f, span)) {
+                    assertEquals(2f, drifts.top(end, span), 0.001f)
+                    assertEquals(0f, drifts.lip(end, span), 0.001f)
+                }
+                if (span > 200) assertTrue("a pile, not a line", peak > 4)
+            }
+            assertEquals(drifts.top(140f, 280f), drifts.top(140f, 700f), 0f)
+        }
+    }
 }

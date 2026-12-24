@@ -27,6 +27,7 @@ import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.networking.ThreadEvent
+import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.JsonValue
@@ -37,7 +38,7 @@ import org.junit.runner.RunWith
 
 /**
  * A greeting at Christmas: the reply hangs a stocking where its marker is,
- * and it snows over the chat, on Christmas only. The app's own clock runs
+ * it snows over the chat and settles on the composer, on Christmas only. The app's own clock runs
  * here (no test rule), so the snow is seen falling; the device's animations
  * must be on. iOS: ChristmasTests.testAGreetingAtChristmasSnows.
  */
@@ -63,7 +64,7 @@ class ChristmasShotTest {
         return n
     }
 
-    private fun shot(name: String, day: Int, dark: Boolean, snows: Boolean) {
+    private fun shot(name: String, day: Int, dark: Boolean, snows: Boolean, own: Boolean = false) {
         val app = AppModel()
         val model = ThreadModel.draft("xmas", null, app, lazy = true)
         instrumentation.runOnMainSync {
@@ -71,7 +72,7 @@ class ChristmasShotTest {
             model.handle(message("a1", "assistant", "<span christmas>\n\n圣诞快乐！今晚想聊点什么？我可以帮你写贺卡，也可以陪你把手上的事收个尾。"))
             model.handle(ThreadEvent.local("thread_generating", JsonValue.parse("""{"isGenerating":false}""")!!))
         }
-        shoot(name, day, dark, snows) { CompositionLocalProvider(LocalApp provides app) { ChatView(app, model) } }
+        shoot(name, day, dark, snows) { CompositionLocalProvider(LocalApp provides app, LocalPersonalChat provides own) { ChatView(app, model) } }
     }
 
     private fun shoot(name: String, day: Int, dark: Boolean, snows: Boolean, settle: Long = 4000, page: @Composable () -> Unit) {
@@ -164,5 +165,7 @@ class ChristmasShotTest {
 
     @Test fun light() = shot("light", 24, dark = false, snows = true)
     @Test fun dark() = shot("dark", 25, dark = true, snows = true)
+    @Test fun ownLight() = shot("own-light", 24, dark = false, snows = true, own = true)
+    @Test fun ownDark() = shot("own-dark", 25, dark = true, snows = true, own = true)
     @Test fun theDayAfter() = shot("after", 26, dark = false, snows = false)
 }

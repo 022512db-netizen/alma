@@ -728,6 +728,7 @@ private fun AgentChatView(
 ) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
     val greetings = remember(model) { Christmas.GreetingScan() }
+    val greeted = remember(model) { { greetings.find(model.items, model.sending).said } }
     val computer = LocalHerdrComputer.current
     // Leads (docs/lead.md): the threads this chat leads, who led it, where
     // it was handed off; asked of the computer the pane is on.
@@ -1499,6 +1500,7 @@ private fun AgentChatView(
                     onFileReference = { onFileQuote(null) },
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
                     endArrow = endArrow,
+                    greeted = greeted,
                     onGoalLoop = if (GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
                     onBlocked = { refused = true },
                     editing = editing,
@@ -1514,7 +1516,7 @@ private fun AgentChatView(
             }
         }
 
-        ChristmasSnow { greetings.find(model.items, model.sending).said }
+        ChristmasSnow(greeted)
 
         // A send's words, on their way from the field to their bubble:
         // over the composer too, which they leave from.
@@ -3314,6 +3316,8 @@ private fun AgentComposer(
     onRewind: (() -> Unit)? = null,
     /** The scroll-to-bottom arrow, which sits on the chips' line when they leave room. */
     endArrow: AgentEndArrow? = null,
+    /** Someone in the chat said Merry Christmas: snow settles on the card. */
+    greeted: () -> Boolean = { false },
     /** "Goal or loop…" in the "+" menu; null where the agent has neither. */
     onGoalLoop: (() -> Unit)? = null,
     /** The message was refused: the agent waits on a question. */
@@ -3976,7 +3980,7 @@ private fun AgentComposer(
         }
         val quick = AgentCommand.builtIn(pane.agent).map { it.name }
         val compact: (() -> Unit)? = if (sessionPick != null || "compact" in quick) ({ pick("/compact") }) else null
-        AgentComposerCard(onTap = { if (dictationIdle) draftFocus += 1 }) {
+        AgentComposerCard(onTap = { if (dictationIdle) draftFocus += 1 }, greeted = greeted) {
             // The field, or what is being said, across the card's top.
             if (!dictationIdle) {
                 // Speaking: the words gather here, then go into the field to

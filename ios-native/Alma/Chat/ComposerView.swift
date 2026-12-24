@@ -560,6 +560,7 @@ struct ComposerView: View {
         .onChange(of: editing) { _, now in
             if now { clipHasText = UIPasteboard.general.hasStrings }
         }
+        .overlay(alignment: .top) { if pieces { ChristmasPile(model: model, radius: Self.pieceSize / 2) } }
         // A capsule on one line; taller, its ends keep the same round.
         .composerGlassPiece(RoundedRectangle(cornerRadius: Self.pieceSize / 2, style: .continuous), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen && !toolMenuOpen, on: pieces)
         #if DEBUG
@@ -683,6 +684,7 @@ struct ComposerView: View {
                             id: "bar", in: glassSpace, on: !pieces)
         .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
         .onTapGesture { requestFocus() }
+        .overlay(alignment: .top) { if !pieces { ChristmasPile(model: model, radius: barRadius) } }
         .overlay {
             RoundedRectangle(cornerRadius: barRadius, style: .continuous)
                 .strokeBorder(Theme.accent, lineWidth: 1.5)

@@ -6,6 +6,8 @@ import SwiftUI
 /// column between them (Discord: 许浩然). A card at every length, so no
 /// button moves while one types (X: @Alex540545947).
 struct AgentComposerCard<Content: View>: View {
+    /// The chat it writes to, for the snow on it at Christmas.
+    var chat: AgentChatModel?
     /// A tap on the card itself is a tap on the field.
     var onTap: () -> Void
     /// The field first, then the tools (`ComposerBarLayout`'s keys say which
@@ -13,7 +15,8 @@ struct AgentComposerCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @Namespace private var glassSpace
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+    private static var radius: CGFloat { 22 }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius, style: .continuous) }
 
     var body: some View {
         ComposerBarLayout(card: true) { content() }
@@ -26,6 +29,7 @@ struct AgentComposerCard<Content: View>: View {
             .composerGlassPiece(shape, id: "bar", in: glassSpace)
             .contentShape(shape)
             .onTapGesture(perform: onTap)
+            .overlay(alignment: .top) { ChristmasPile(chat: chat, radius: Self.radius) }
             .padding(.horizontal, Theme.Spacing.gutter)
     }
 }
