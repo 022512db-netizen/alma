@@ -1007,7 +1007,7 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
     val marks = remember(marker, s) { marker?.marks(MarkText(s.text)).orEmpty() }
     val layout = remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     Text(
-        s, modifier.textMarks(marks, style.fontSize) { layout.value },
+        s, modifier.comingUp(s.length) { layout.value }.textMarks(marks, style.fontSize) { layout.value },
         color = LocalContentColor.current, style = style, textAlign = align, inlineContent = content,
         onTextLayout = {
             fit?.layout = it
@@ -1276,7 +1276,8 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean, head: Bo
     val fit = Modifier.fitLines(IosFont.code.lineHeight, text = lines)
     val laidOut = { l: androidx.compose.ui.text.TextLayoutResult -> lines.layout = l }
     if (streaming || code.length > 20_000) {
-        Text(expandTabs(code), fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = laidOut)
+        val plain = expandTabs(code)
+        Text(plain, fit.comingUp(plain.length) { lines.layout }, style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = laidOut)
     } else {
         val dark = LocalDark.current
         val cached = remember(code, language, dark) { MdCache.peekHighlighted(code, language, dark) }

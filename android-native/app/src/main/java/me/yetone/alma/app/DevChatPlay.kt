@@ -1,7 +1,8 @@
 // ALMA_DEV_CHAT_PLAY=1 (with ALMA_DEV_SCREEN=chat): the dev chat takes a turn
 // a few seconds after it opens, through the events a computer sends: it
 // thinks, searches, reads, runs a command, then its whole answer lands with
-// the turn's end, as over the relay. `dm` makes the chat a bot's DM. For
+// the turn's end, as over the relay. `dm` makes the chat a bot's DM;
+// `compact` compacts the conversation first, and nothing else. For
 // looking at the reply notification's steps and at how an answer appears.
 
 package me.yetone.alma.app
@@ -35,8 +36,14 @@ internal fun DevChatPlay(app: AppModel) {
         ) + if (done) mapOf("output" to "ok") else emptyMap()
         delay(5_000)
         row("message_added", "pu", "user", listOf(mapOf("type" to "text", "text" to "What changed in the build since Friday?")))
+        if (how == "compact") {
+            send("context_compaction_started", "messageCount" to 40)
+            delay(12_000)
+            send("context_compacted", "success" to true, "originalTokens" to 180_000, "compactedTokens" to 12_000)
+        }
         send("thread_generating", "id" to id, "isGenerating" to true)
         delay(3_000)
+        if (how == "compact") return@LaunchedEffect
         val steps = listOf(
             Triple("p1", "WebSearch", mapOf("query" to "gradle 9 release notes")),
             Triple("p2", "Read", mapOf("file_path" to "/Users/dev/app/build.gradle.kts")),

@@ -400,8 +400,9 @@ private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Mod
     // them, instead of a block dropped in whole after the wait (PacedText.kt;
     // Discord: fan). It never shows empty: the first letter is there at once.
     val id = row.message.id
+    val clock = remember { me.yetone.alma.markdown.WritingClock() }
     val shown = if (row.self || row.text.isEmpty()) row.text else {
-        rememberPacedText("$id/im", row.text, live, reply = id, watchedIn = id)
+        rememberPacedText("$id/im", row.text, live, reply = id, watchedIn = id, clock = clock)
             .ifEmpty { row.text.substring(0, row.text.offsetByCodePoints(0, 1)) }
     }
     // The reader's own bubble is the chat's user bubble (Theme.Bubble), not
@@ -440,6 +441,7 @@ private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Mod
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 14f / 17f),
                 androidx.compose.material3.LocalContentColor provides ink,
+                me.yetone.alma.markdown.LocalWritingClock provides clock.during(live || shown.length < row.text.length),
             ) {
                 me.yetone.alma.markdown.MarkdownText(shown, live || shown.length < row.text.length)
             }

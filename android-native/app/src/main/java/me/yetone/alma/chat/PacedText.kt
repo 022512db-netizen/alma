@@ -12,6 +12,8 @@ import kotlinx.coroutines.delay
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.beatFrame
+import me.yetone.alma.markdown.Growth
+import me.yetone.alma.markdown.WritingClock
 import me.yetone.alma.support.Haptics
 
 /**
@@ -20,14 +22,27 @@ import me.yetone.alma.support.Haptics
  * reached over the relay) often delivers a whole paragraph at once, and the
  * thinking orb then gave way to a block of text dropped in whole (Discord:
  * fan). The pace rises with the backlog and holds until the text has
- * caught up, so a chunk clears in about [CATCH_UP_S] at an even speed
- * rather than slowing down as it ends.
+ * caught up, so a chunk clears in about [catchUp] at an even speed
+ * rather than slowing down as it ends. Its letters fade in as they come
+ * (markdown/ComingUp.kt).
  */
 object TextPace {
     /** Characters a second at least, so a trickle still reads as writing. */
     const val MIN_CPS = 45.0
-    /** A backlog is cleared within about this long. */
+    /** A short backlog is cleared within about this long; a long one takes
+     *  longer, or its lines come several at a time and read as dropped in. */
     const val CATCH_UP_S = 0.6
+    /** And never longer than this. */
+    const val CATCH_UP_MAX_S = 2.4
+    /** The pace gets up to speed over about this long. */
+    private const val EASE_S = 0.12
+    /** The tap a reply's first words land with. Not [Haptics.Impact.Soft]:
+     *  that is the faintest one there is, and nobody felt it. */
+    val LANDED = Haptics.Impact.Medium
+
+    /** How long a backlog of [n] characters takes to write out. */
+    fun catchUp(n: Int): Double = minOf(CATCH_UP_MAX_S, CATCH_UP_S + n / 900.0)
+
     /** 30 steps a second ([Ambient.Fade]): each step lays the markdown out again. */
     const val STEP_MS = 33L
 
@@ -35,11 +50,18 @@ object TextPace {
     class Pacer {
         var cps = MIN_CPS
             private set
+        private var at = MIN_CPS
+        /** What the last step was short of a whole character. */
+        private var rest = 0.0
 
         fun next(shown: Int, target: Int, dtS: Double): Int {
-            if (shown >= target) { cps = MIN_CPS; return target }
-            cps = maxOf(cps, (target - shown) / CATCH_UP_S)
-            return minOf(target, shown + maxOf(1, (cps * dtS).toInt()))
+            if (shown >= target) { cps = MIN_CPS; at = MIN_CPS; rest = 0.0; return target }
+            cps = maxOf(cps, (target - shown) / catchUp(target - shown))
+            at += (cps - at) * (1 - kotlin.math.exp(-dtS / EASE_S))
+            val due = at * dtS + rest
+            val n = maxOf(1, due.toInt())
+            rest = maxOf(0.0, due - n)
+            return minOf(target, shown + n)
         }
     }
 
@@ -126,10 +148,11 @@ object TextPace {
  * first seen in a reply that was watched being written ([watchedIn]),
  * starts from nothing; one first seen finished, or with reduced motion, is
  * whole. The first words of [reply] land with a soft tap (Discord: fan).
- * [onStep] is told of every step, and whether more is waiting.
+ * [onStep] is told of every step, and whether more is waiting. [clock]
+ * goes with the steps, and on until the last letters are up.
  */
 @Composable
-fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null, watchedIn: String? = null, onStep: ((more: Boolean) -> Unit)? = null): String {
+fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null, watchedIn: String? = null, clock: WritingClock? = null, onStep: ((more: Boolean) -> Unit)? = null): String {
     val reduce = LocalReduceMotion.current
     val view = LocalView.current
     var shown by remember(key) {
@@ -145,10 +168,18 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
     // reply stood still from there on, past its end too.
     var caughtUp by remember(key) { mutableIntStateOf(0) }
     LaunchedEffect(key, behind, caughtUp) {
-        if (!behind) return@LaunchedEffect
+        if (!behind) {
+            // The last letters go on coming up after the last step.
+            val end = (clock?.peek ?: 0L).takeIf { it > 0L } ?: return@LaunchedEffect
+            while (clock != null && clock.peek < end + Growth.FADE_MS) {
+                beatFrame(Ambient.Fade) { t -> clock.now = t / 1_000_000 }
+                delay(Ambient.Fade.restMs)
+            }
+            return@LaunchedEffect
+        }
         val pacer = TextPace.Pacer()
         var last = 0L
-        if (shown == 0 && reply != null && TextPace.feel(reply)) Haptics.impact(Haptics.Impact.Soft)
+        if (shown == 0 && reply != null && TextPace.feel(reply)) Haptics.impact(TextPace.LANDED)
         while (shown < latest.length) {
             // On the frames the orb and the capsule beside it are drawn on:
             // on a clock of its own most steps were one more frame of the
@@ -159,6 +190,7 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
                 // more frame: every step was drawn twice. Asked for a layout,
                 // it is measured before the drawing starts.
                 view.requestLayout()
+                clock?.now = t / 1_000_000
                 shown = pacer.next(shown, latest.length, if (last == 0L) TextPace.STEP_MS / 1e3 else (t - last) / 1e9)
                 last = t
                 TextPace.reach(key, shown)

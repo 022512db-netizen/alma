@@ -5,16 +5,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextPaceTest {
-    @Test fun aWholeParagraphFlowsOutWithinTheCatchUpTime() {
+    /** Seconds [n] characters take that came at once, and the most a step wrote. */
+    private fun write(n: Int): Pair<Double, Int> {
         val p = TextPace.Pacer()
         var shown = 0
         var t = 0.0
-        while (shown < 600) {
-            shown = p.next(shown, 600, 0.033)
+        var most = 0
+        while (shown < n) {
+            val next = p.next(shown, n, 0.033)
+            most = maxOf(most, next - shown)
+            shown = next
             t += 0.033
         }
-        assertTrue("took $t s", t < 0.8)
-        assertTrue("not at once", t > 0.4)
+        return t to most
+    }
+
+    @Test fun aSentenceIsOutSoon() {
+        val (t, _) = write(60)
+        assertTrue("took $t s", t in 0.4..1.0)
+    }
+
+    // Discord: fan, ɴᴇᴋᴏ — a whole answer that came at once was out in
+    // 0.6 s, several lines a step, and read as dropped in.
+    @Test fun aWholeAnswerIsWrittenNotDroppedIn() {
+        val (t, most) = write(1500)
+        assertTrue("took $t s", t in 1.8..2.8)
+        assertTrue("$most characters in a step", most <= 26)
+    }
+
+    @Test fun aVeryLongAnswerKeepsNobodyWaiting() {
+        val (t, _) = write(20_000)
+        assertTrue("took $t s", t < 3.0)
+    }
+
+    @Test fun theFirstWordsComeSlower() {
+        val p = TextPace.Pacer()
+        val first = p.next(0, 1500, 0.033)
+        var shown = first
+        repeat(15) { shown = p.next(shown, 1500, 0.033) }
+        assertTrue(p.next(shown, 1500, 0.033) - shown > first * 2)
     }
 
     @Test fun aTrickleStillMovesAtTheFloor() {

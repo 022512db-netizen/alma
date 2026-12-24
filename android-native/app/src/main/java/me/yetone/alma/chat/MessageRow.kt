@@ -170,7 +170,9 @@ import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
 import me.yetone.alma.design.semibold
 import me.yetone.alma.markdown.LocalMarkdownSelectable
+import me.yetone.alma.markdown.LocalWritingClock
 import me.yetone.alma.markdown.MarkdownText
+import me.yetone.alma.markdown.WritingClock
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -1549,7 +1551,7 @@ private fun PersonalBody(
             val appear = remember { Animatable(if (streaming && g !is Group.Widget) 0f else 1f) }
             LaunchedEffect(Unit) {
                 // A bubble she has just sent lands with a soft tap (Discord: fan).
-                if (appear.value < 1f) Haptics.impact(Haptics.Impact.Soft)
+                if (appear.value < 1f) Haptics.impact(TextPace.LANDED)
                 appear.animateTo(1f, Motion.snappy())
             }
             Box(
@@ -1670,8 +1672,9 @@ private fun GroupView(
                 // Her bubbles land whole by design; elsewhere a part that came
                 // finished in a reply being watched is still written out.
                 val watchedIn = if (LocalPersonalChat.current) null else message.id
-                val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
-                androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
+                val clock = remember { WritingClock() }
+                val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn, clock = clock, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
+                androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true, LocalWritingClock provides clock.during(live || paced.length < text.length)) {
                     Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
                 }
             }
@@ -1709,8 +1712,11 @@ private fun GroupView(
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
             ChristmasText(group.p.completionResult ?: "") { text ->
                 val live = streaming && group.p.state == "input-streaming"
-                val paced = rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = if (LocalPersonalChat.current) null else message.id)
-                Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
+                val clock = remember { WritingClock() }
+                val paced = rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = if (LocalPersonalChat.current) null else message.id, clock = clock)
+                androidx.compose.runtime.CompositionLocalProvider(LocalWritingClock provides clock.during(live || paced.length < text.length)) {
+                    Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
+                }
             }
         }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
