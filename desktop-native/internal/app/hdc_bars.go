@@ -307,7 +307,7 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 			go func() {
 				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
 				defer cancel()
-				err := sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc")
+				err := sel.Backend.StopTurn(ctx, sel.Pane.ID)
 				if err != nil {
 					a.update(func() {
 						ps.stoppingAt = time.Time{}

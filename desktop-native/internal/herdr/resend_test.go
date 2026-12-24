@@ -104,3 +104,49 @@ func TestResendGivesUp(t *testing.T) {
 		t.Fatalf("err = %v after %v", err, time.Since(start))
 	}
 }
+
+// Stop presses Esc again while the screen still shows the agent at work (a
+// menu or vim's insert mode took the first), and no more once it stopped.
+// An Esc that never reached the host is an error (Discord: tuantuantrader).
+func TestStopTurnPressesEscAgainWhileItWorks(t *testing.T) {
+	old := StopLooks
+	StopLooks = []time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
+	defer func() { StopLooks = old }()
+	const working = "✻ Onioning… (22s · ↓ 767 tokens)\n\n────\n❯ \n────"
+	const idle = "✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────"
+	for name, c := range map[string]struct {
+		stopsAt, want int
+		fail          bool
+	}{
+		"the first is enough": {stopsAt: 1, want: 1},
+		"the second stops it": {stopsAt: 2, want: 2},
+		"it never stops":      {stopsAt: 99, want: 3},
+		"the host refuses":    {want: 1, fail: true},
+	} {
+		escs := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			enc := json.NewEncoder(w)
+			if body["method"] == "pane.send_keys" {
+				escs++
+				if c.fail {
+					_ = enc.Encode(map[string]any{"error": map[string]any{"message": "no such pane"}})
+					return
+				}
+				_ = enc.Encode(map[string]any{"result": map[string]any{}})
+				return
+			}
+			screen := working
+			if escs >= c.stopsAt {
+				screen = idle
+			}
+			_ = enc.Encode(map[string]any{"result": map[string]any{"read": map[string]any{"text": screen}}})
+		}))
+		err := NewChatBackend("local", srv.URL).StopTurn(context.Background(), "p1")
+		srv.Close()
+		if escs != c.want || (err != nil) != c.fail {
+			t.Errorf("%s: %d Escs, want %d; err %v", name, escs, c.want, err)
+		}
+	}
+}

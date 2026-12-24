@@ -36,6 +36,34 @@ func AgentNotReady(err error) bool {
 // and for the reopened one to take a message.
 var ResendWait = 15 * time.Second
 
+// StopLooks is when, after an Esc, StopTurn looks whether the agent is
+// still at work.
+var StopLooks = []time.Duration{2500 * time.Millisecond, 2500 * time.Millisecond}
+
+// StopTurn stops the agent's turn (Esc). The first Esc may go to something
+// else on the screen (an open menu, vim's insert mode), so an agent whose
+// screen still shows it at work gets it again. The error is the first
+// one's: it never reached the computer.
+func (b *ChatBackend) StopTurn(ctx context.Context, paneID string) error {
+	if err := b.SendKeys(ctx, paneID, "esc"); err != nil {
+		return err
+	}
+	for _, d := range StopLooks {
+		if !resendSleep(ctx, d) {
+			return nil
+		}
+		screen, err := b.Screen(ctx, paneID, false)
+		if err != nil {
+			return nil
+		}
+		if l := AgentStatusLineOf(screen); l == nil || !l.Live {
+			return nil
+		}
+		_ = b.SendKeys(ctx, paneID, "esc")
+	}
+	return nil
+}
+
 // RewindForResend rewinds the conversation to before messageID. With
 // stop, the agent is working: Esc stops it first, and the rewind is asked
 // again while the host still sees it working.
