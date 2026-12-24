@@ -135,7 +135,7 @@ final class ScrollStress: NSObject {
         return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
     }
 
-    private static func longestScrollView() -> UIScrollView? {
+    static func longestScrollView() -> UIScrollView? {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         var best: UIScrollView?
         func walk(_ v: UIView) {

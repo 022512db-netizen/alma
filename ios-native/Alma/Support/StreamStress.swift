@@ -28,6 +28,27 @@ enum DevPerf {
     @inline(__always) static func row(_ kind: Int) { rowBodies += 1; kinds[kind] += 1 }
     @inline(__always) static func chat() { chatBodies += 1 }
     @inline(__always) static func composer() { composerBodies += 1 }
+
+    // What a streaming reply showed, beside what it cost (DevBenchSurface):
+    // how far the reveal is, and when it last moved.
+    nonisolated(unsafe) private static var revealing = false
+    nonisolated(unsafe) private static var shown = 0
+    nonisolated(unsafe) private static var steps: [(at: CFTimeInterval, by: Int)] = []
+
+    static func revealBegin() { revealing = true; shown = 0; steps = [] }
+    static func reveal(_ count: Int) {
+        guard revealing, count > shown else { return }
+        steps.append((CACurrentMediaTime(), count - shown))
+        shown = count
+    }
+    /// `shown` is what the reader has at the end; `steps`, how many times the
+    /// text moved on; `gap90`, the time between two of them, nine in ten.
+    static func revealEnd() -> String {
+        revealing = false
+        let gaps = zip(steps.dropFirst(), steps).map { $0.at - $1.at }.sorted()
+        let g = gaps.isEmpty ? 0 : gaps[min(gaps.count - 1, gaps.count * 9 / 10)]
+        return String(format: "shown=%d steps=%d biggest=%d gap90=%.0fms", shown, steps.count, steps.map(\.by).max() ?? 0, g * 1000)
+    }
 }
 
 @MainActor
