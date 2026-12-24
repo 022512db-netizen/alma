@@ -486,7 +486,9 @@ struct ChatMessage: Identifiable, Sendable, Equatable {
 
     /// Concatenated visible text (for copy / share / previews).
     var plainText: String {
-        parts.compactMap { $0.kind == .text ? $0.text : $0.completionResult }.joined(separator: "\n\n")
+        let texts = parts.compactMap { $0.kind == .text ? $0.text : $0.completionResult }
+        // The Christmas marker is the stocking, never words.
+        return (role == .assistant ? texts.map { Christmas.words($0) } : texts).joined(separator: "\n\n")
     }
 
     var slotId: String { metadata.slotId ?? id }

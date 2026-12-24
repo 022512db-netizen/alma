@@ -1024,6 +1024,7 @@ private struct AssistantRow: View {
     private var workOnly: Bool {
         MessageText.stripToolPlaceholderLines(message.plainText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !message.parts.contains { $0.kind == .file || $0.widgetHTML != nil }
+            && !Christmas.marked(message)
     }
 
     private var workSummary: String {
@@ -1260,10 +1261,10 @@ private struct AssistantRow: View {
     private func bubbleText(_ g: Group) -> String? {
         switch g {
         case .text(let p):
-            let text = MessageText.stripToolPlaceholderLines(notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text))
+            let text = MessageText.replyWords(notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text))
             return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
         case .completion(let p):
-            guard let text = p.completionResult, !text.isEmpty else { return nil }
+            guard let text = p.completionResult.map({ Christmas.words($0) }), !text.isEmpty else { return nil }
             return text
         default: return nil
         }
@@ -1376,6 +1377,22 @@ private struct AssistantRow: View {
         return Binding(get: { segmentFold[id] }, set: { segmentFold[id] = $0 })
     }
 
+    /// A text part's words, with the Christmas stocking where its marker is
+    /// (Christmas.swift).
+    @ViewBuilder
+    private func stocking<V: View>(_ text: String, @ViewBuilder words: (String) -> V) -> some View {
+        if let place = Christmas.place(text) {
+            let said = Christmas.words(text)
+            VStack(alignment: .leading, spacing: 8) {
+                if place == .above { ChristmasStocking() }
+                if !said.isEmpty { words(said) }
+                if place == .below { ChristmasStocking() }
+            }
+        } else {
+            words(Christmas.words(text))
+        }
+    }
+
     @ViewBuilder
     private func groupView(_ group: Group, isLast: Bool, fold: TurnFold.Control? = nil) -> some View {
         switch group {
@@ -1385,8 +1402,10 @@ private struct AssistantRow: View {
             let text = notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text)
             // What streams in flows in (RevealMarkdown); a reply already
             // there when the row is built shows at once.
-            RevealMarkdown(text: MessageText.stripToolPlaceholderLines(text), streaming: streaming && p.state == "streaming", fromStart: false)
-                .environment(\.liveTranslatable, true) // LiveTranslate.swift
+            stocking(text) { words in
+                RevealMarkdown(text: MessageText.stripToolPlaceholderLines(words), streaming: streaming && p.state == "streaming", fromStart: false)
+                    .environment(\.liveTranslatable, true) // LiveTranslate.swift
+            }
         case .reasoning(let parts):
             let stamped = parts.compactMap(\.reasoningDuration)
             // Some providers (DeepSeek through OpenAI-compatible proxies) close
@@ -1415,8 +1434,10 @@ private struct AssistantRow: View {
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
         case .completion(let p):
-            MarkdownText(text: p.completionResult ?? "", streaming: streaming && p.state == "input-streaming")
-                .environment(\.liveTranslatable, true)
+            stocking(p.completionResult ?? "") { words in
+                MarkdownText(text: words, streaming: streaming && p.state == "input-streaming")
+                    .environment(\.liveTranslatable, true)
+            }
         case .question(let p):
             QuestionCard(part: p.withThread(message.threadId))
         case .image(let p):
@@ -1501,9 +1522,9 @@ private struct AssistantRow: View {
         let text: String
         switch groups.last {
         case .text(let p):
-            text = MessageText.stripToolPlaceholderLines(notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text))
+            text = MessageText.replyWords(notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text))
         case .completion(let p):
-            text = p.completionResult ?? ""
+            text = Christmas.words(p.completionResult ?? "")
         default:
             return nil
         }

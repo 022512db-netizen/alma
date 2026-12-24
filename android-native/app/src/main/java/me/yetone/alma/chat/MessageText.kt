@@ -256,6 +256,10 @@ object MessageText {
 
     private val toolPlaceholder = Regex("""(?m)^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$""")
 
+    /** What a reply's text part shows: no narrated tool calls, no Christmas
+     *  marker (the row hangs the stocking there). */
+    fun replyWords(text: String): String = stripToolPlaceholderLines(Christmas.words(text))
+
     /**
      * Some models narrate a tool call as a literal `*[Tool: bash]*` line
      * instead of calling it. Real calls render as cards; the narration is noise.

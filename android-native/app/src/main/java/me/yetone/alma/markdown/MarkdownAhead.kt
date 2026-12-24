@@ -67,7 +67,7 @@ object MarkdownAhead {
             if (m.role != MessageRole.Assistant || m.metadata.isCompactionSummary) continue
             var any = false
             for (p in m.parts) if (p.kind == PartKind.Text && p.text.isNotEmpty()) {
-                reply(me.yetone.alma.chat.MessageText.stripToolPlaceholderLines(p.text))
+                reply(me.yetone.alma.chat.MessageText.replyWords(p.text))
                 any = true
             }
             if (any) left--

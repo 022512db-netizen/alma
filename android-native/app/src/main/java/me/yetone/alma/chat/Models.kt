@@ -419,7 +419,9 @@ data class ChatMessage(
      *  message value: the chat reads it for every sent message on each
      *  streamed flush (the turn rail's marks). */
     val plainText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        parts.mapNotNull { if (it.kind == PartKind.Text) it.text else it.completionResult }.joinToString("\n\n")
+        val texts = parts.mapNotNull { if (it.kind == PartKind.Text) it.text else it.completionResult }
+        // The Christmas marker is the stocking, never words.
+        (if (role == MessageRole.Assistant) texts.map { Christmas.words(it) } else texts).joinToString("\n\n")
     }
 
     val slotId: String get() = metadata.slotId ?: id

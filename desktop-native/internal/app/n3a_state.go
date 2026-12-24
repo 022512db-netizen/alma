@@ -258,6 +258,9 @@ func n3aPlainText(m *api.Message) string {
 		s := ""
 		if pt.Type == "text" {
 			s = pt.Text
+			if m.Role() == "assistant" {
+				s = cvXmasPlain(s)
+			}
 		} else if (pt.Type == "dynamic-tool" || strings.HasPrefix(pt.Type, "tool-")) && msgIsCompletion(msgToolName(pt)) {
 			s = n3aCompletionResult(pt)
 		}

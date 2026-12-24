@@ -451,6 +451,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 						})
 						break
 					}
+					if streaming && last && m.Role() == "assistant" && cvXmasPartial(pt.Text) {
+						break // the marker still being written
+					}
 					if pieces := cvChristmasSplit(pt.Text); len(pieces) > 1 && m.Role() == "assistant" {
 						// chatview_christmas.go: the marker is the stocking, never text
 						// (ChatMessageCard's renderTextWithChristmasControl).

@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/nooutput"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/xmas"
 )
 
 const mobilePushKill = "ALMA_NODE_MOBILE_PUSH"
@@ -205,7 +206,7 @@ func replyText(ctx context.Context, db *sql.DB, messageID string) (string, error
 			texts = append(texts, t)
 		}
 	}
-	return jsonx.TrimJS(strings.Join(texts, "\n")), nil
+	return jsonx.TrimJS(xmas.Strip(strings.Join(texts, "\n"))), nil
 }
 
 // silentReply reports whether the stored reply is nooutput.IsSilentReply.

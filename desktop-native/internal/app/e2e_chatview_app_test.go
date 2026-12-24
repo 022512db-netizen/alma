@@ -60,7 +60,7 @@ func TestE2EChatviewApp(t *testing.T) {
 				map[string]any{"id": id + "-1", "role": "user", "parts": []any{map[string]any{"type": "text", "text": "Is it Christmas?"}},
 					"_parentId": nil, "_depth": 0, "_metadata": map[string]any{}, "_createdAt": at(10)},
 				map[string]any{"id": id + "-2", "role": "assistant", "parts": []any{map[string]any{"type": "step-start"},
-					map[string]any{"type": "text", "text": "Merry Christmas! <--Christmas-->", "state": "done"}},
+					map[string]any{"type": "text", "text": "<span christmas>\n\nMerry Christmas!", "state": "done"}},
 					"_parentId": id + "-1", "_depth": 1, "_metadata": map[string]any{"model": "fake:fake-1"}, "_createdAt": at(20)},
 			}}}}})
 	}
@@ -218,7 +218,7 @@ func TestE2EChatviewApp(t *testing.T) {
 			t.Fatal("the Christmas thread is not snowing")
 		}
 		// The message row draws the stocking in the marker's place.
-		if !tt.HasText("Christmas") || tt.HasText("Merry Christmas! <--Christmas-->") || slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "<--") }) {
+		if !tt.HasText("Christmas") || tt.HasText("Merry Christmas! <--Christmas-->") || slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "<--") || strings.Contains(s, "christmas>") }) {
 			t.Fatalf("the marker is not the stocking: %q", tt.Texts())
 		}
 		shot(t, tt, name("app-xmas-1-snow"))

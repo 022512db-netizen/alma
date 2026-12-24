@@ -1495,6 +1495,7 @@ fun ChatView(
                     me.yetone.alma.personal.BotRoomBannerView(app, activeRoom)
                 }
             }
+            ChristmasSnow(model)
         }
 
         if (showModelPicker) {

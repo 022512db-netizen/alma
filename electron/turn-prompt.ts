@@ -94,6 +94,11 @@ export interface BasePromptFacts {
      * prompts, and cross-session references (Discord: Been).
      */
     isolated?: boolean;
+    /**
+     * Leaves the Christmas egg out: a chat app a channel answers in or a bot
+     * room draws no stocking for the marker, and nobody greets a headless run.
+     */
+    christmasOff?: boolean;
 }
 
 export interface BasePrompt {
@@ -232,7 +237,20 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         acp: req.acp === true,
         ...(channelBindingPrompt ? { channelBindingPrompt } : {}),
         ...(isolated ? { isolated: true } : {}),
+        ...(req.headless === true || drawsNoStocking(req.threadId) ? { christmasOff: true } : {}),
     };
+}
+
+/** Go's noStocking: the thread answers in a chat app or a bot room. */
+function drawsNoStocking(threadId: string): boolean {
+    const has = (sql: string): boolean => {
+        try {
+            return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
+        } catch {
+            return false;
+        }
+    };
+    return has('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1') || has('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1');
 }
 
 function resolveChannelBindingPrompt(threadId: string, parsed: Record<string, unknown> | null): string {
@@ -385,11 +403,11 @@ Parse the JSON output for structured data, or omit --json for human-readable out
     const hour = c.hours;
     const minute = c.minutes;
     const isolated = f.isolated === true;
-    const isChristmasTime = !isolated && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
+    const isChristmasTime = !isolated && f.christmasOff !== true && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
     const christmasEasterEgg = isChristmasTime
         ? `
 
-CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<--Christmas-->" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
+CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<span christmas>" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
         : '';
     const dateAwarenessPrompt = `
 

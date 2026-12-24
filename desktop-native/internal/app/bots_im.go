@@ -8,6 +8,7 @@ package app
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -180,7 +181,7 @@ func botIMHasBubble(m *api.Message) bool {
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
 		switch {
-		case pt.Type == "text" && botIMShowsText(pt.Text):
+		case pt.Type == "text" && botIMShowsText(pt.Text) && !botIMMarkerComing(m, pt):
 			return true
 		case pt.Type == "file" && pt.URL != "":
 			return true
@@ -499,17 +500,28 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 			pt := &r.msg.Message.Parts[i]
 			switch {
 			case pt.Type == "text":
-				if !botIMShowsText(pt.Text) {
+				if !botIMShowsText(pt.Text) || botIMMarkerComing(r.msg, pt) {
 					continue
 				}
 				// A reply's "\n\n" at its end drew two blank lines at the
 				// bubble's foot.
-				txt := strings.TrimSpace(pt.Text)
-				if !r.s.self && botIMMarkdownRe.MatchString(txt) {
-					a.botIMMarkdownText(c, p, txt)
-					continue
+				pieces := []string{pt.Text}
+				if !r.s.self {
+					pieces = cvChristmasSplit(pt.Text) // the stocking between each two
 				}
-				a.botIMText(c, p, txt, fg, r.s.self)
+				for j, piece := range pieces {
+					if j > 0 {
+						a.cvChristmasControl(c, r.msg.ID+"-"+strconv.Itoa(i)+"-"+strconv.Itoa(j-1))
+					}
+					txt := strings.TrimSpace(piece)
+					switch {
+					case txt == "":
+					case !r.s.self && botIMMarkdownRe.MatchString(txt):
+						a.botIMMarkdownText(c, p, txt)
+					default:
+						a.botIMText(c, p, txt, fg, r.s.self)
+					}
+				}
 			case pt.Type == "file":
 				if pt.URL == "" {
 					continue
@@ -539,6 +551,12 @@ func botIMBubbleAlign(self bool) ui.Align {
 // list hides too (n4IsSilentReply) (Discord: xssuper).
 func botIMShowsText(s string) bool {
 	return strings.TrimSpace(s) != "" && !n4IsWholeNoOutputSentinel(s)
+}
+
+// botIMMarkerComing: all a bot has written so far is the start of the
+// Christmas marker (chatview_christmas.go), which never shows as letters.
+func botIMMarkerComing(m *api.Message, pt *api.Part) bool {
+	return pt.State == "streaming" && m.Role() == "assistant" && cvXmasPartial(pt.Text)
 }
 
 // botIMMarkdownRe: a bot's text written in Markdown — a table, code, a link,

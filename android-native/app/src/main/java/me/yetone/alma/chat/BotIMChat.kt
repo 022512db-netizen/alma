@@ -69,6 +69,8 @@ data class BotIMRow(
     val message: ChatMessage,
     /** The words the bubble shows: text parts only, tool chatter stripped. */
     val text: String,
+    /** A greeting at Christmas: the bubble hangs a stocking (Christmas.kt). */
+    val stocking: Boolean = false,
     /** The pictures and files the bubble carries. */
     val files: List<Part>,
     /** The reader's own message: right-aligned, the chat's user bubble, no avatar. */
@@ -152,10 +154,11 @@ object BotIMChat {
             val text = visibleText(m)
             val files = files(m)
             val chats = if (m.role == MessageRole.Assistant) HerdrChatMade.find(m.parts) else emptyList()
+            val stocking = Christmas.marked(m)
             // A voice note, or a reply read aloud, is a bubble even with no
             // words (Discord: October); a reply that only ran `alma herdr`
             // draws as its cards.
-            if (m.role == MessageRole.System || hidden(m) || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null && chats.isEmpty())) {
+            if (m.role == MessageRole.System || hidden(m) || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null && chats.isEmpty() && !stocking)) {
                 out.add(null)
                 continue
             }
@@ -172,6 +175,7 @@ object BotIMChat {
                 BotIMRow(
                     message = m,
                     text = text,
+                    stocking = stocking,
                     files = files,
                     self = m.role == MessageRole.User,
                     chats = chats,
@@ -217,6 +221,7 @@ object BotIMChat {
                     else -> null
                 }
             }
+            .map { if (m.role == MessageRole.Assistant) Christmas.words(it) else it }
             .joinToString("\n\n")
             .let { MessageText.stripToolPlaceholderLines(it) }
             .trim()
@@ -304,7 +309,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                             maxLines = 1,
                         )
                     }
-                    if (row.text.isNotEmpty() || row.files.isNotEmpty() || message.metadata.voice != null) {
+                    if (row.text.isNotEmpty() || row.stocking || row.files.isNotEmpty() || message.metadata.voice != null) {
                         IMBubble(row, group, live, Modifier.widthIn(max = bubbleMax).contextMenuAnchor(anchor).longPressMenu { menu = true })
                     }
                     row.chats.forEach { Box(Modifier.padding(top = 6.dp)) { PersonalHerdrCard(it) } }
@@ -427,6 +432,7 @@ private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Mod
                 }
             }
         }
+        if (row.stocking) ChristmasStocking()
         if (!row.self && BotIMChat.readsAsMarkdown(row.text)) {
             // The chat's renderer sets its body at 17sp; the bubble's words
             // are 14sp, so scale the type (not the layout) to match.

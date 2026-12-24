@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,7 +25,6 @@ import (
 const cvRem = 0.8125
 
 const (
-	cvXmasMarker      = "<--Christmas-->"
 	cvXmasMusicURL    = "https://assets.alma.now/audios/Vienna%20Boys'%20Choir-Jingle%20Bells.m4a"
 	cvXmasMusicVolume = 0.7
 	cvXmasEffectKey   = "christmas-effect-enabled"
@@ -140,7 +140,7 @@ func (a *App) cvChristmasThread() bool {
 			continue
 		}
 		for j := range m.Parts {
-			if m.Parts[j].Type == "text" && strings.Contains(m.Parts[j].Text, cvXmasMarker) {
+			if m.Parts[j].Type == "text" && cvXmasMarked(m.Parts[j].Text) {
 				x.threads[a.current] = true
 				return true
 			}
@@ -799,10 +799,34 @@ func cvStockingSVG() string {
 // renderTextWithChristmasControl does: a ChristmasControl goes between
 // each two pieces. Text without the marker is one piece.
 func cvChristmasSplit(text string) []string {
-	if !strings.Contains(text, cvXmasMarker) {
+	if !cvXmasMarked(text) {
 		return []string{text}
 	}
-	return strings.Split(text, cvXmasMarker)
+	return cvXmasMarkerRe.Split(text, -1)
+}
+
+// cvXmasMarkerRe is the marker the server's prompt asks for (server-go's
+// internal/xmas): an HTML tag, which clients that know no marker drop, and
+// the "<--Christmas-->" that servers before 0.4.3014 ask for.
+var cvXmasMarkerRe = regexp.MustCompile(`(?i)<span\s+christmas\s*/?>(?:\s*</span>)?|<!?--\s*christmas\s*-->`)
+
+func cvXmasMarked(text string) bool {
+	return strings.Contains(text, "hristmas") && cvXmasMarkerRe.MatchString(text)
+}
+
+// cvXmasPartial: all there is so far is the start of a marker, which opens
+// the reply; it never shows as letters on its way in.
+func cvXmasPartial(text string) bool {
+	t := strings.ToLower(strings.TrimSpace(text))
+	return t != "" && (strings.HasPrefix("<span christmas>", t) || strings.HasPrefix("<--christmas-->", t))
+}
+
+// cvXmasPlain is an assistant's text without the marker, to copy or quote.
+func cvXmasPlain(text string) string {
+	if !cvXmasMarked(text) {
+		return text
+	}
+	return strings.TrimLeft(cvXmasMarkerRe.ReplaceAllString(text, ""), "\r\n")
 }
 
 type (

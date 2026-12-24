@@ -10,15 +10,14 @@ import (
 )
 
 // The Christmas easter egg (chatview_christmas.go) in a herdr chat. Alma
-// asks its own model for the <--Christmas--> marker; a herdr agent is
-// Claude Code, Codex and the like, whose prompt Alma doesn't write, so a
-// herdr chat snows when someone in it says Merry Christmas: the user, or
+// asks its own model for a marker; a herdr agent is Claude Code, Codex and
+// the like, whose prompt Alma doesn't write, so a herdr chat snows when someone in it says Merry Christmas: the user, or
 // the agent. The stocking, with the snow and music toggles, hangs under
 // the first reply from the greeting on.
 
 // hdcXmasGreetRe is a Christmas greeting, in the languages Alma speaks and
 // a few more.
-var hdcXmasGreetRe = regexp.MustCompile(`(?i)\b(merry|happy)\s+(christmas|xmas|x-mas)\b|圣诞快乐|聖誕快樂|聖诞快乐|メリー\s*クリスマス|メリクリ|메리\s*크리스마스|feliz\s+navidad|joyeux\s+no[eë]l|frohe\s+weihnachten|buon\s+natale|feliz\s+natal|<--Christmas-->`)
+var hdcXmasGreetRe = regexp.MustCompile(`(?i)\b(merry|happy)\s+(christmas|xmas|x-mas)\b|圣诞快乐|聖誕快樂|聖诞快乐|メリー\s*クリスマス|メリクリ|메리\s*크리스마스|feliz\s+navidad|joyeux\s+no[eë]l|frohe\s+weihnachten|buon\s+natale|feliz\s+natal|<!?--\s*christmas\s*-->|<span\s+christmas\s*/?>`)
 
 // hdcXmasScan is a chat's scan, rerun only when its items change.
 type hdcXmasScan struct {

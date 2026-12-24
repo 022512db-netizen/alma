@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/turnprep"
+	"github.com/yetone/alma/server-go/internal/xmas"
 )
 
 type activeTurnBot struct {
@@ -1128,7 +1129,7 @@ func extractTextParts(msg *jsonx.Object) string {
 			xs = append(xs, s)
 		}
 	}
-	return strings.TrimSpace(strings.Join(xs, "\n"))
+	return strings.TrimSpace(xmas.Strip(strings.Join(xs, "\n")))
 }
 
 func (h *serverBotHost) RecentTranscript(ctx context.Context, threadID string, limit int) string {

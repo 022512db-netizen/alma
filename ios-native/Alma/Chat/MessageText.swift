@@ -324,6 +324,12 @@ enum MessageText {
         return ansiRe.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
     }
 
+    /// What a reply's text part shows: no narrated tool calls, no Christmas
+    /// marker (the row hangs the stocking there).
+    static func replyWords(_ text: String) -> String {
+        stripToolPlaceholderLines(Christmas.words(text))
+    }
+
     /// Some models narrate a tool call as a literal `*[Tool: bash]*` line
     /// instead of calling it. Real calls render as cards; the narration is noise.
     static func stripToolPlaceholderLines(_ text: String) -> String {

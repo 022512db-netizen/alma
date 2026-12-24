@@ -9,6 +9,9 @@ enum DevFlags {
     nonisolated(unsafe) static let openFirstTool = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_TOOL"] == "1"
     /// Which workspace tab a screenshot run should open on.
     nonisolated(unsafe) static let workspaceTab: WorkspaceSheet.Tab = WorkspaceSheet.Tab(rawValue: ProcessInfo.processInfo.environment["ALMA_DEV_WORKSPACE_TAB"] ?? "") ?? .files
+    /// The time the Christmas egg takes it to be (seconds since 1970), to
+    /// see it on another day.
+    nonisolated(unsafe) static var christmas = Double(ProcessInfo.processInfo.environment["ALMA_DEV_CHRISTMAS"] ?? "").map { Date(timeIntervalSince1970: $0) }
     /// Files to drop into the composer on launch (colon-separated paths).
     nonisolated(unsafe) static let attachFiles: [URL] = (ProcessInfo.processInfo.environment["ALMA_DEV_ATTACH"] ?? "")
         .split(separator: ":").map { URL(fileURLWithPath: String($0)) }

@@ -211,7 +211,7 @@ extension ChatMessage {
     var imHasContent: Bool {
         // A voice note, or a reply read aloud, is a bubble even with no words
         // (Discord: October).
-        !imText.isEmpty || parts.contains { $0.kind == .file } || metadata.voice != nil
+        !imText.isEmpty || parts.contains { $0.kind == .file } || metadata.voice != nil || Christmas.marked(self)
     }
 
     /// The herdr chats a bot's reply handed work to or pointed at: the line
@@ -412,6 +412,8 @@ struct BotIMRow: View {
                 ChatFilePart(part: part)
                     .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
             }
+            // A greeting at Christmas hangs a stocking (Christmas.swift).
+            if Christmas.marked(message) { ChristmasStocking() }
             if info.side == .theirs, BotIMLayout.readsAsMarkdown(message.imText) {
                 // A bot's reply in Markdown reads as the chat reads it: bold,
                 // tables and lists drawn, its HTML dropped, at the bubble's

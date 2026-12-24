@@ -123,6 +123,10 @@ type Facts struct {
 	// withholds SOUL.md, USER.md, file memory, mood, active tasks, crew
 	// catalog, recall prompts, and cross-session references (Discord: Been).
 	Isolated bool `json:"isolated,omitempty"`
+	// ChristmasOff leaves the Christmas egg out: a chat app a channel answers
+	// in or a bot room draws no stocking for the marker, and nobody greets a
+	// headless run.
+	ChristmasOff bool `json:"christmasOff,omitempty"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -231,7 +235,7 @@ func Assemble(f *Facts) Prompt {
 			scaffold
 	}
 	christmas := ""
-	if !f.Isolated && c.Month == 11 && (c.Date == 25 || (c.Date == 24 && (c.Hours > 18 || (c.Hours == 18 && c.Minutes >= 30)))) {
+	if !f.Isolated && !f.ChristmasOff && c.Month == 11 && (c.Date == 25 || (c.Date == 24 && (c.Hours > 18 || (c.Hours == 18 && c.Minutes >= 30)))) {
 		christmas = christmasText
 	}
 	dateAwareness := "\n\nDATE AWARENESS (CRITICAL):\n- Authoritative local date: " +
@@ -528,6 +532,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 	if req.Isolated {
 		f.BotIdentityPrompt = ""
 	}
+	f.ChristmasOff = req.Headless || noStocking(db, req.ThreadID, strings.TrimSpace(req.BotIdentityPrompt) != "")
 	if f.Platform == "windows" {
 		f.Platform = "win32"
 	}
@@ -575,6 +580,19 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		return nil, errNode
 	}
 	return f, nil
+}
+
+// noStocking: the thread's replies go where no stocking is drawn — a chat
+// app (Telegram, Discord, …), or a bot room, whose members answer each
+// other. A bot anywhere but in its own DM is in a room.
+func noStocking(db *sql.DB, threadID string, bot bool) bool {
+	has := func(q string) bool {
+		var one int
+		return threadID != "" && db.QueryRow(q, threadID).Scan(&one) == nil
+	}
+	return has(`SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`) ||
+		has(`SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1`) ||
+		bot && !has(`SELECT 1 FROM bots WHERE dm_thread_id = ? LIMIT 1`)
 }
 
 // ServeHTTP is the bridge.

@@ -890,6 +890,7 @@ struct ChatView: View {
             .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
             .overlay(alignment: .topLeading) { statusRow(inBand: true) }
         }
+        .overlay { ChristmasSnow(model: model) }
         // A send's words fly from the composer to their bubble, over both.
         .overlay {
             SendFlightLayer(flight: model.flight, bubble: SendFlightBubble(inset: CGSize(width: 15, height: 10), radius: 20, fill: Theme.Personal.glassLight)) { words in

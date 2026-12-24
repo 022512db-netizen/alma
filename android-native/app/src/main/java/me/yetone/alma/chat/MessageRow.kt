@@ -1203,7 +1203,8 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     // tool-placeholder regex.
     val workOnly = remember(message) {
         MessageText.stripToolPlaceholderLines(message.plainText).isBlank() &&
-            message.parts.none { it.kind == PartKind.File || it.widgetHTML != null }
+            message.parts.none { it.kind == PartKind.File || it.widgetHTML != null } &&
+            !Christmas.marked(message)
     }
 
     val notice = remember(message) { PersonalNotice.from(message.metadata.raw["personal"]) }
@@ -1403,8 +1404,8 @@ internal fun longReplyTail(message: ChatMessage, personal: Boolean): String? {
     var groups = groupedParts(message)
     if (personal) groups = withoutRepeats(sent(groups, streaming = false))
     val text = when (val g = groups.lastOrNull()) {
-        is Group.Text -> MessageText.stripToolPlaceholderLines(if (notice == null) g.p.text else PersonalNoticeText.stripRunLink(g.p.text))
-        is Group.Completion -> g.p.completionResult ?: ""
+        is Group.Text -> MessageText.replyWords(if (notice == null) g.p.text else PersonalNoticeText.stripRunLink(g.p.text))
+        is Group.Completion -> Christmas.words(g.p.completionResult ?: "")
         else -> return null
     }
     return if (me.yetone.alma.markdown.LongText.rows(text) == null) null else text
@@ -1483,9 +1484,9 @@ private fun personalBubbleText(message: ChatMessage, group: Group): String? = wh
     is Group.Text -> {
         val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text
         else PersonalNoticeText.stripRunLink(group.p.text)
-        MessageText.stripToolPlaceholderLines(raw).takeIf { it.isNotBlank() }
+        MessageText.replyWords(raw).takeIf { it.isNotBlank() }
     }
-    is Group.Completion -> group.p.completionResult?.takeIf { it.isNotBlank() }
+    is Group.Completion -> group.p.completionResult?.let { Christmas.words(it) }?.takeIf { it.isNotBlank() }
     else -> null
 }
 
@@ -1661,14 +1662,16 @@ private fun GroupView(
             // A personal-agent notice links its run with a mention; the bar
             // below the text opens it instead.
             val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text else PersonalNoticeText.stripRunLink(group.p.text)
-            val text = MessageText.stripToolPlaceholderLines(raw)
-            val live = streaming && group.p.state == "streaming"
-            // Her bubbles land whole by design; elsewhere a part that came
-            // finished in a reply being watched is still written out.
-            val watchedIn = if (LocalPersonalChat.current) null else message.id
-            val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
-            androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
-                Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
+            ChristmasText(raw) { words ->
+                val text = MessageText.stripToolPlaceholderLines(words)
+                val live = streaming && group.p.state == "streaming"
+                // Her bubbles land whole by design; elsewhere a part that came
+                // finished in a reply being watched is still written out.
+                val watchedIn = if (LocalPersonalChat.current) null else message.id
+                val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
+                androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
+                    Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
+                }
             }
         }
         is Group.Reasoning -> {
@@ -1702,10 +1705,11 @@ private fun GroupView(
         }
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
-            val text = group.p.completionResult ?: ""
-            val live = streaming && group.p.state == "input-streaming"
-            val paced = rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = if (LocalPersonalChat.current) null else message.id)
-            Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
+            ChristmasText(group.p.completionResult ?: "") { text ->
+                val live = streaming && group.p.state == "input-streaming"
+                val paced = rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = if (LocalPersonalChat.current) null else message.id)
+                Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
+            }
         }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
         is Group.Image -> RemoteImage(group.p.url ?: "")

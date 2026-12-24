@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/yetone/alma/server-go/internal/xmas"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -352,6 +353,48 @@ func TestIsolatedBlindReviewMode(t *testing.T) {
 	for _, bad := range []string{"USER PROFILE", "ALMA CLI", "SECRET_CHANNEL_PROMPT", "SECRET_BOT_ID"} {
 		if strings.Contains(acpOut.SystemPrompt, bad) {
 			t.Fatalf("isolated ACP leaked %q", bad)
+		}
+	}
+}
+
+// The egg is asked for where a stocking is drawn: Alma's chats and a bot's
+// DM, not a chat app, a bot room or a headless run.
+func TestChristmasOnlyWhereAStockingIsDrawn(t *testing.T) {
+	db := routetest.DB(t, schema)
+	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS channel_mappings (thread_id TEXT)`,
+		`CREATE TABLE IF NOT EXISTS bots (id TEXT, dm_thread_id TEXT)`,
+		`CREATE TABLE IF NOT EXISTS bot_rooms (thread_id TEXT)`,
+		`INSERT INTO channel_mappings (thread_id) VALUES ('tg')`,
+		`INSERT INTO bots (id, dm_thread_id) VALUES ('mia', 'dm')`,
+		`INSERT INTO bot_rooms (thread_id) VALUES ('room')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := &Bridge{DB: func() *sql.DB { return db }, Home: func() string { return t.TempDir() },
+		Persona: func(persona.Request) (*persona.Context, error) { return &persona.Context{OwnerName: "Ann"}, nil }}
+	eve := float64(time.Date(2026, 12, 24, 18, 30, 0, 0, time.Local).UnixMilli())
+	for _, c := range []struct {
+		name string
+		req  Request
+		want bool
+	}{
+		{"plain", Request{ThreadID: "plain", NowMs: eve}, true},
+		{"before 18:30", Request{ThreadID: "plain", NowMs: eve - 60_000}, false},
+		{"bot DM", Request{ThreadID: "dm", NowMs: eve, BotIdentityPrompt: "You are Mia."}, true},
+		{"channel", Request{ThreadID: "tg", NowMs: eve}, false},
+		{"room", Request{ThreadID: "room", NowMs: eve}, false},
+		{"room member's own thread", Request{ThreadID: "lane", NowMs: eve, BotIdentityPrompt: "You are Mia."}, false},
+		{"headless", Request{ThreadID: "plain", NowMs: eve, Headless: true}, false},
+	} {
+		f, err := b.Gather(c.req)
+		if err != nil {
+			t.Fatal(c.name, err)
+		}
+		if got := strings.Contains(Assemble(f).SystemPrompt, xmas.Marker); got != c.want {
+			t.Errorf("%s: egg %v, want %v", c.name, got, c.want)
 		}
 	}
 }

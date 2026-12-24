@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/xmas"
 )
 
 // G11: the personal-host ops whose Node lambdas are plain database reads
@@ -177,10 +178,10 @@ func FinalReplyText(parts []any) string {
 			after = nil
 		}
 	}
-	if s := jsonx.TrimJS(strings.Join(after, "\n")); s != "" {
+	if s := jsonx.TrimJS(xmas.Strip(strings.Join(after, "\n"))); s != "" {
 		return s
 	}
-	text := jsonx.TrimJS(strings.Join(texts, "\n"))
+	text := jsonx.TrimJS(xmas.Strip(strings.Join(texts, "\n")))
 	if completion == "" || strings.Contains(text, completion) {
 		return text
 	}
