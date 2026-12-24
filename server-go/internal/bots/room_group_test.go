@@ -1083,6 +1083,13 @@ func TestRoomHeldEnvelopesEscalate(t *testing.T) {
 	if !strings.Contains(s, "Posted since the owner's newest message, in order:\n1. Alma (@alma) — you: 1\n2. Developer (@developer): 2\n3. Designer (@designer): 3") {
 		t.Fatalf("HOLD without the posted list:\n%s", s)
 	}
+	// A teammate posting the item you drafted is not the end of the task:
+	// in yetone's relay a designer HELD on 逗 read "a teammate already
+	// delivered what you were about to" as done, and kept quiet with 了
+	// still to come.
+	if strings.Contains(s, "already delivered what you were about to") || !strings.Contains(s, "the one right after the LAST is yours to post now") || !strings.Contains(s, "only when the task's last item is already posted") {
+		t.Fatalf("HOLD reads a lost item as the end of the task:\n%s", s)
+	}
 	esc := roomHeldFresh(newer, posted, roomHeldEscalateAt)
 	if !strings.Contains(esc, fmt.Sprintf("This is HELD #%d", roomHeldEscalateAt)) || !strings.Contains(esc, `reply "(no output)" and let a teammate take it`) {
 		t.Fatalf("HOLD #%d does not escalate:\n%s", roomHeldEscalateAt, esc)

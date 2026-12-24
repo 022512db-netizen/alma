@@ -1547,7 +1547,7 @@ func roomHeldFresh(newer []RoomLine, posted []string, held int) string {
 	}
 	out := fmt.Sprintf("[Room] HELD — your reply was NOT posted. %d newer message(s) in the room you had not been shown:\n%s", len(newer), strings.Join(lines, "\n"))
 	out += roomHeldPosted(posted)
-	out += "\n\nYou have now seen these — re-decide against THIS state, then simply reply again: your next reply goes through. Usually your draft is now wrong. For a task that goes one item at a time (counting, a relay/chain), the next item is the one right after the LAST one posted — check the numbered list, never skip one. If the task's last item is already posted, or a teammate above already delivered what you were about to, the work is DONE — reply \"(no output)\"."
+	out += "\n\nYou have now seen these — re-decide against THIS state, then simply reply again: your next reply goes through. Usually your draft is now wrong. For a task that goes one item at a time (counting, a relay/chain), the next item is the one right after the LAST one posted — check the numbered list, never skip one. A teammate posting the item you had drafted does not finish the task: if the list shows the task still has items to come, the one right after the LAST is yours to post now. The work is DONE — reply \"(no output)\" — only when the task's last item is already posted, or, for anything that is not one item at a time, when a teammate above already said what you were about to."
 	if held >= roomHeldEscalateAt {
 		out += roomHeldEscalation(held, []string{
 			"- if the task still has an item after the LAST one posted, post exactly that one (it passes now — you have been shown the state);",
