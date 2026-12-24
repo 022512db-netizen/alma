@@ -44,6 +44,7 @@ func Register(r *router.Registry, h *Hub) {
 	post("/api/chrome-relay/forward", h.forward)
 	post("/api/chrome-relay/detach", h.detach)
 	post("/api/chrome-relay/detach-all", h.detachAll)
+	post("/api/chrome-relay/call", h.call)
 }
 
 // reqBody is req.body after the body middleware: {} for a request with no
@@ -99,6 +100,7 @@ func (h *Hub) status(w http.ResponseWriter, r *http.Request, body []byte, over b
 		o.Set("extensionPath", nil)
 		o.Set("extensionError", err.Error())
 	}
+	h.about(o)
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }
@@ -176,10 +178,11 @@ func (h *Hub) Config(w http.ResponseWriter, r *http.Request) {
 // ---- tab operations ---------------------------------------------------------
 
 func (h *Hub) tabs(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
-	if _, ok := reqBody(r, body, over); !ok {
+	b, ok := reqBody(r, body, over)
+	if !ok {
 		return httpx.ErrDefer
 	}
-	tabs, err := h.Request("tabs.list", nil)
+	tabs, err := h.forRequest(r, b).Request("tabs.list", nil)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to list tabs")
 	}
@@ -194,7 +197,7 @@ func (h *Hub) createTab(w http.ResponseWriter, r *http.Request, body []byte, ove
 	if !ok {
 		return httpx.ErrDefer
 	}
-	tab, err := h.openTab(field(b, "url"), field(b, "active") == true)
+	tab, err := h.forRequest(r, b).openTab(field(b, "url"), field(b, "active") == true)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to create tab")
 	}
@@ -216,7 +219,7 @@ func (h *Hub) closeTab(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	params := jsonx.NewObject()
 	params.Set("tabId", tabID)
-	res, err := h.Request("tabs.close", params)
+	res, err := h.forRequest(r, b).Request("tabs.close", params)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to close tab")
 	}
@@ -237,7 +240,7 @@ func (h *Hub) openTab(url any, front bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !front {
+	if !front && !h.inOwnTabs() { // an agent's own tab is made so by the extension
 		if o, ok := jsonx.AsObject(tab); ok {
 			if id, ok := field(o, "id").(float64); ok {
 				h.actInFront(id)
@@ -348,7 +351,7 @@ func (h *Hub) navigate(w http.ResponseWriter, r *http.Request, body []byte, over
 	params := jsonx.NewObject()
 	setDef(params, "tabId", field(b, "tabId"))
 	setDef(params, "url", field(b, "url"))
-	res, err := h.Request("tabs.navigate", params)
+	res, err := h.forRequest(r, b).Request("tabs.navigate", params)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to navigate")
 	}
@@ -361,9 +364,14 @@ func (h *Hub) screenshot(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if !ok {
 		return httpx.ErrDefer
 	}
+	v := h.forRequest(r, b)
+	tab, note, err := v.agentTab(field(b, "tabId"))
+	if err != nil {
+		return fail(w, r, 500, err, "Failed to take screenshot")
+	}
 	params := jsonx.NewObject()
-	setDef(params, "tabId", field(b, "tabId"))
-	res, err := h.Request("tabs.screenshot", params)
+	setDef(params, "tabId", tab)
+	res, err := v.Request("tabs.screenshot", params)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to take screenshot")
 	}
@@ -392,6 +400,10 @@ func (h *Hub) screenshot(w http.ResponseWriter, r *http.Request, body []byte, ov
 	setDef(o, "title", get(res, "title"))
 	setDef(o, "width", get(res, "width"))
 	setDef(o, "height", get(res, "height"))
+	if note != "" {
+		o.Set("tabId", tab)
+		o.Set("tabNote", note)
+	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }
@@ -589,7 +601,10 @@ func (h *Hub) eval(w http.ResponseWriter, r *http.Request, body []byte, over boo
 	if !ok {
 		return httpx.ErrDefer
 	}
-	res, err := h.evaluate(field(b, "tabId"), field(b, "code"))
+	v := h.forRequest(r, b)
+	res, err := v.inTab(field(b, "tabId"), func(tab any) (*jsonx.Object, error) {
+		return v.evaluate(tab, field(b, "code"))
+	})
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to evaluate")
 	}
@@ -599,12 +614,16 @@ func (h *Hub) eval(w http.ResponseWriter, r *http.Request, body []byte, over boo
 
 // runScript is a Runtime.evaluate with returnByValue (scroll, back,
 // forward); its answer is not read.
-func (h *Hub) runScript(tabID any, expression string) error {
-	p := jsonx.NewObject()
-	p.Set("expression", expression)
-	p.Set("returnByValue", true)
-	_, err := h.Request("cdp.send", cdpParams(tabID, "Runtime.evaluate", p))
-	return err
+func (h *Hub) runScript(tabID any, expression string) (*jsonx.Object, error) {
+	return h.inTab(tabID, func(tab any) (*jsonx.Object, error) {
+		p := jsonx.NewObject()
+		p.Set("expression", expression)
+		p.Set("returnByValue", true)
+		if _, err := h.Request("cdp.send", cdpParams(tab, "Runtime.evaluate", p)); err != nil {
+			return nil, err
+		}
+		return success(), nil
+	})
 }
 
 func success() *jsonx.Object {
@@ -636,10 +655,11 @@ func (h *Hub) scroll(w http.ResponseWriter, r *http.Request, body []byte, over b
 		}
 		pixels = s
 	}
-	if err := h.runScript(field(b, "tabId"), "window.scrollBy(0, "+pixels+")"); err != nil {
+	res, err := h.forRequest(r, b).runScript(field(b, "tabId"), "window.scrollBy(0, "+pixels+")")
+	if err != nil {
 		return fail(w, r, 500, err, "Failed to scroll")
 	}
-	httpx.JSON(w, r, http.StatusOK, success())
+	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
 }
 
@@ -656,7 +676,10 @@ func (h *Hub) upload(w http.ResponseWriter, r *http.Request, body []byte, over b
 		}
 		selector = str
 	}
-	res, err := h.uploadFile(field(b, "tabId"), selector, field(b, "filePath"))
+	v := h.forRequest(r, b)
+	res, err := v.inTab(field(b, "tabId"), func(tab any) (*jsonx.Object, error) {
+		return v.uploadFile(tab, selector, field(b, "filePath"))
+	})
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to upload file")
 	}
@@ -756,10 +779,11 @@ func (h *Hub) history(expression, fallback string) router.Handler {
 		if !ok {
 			return httpx.ErrDefer
 		}
-		if err := h.runScript(field(b, "tabId"), expression); err != nil {
+		res, err := h.forRequest(r, b).runScript(field(b, "tabId"), expression)
+		if err != nil {
 			return fail(w, r, 500, err, fallback)
 		}
-		httpx.JSON(w, r, http.StatusOK, success())
+		httpx.JSON(w, r, http.StatusOK, res)
 		return nil
 	}
 }

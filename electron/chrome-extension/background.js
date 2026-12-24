@@ -1,654 +1,269 @@
-// Alma Browser Relay - Background Service Worker
-// Connects Chrome to Alma via WebSocket for AI-powered browser control
+// Alma Browser: Alma's server on this computer hands this extension what
+// its agents do in the browser, and it carries that out in tabs of their
+// own (agent.js), signed in to whatever the user is.
+//
+// Two kinds of calls come over the one socket. An agent's carry its
+// session, and stay in its tab group. A person's own (Remote Browser on
+// their phone, a link opened for them) carry none, and act in the tab they
+// picked.
+
+import { attach, attachedTabs, capture, detach, dropKept, forget, keep, onAttached, release, send, state } from "./cdp.js";
+import { closeOwn, listed, open, ours, run, said, tabFor } from "./agent.js";
+
+const VERSION = chrome.runtime.getManifest().version;
+const PORT = 23001;
+
+// ---- the connection to Alma ----------------------------------------------
 
 let ws = null;
-let reconnectDelay = 1000;
-const MAX_RECONNECT_DELAY = 30000;
-const KEEPALIVE_INTERVAL_NAME = 'alma-keepalive';
-const KEEPALIVE_PERIOD_MINUTES = 25 / 60; // 25 seconds in minutes (chrome.alarms minimum is fine with fractional)
-const PING_INTERVAL_MS = 20000;
-const PONG_TIMEOUT_MS = 60000;
-const CONNECT_TIMEOUT_MS = 20000;
+let retry = 1000;
+let connecting = false;
+let lastHeard = 0;
 
-let connectionState = 'disconnected'; // 'disconnected' | 'connecting' | 'connected'
-let attachedTabs = new Set();
-let config = { port: 23001, token: '' };
-let pingTimer = null;
-let reconnectTimer = null;
-let lastPongTime = 0;
-let connectStartedAt = 0;
-let configLoadPromise = null;
+const saved = (keys) => chrome.storage.local.get(keys).catch(() => ({}));
 
-// --- Initialization ---
-
-function ensureConfigLoaded() {
-    if (!configLoadPromise) {
-        configLoadPromise = loadConfig();
-    }
-    return configLoadPromise;
+// the port and token Alma wrote beside this file when it put the extension
+// on disk, read anew each time: Alma may have written them again since
+async function written() {
+  try { return await (await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" })).json(); } catch { return {}; }
 }
 
-async function init() {
-    await ensureConfigLoaded();
-    connect();
-}
-
-async function loadConfig() {
-    // First try chrome.storage.local
+// where is Alma's server: the port set in the popup, else the ones it may
+// be on. The first that answers says its token too.
+async function where() {
+  const { relayPort, authToken, pinned } = await saved(["relayPort", "authToken", "pinned"]);
+  const file = await written();
+  const ports = pinned && relayPort ? [relayPort] : [file.port, relayPort, PORT];
+  for (const port of new Set(ports.map(Number).filter((p) => p > 0))) {
     try {
-        const stored = await chrome.storage.local.get(['relayPort', 'authToken']);
-        if (stored.relayPort) config.port = stored.relayPort;
-        if (stored.authToken) config.token = stored.authToken;
-    } catch (e) {
-        console.warn('[Alma Relay] Failed to load config from storage:', e);
-    }
-
-    // Also try auto-config from Alma server
-    try {
-        const response = await fetch(`http://127.0.0.1:${config.port}/api/browser-relay/config`);
-        if (response.ok) {
-            const autoConfig = await response.json();
-            if (autoConfig.port) config.port = autoConfig.port;
-            if (autoConfig.token) config.token = autoConfig.token;
-            // Persist auto-config
-            await chrome.storage.local.set({
-                relayPort: config.port,
-                authToken: config.token,
-            });
-        }
-    } catch (e) {
-        // Auto-config not available, use stored values
-    }
+      const r = await fetch(`http://127.0.0.1:${port}/api/browser-relay/config`, { signal: AbortSignal.timeout(3000) });
+      if (!r.ok) continue;
+      const c = await r.json();
+      if (!c || !c.token) continue;
+      const at = { port: pinned ? port : c.port || port, token: c.token };
+      if (at.port !== relayPort || at.token !== authToken) await chrome.storage.local.set({ relayPort: at.port, authToken: at.token }).catch(() => {});
+      return at;
+    } catch {}
+  }
+  return { port: relayPort || file.port || PORT, token: authToken || file.token || "" };
 }
 
-// --- Badge Management ---
-
-function updateBadge() {
-    switch (connectionState) {
-        case 'connected':
-            chrome.action.setBadgeText({ text: 'ON' });
-            chrome.action.setBadgeBackgroundColor({ color: '#4CAF50' });
-            break;
-        case 'connecting':
-            chrome.action.setBadgeText({ text: '...' });
-            chrome.action.setBadgeBackgroundColor({ color: '#FFC107' });
-            break;
-        case 'disconnected':
-            chrome.action.setBadgeText({ text: 'OFF' });
-            chrome.action.setBadgeBackgroundColor({ color: '#F44336' });
-            break;
-    }
-}
-
-// --- WebSocket Connection ---
-
-function clearReconnectTimer() {
-    if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-    }
-}
-
-function forceCloseCurrentSocket(reason, shouldScheduleReconnect = true) {
-    const prev = ws;
+async function connect() {
+  if (connecting || (ws && ws.readyState <= 1)) return;
+  connecting = true;
+  const { port, token } = await where();
+  let s;
+  try {
+    s = new WebSocket(`ws://127.0.0.1:${port}/ws/browser-relay?token=${encodeURIComponent(token)}`);
+  } catch {
+    connecting = false;
+    setStatus({ connected: false, port });
+    return later();
+  }
+  ws = s;
+  // a socket that never opens is given up, so the next try can start
+  const slow = setTimeout(() => { if (s.readyState === 0) s.close(); }, 20000);
+  s.onopen = () => {
+    clearTimeout(slow);
+    connecting = false;
+    retry = 1000;
+    lastHeard = Date.now();
+    say({ type: "hello", version: VERSION, agent: navigator.userAgent });
+    say({ type: "status", attachedTabs: attachedTabs() });
+    setStatus({ connected: true, port });
+  };
+  s.onmessage = (ev) => {
+    lastHeard = Date.now();
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === "ping") return say({ type: "pong" });
+    if (!m.id || !m.method) return;
+    const answer = (a) => { if (s.readyState === 1) s.send(JSON.stringify({ id: m.id, ...a })); };
+    command(m.method, m.params || {}).then(
+      (result) => answer({ result }),
+      (e) => answer({ error: { message: (e && e.message) || String(e), ...(e && e.code ? { code: e.code } : {}) } }),
+    );
+  };
+  s.onclose = () => {
+    clearTimeout(slow);
+    if (ws !== s) return;
+    connecting = false;
     ws = null;
-    connectStartedAt = 0;
-    const wasConnected = connectionState === 'connected';
-    connectionState = 'disconnected';
-    stopPingTimer();
-    if (wasConnected) {
-        updateBadge();
-    }
-    if (prev) {
-        try {
-            prev.close(1000, reason);
-        } catch {
-            // ignore close errors on an already-broken socket
-        }
-    }
-    if (shouldScheduleReconnect) {
-        scheduleReconnect();
-    }
+    dropKept(); // nobody watches from a phone any more
+    setStatus({ connected: false, port });
+    later();
+  };
+  s.onerror = () => {};
 }
 
-// silent=true: background reconnect, don't flicker badge to "..."
-function connect(silent = false) {
-    clearReconnectTimer();
-
-    if (ws) {
-        if (ws.readyState === WebSocket.OPEN) {
-            return;
-        }
-        if (ws.readyState === WebSocket.CONNECTING) {
-            if (connectStartedAt && Date.now() - connectStartedAt > CONNECT_TIMEOUT_MS) {
-                console.warn('[Alma Relay] WebSocket connect timed out, resetting...');
-                forceCloseCurrentSocket('Connect timeout', false);
-            } else {
-                return;
-            }
-        } else {
-            ws = null;
-        }
-    }
-
-    connectionState = 'connecting';
-    connectStartedAt = Date.now();
-    if (!silent) {
-        updateBadge();
-    }
-
-    const url = `ws://127.0.0.1:${config.port}/ws/browser-relay?token=${encodeURIComponent(config.token)}`;
-
-    let socket;
-    try {
-        socket = new WebSocket(url);
-        ws = socket;
-    } catch (e) {
-        console.error('[Alma Relay] Failed to create WebSocket:', e);
-        connectionState = 'disconnected';
-        connectStartedAt = 0;
-        if (!silent) {
-            updateBadge();
-        }
-        scheduleReconnect();
-        return;
-    }
-
-    socket.onopen = () => {
-        if (ws !== socket) {
-            try {
-                socket.close(1000, 'Superseded');
-            } catch {
-                // ignore
-            }
-            return;
-        }
-        console.log('[Alma Relay] Connected to Alma server');
-        connectionState = 'connected';
-        connectStartedAt = 0;
-        reconnectDelay = 1000;
-        lastPongTime = Date.now();
-        updateBadge();
-        sendStatus();
-        startPingTimer();
-    };
-
-    socket.onmessage = event => {
-        if (ws !== socket) return;
-        lastPongTime = Date.now();
-        handleMessage(event.data);
-    };
-
-    socket.onclose = event => {
-        if (ws !== socket) return;
-        const wasConnected = connectionState === 'connected';
-        console.log('[Alma Relay] WebSocket closed:', event.code, event.reason);
-        connectionState = 'disconnected';
-        connectStartedAt = 0;
-        ws = null;
-        // Only update badge if we were previously connected (lost connection)
-        // or if this was a non-silent attempt. Avoid flicker during background retries.
-        if (wasConnected || !silent) {
-            updateBadge();
-        }
-        stopPingTimer();
-        scheduleReconnect();
-    };
-
-    socket.onerror = error => {
-        if (ws !== socket) return;
-        console.error('[Alma Relay] WebSocket error:', error);
-    };
+function say(m) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
 }
 
-function disconnect() {
-    clearReconnectTimer();
-    const prev = ws;
-    ws = null;
-    connectStartedAt = 0;
-    connectionState = 'disconnected';
-    updateBadge();
-    stopPingTimer();
-    if (prev) {
-        try {
-            prev.close(1000, 'Manual disconnect');
-        } catch {
-            // ignore
-        }
-    }
+let timer = 0;
+function later() {
+  clearTimeout(timer);
+  timer = setTimeout(connect, retry);
+  retry = Math.min(retry * 2, 15000);
 }
 
-function scheduleReconnect() {
-    clearReconnectTimer();
-    reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        if (connectionState === 'disconnected') {
-            // Silent reconnect: don't flicker the badge
-            connect(true);
-        }
-    }, reconnectDelay);
-
-    reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
+function again() {
+  retry = 1000;
+  if (ws) ws.close();
+  else connect();
 }
 
-function send(data) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-            ws.send(JSON.stringify(data));
-            return true;
-        } catch (e) {
-            console.warn('[Alma Relay] WebSocket send failed, reconnecting:', e);
-            forceCloseCurrentSocket('Send failed', true);
-            return false;
-        }
-    }
-    return false;
+function setStatus(s) {
+  chrome.storage.session.set({ status: { ...s, at: Date.now() } }).catch(() => {});
+  chrome.action.setBadgeText({ text: s.connected ? "" : "off" }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: "#8a8a8a" }).catch(() => {});
 }
 
-// --- Ping / Pong ---
+onAttached(() => say({ type: "status", attachedTabs: attachedTabs() }));
 
-function startPingTimer() {
-    stopPingTimer();
-    lastPongTime = Date.now();
-    pingTimer = setInterval(() => {
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-            if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
-                forceCloseCurrentSocket('Socket not open', true);
-            }
-            return;
-        }
-        // Check if we missed too many pongs (60s timeout)
-        if (Date.now() - lastPongTime > PONG_TIMEOUT_MS) {
-            console.warn('[Alma Relay] Pong timeout, reconnecting...');
-            forceCloseCurrentSocket('Pong timeout', true);
-            return;
-        }
-        send({ type: 'ping' });
-    }, PING_INTERVAL_MS);
+// a message every 20s keeps the service worker alive while connected; a
+// server that went silent is let go for a new socket. The alarm brings the
+// worker back to connect when Chrome stopped it.
+setInterval(() => {
+  if (!ws || ws.readyState !== 1) return;
+  if (Date.now() - lastHeard > 60000) return again();
+  say({ type: "ping" });
+}, 20000);
+chrome.alarms.create("alma-reconnect", { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(() => connect());
+chrome.runtime.onStartup.addListener(() => connect());
+chrome.runtime.onInstalled.addListener(() => connect());
+chrome.runtime.onMessage.addListener((m, _s, reply) => {
+  if (m && m.type === "reconnect") {
+    again();
+    reply({ ok: true });
+  }
+});
+
+// ---- commands --------------------------------------------------------------
+
+// plainChromium is a browser that names no brand but Chromium's own (or is
+// Chrome for Testing): the ones that still take --load-extension.
+function plainChromium() {
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
+  return !brands.some((b) => !/^(Chromium|HeadlessChrome|Google Chrome for Testing)$|not.*brand/i.test(b));
 }
 
-function stopPingTimer() {
-    if (pingTimer) {
-        clearInterval(pingTimer);
-        pingTimer = null;
-    }
-}
+async function command(method, p) {
+  const session = p.session;
+  switch (method) {
+    case "agent.call":
+      return run({ tool: p.tool, session, args: p.args });
 
-// --- Keep-Alive via Alarms ---
-
-function setupAlarms() {
-    chrome.alarms.create(KEEPALIVE_INTERVAL_NAME, {
-        periodInMinutes: KEEPALIVE_PERIOD_MINUTES,
-    });
-
-    chrome.alarms.onAlarm.addListener(async alarm => {
-        if (alarm.name === KEEPALIVE_INTERVAL_NAME) {
-            // Wait for initial config load before opening a socket on service-worker wake
-            await ensureConfigLoaded();
-            // This fires periodically to keep the service worker alive and recover stale sockets
-            if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
-                ws = null;
-                connectStartedAt = 0;
-                connectionState = 'disconnected';
-                stopPingTimer();
-                connect(true);
-            } else if (ws.readyState === WebSocket.CONNECTING) {
-                if (connectStartedAt && Date.now() - connectStartedAt > CONNECT_TIMEOUT_MS) {
-                    console.warn('[Alma Relay] Alarm detected stuck connecting socket, reconnecting...');
-                    forceCloseCurrentSocket('Connect timeout', false);
-                    connect(true);
-                }
-            } else if (ws.readyState === WebSocket.OPEN) {
-                if (lastPongTime && Date.now() - lastPongTime > PONG_TIMEOUT_MS) {
-                    console.warn('[Alma Relay] Alarm detected stale socket (pong timeout), reconnecting...');
-                    forceCloseCurrentSocket('Alarm pong timeout', false);
-                    connect(true);
-                } else {
-                    send({ type: 'ping' });
-                }
-            }
-        }
-    });
-}
-
-// --- Tab Listeners ---
-
-function setupTabListeners() {
-    chrome.tabs.onRemoved.addListener(tabId => {
-        if (attachedTabs.has(tabId)) {
-            attachedTabs.delete(tabId);
-            sendStatus();
-        }
-    });
-}
-
-// --- Debugger Listeners ---
-
-function setupDebuggerListeners() {
-    chrome.debugger.onEvent.addListener((source, method, params) => {
-        if (source.tabId && attachedTabs.has(source.tabId)) {
-            // Auto-dismiss "Leave site?" and other JS dialogs (beforeunload, alert, confirm)
-            if (method === 'Page.javascriptDialogOpening') {
-                console.log(`[Alma Relay] Auto-dismissing dialog on tab ${source.tabId}: ${params?.type} "${(params?.message || '').substring(0, 60)}"`);
-                chrome.debugger.sendCommand({ tabId: source.tabId }, 'Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
-            }
-            send({
-                type: 'cdp_event',
-                tabId: source.tabId,
-                method: method,
-                params: params || {},
-            });
-        }
-    });
-
-    chrome.debugger.onDetach.addListener((source, reason) => {
-        if (source.tabId) {
-            attachedTabs.delete(source.tabId);
-            sendStatus();
-            console.log(`[Alma Relay] Debugger detached from tab ${source.tabId}: ${reason}`);
-        }
-    });
-}
-
-// --- Status ---
-
-function sendStatus() {
-    send({
-        type: 'status',
-        attachedTabs: Array.from(attachedTabs),
-    });
-}
-
-// --- Message Handler ---
-
-async function handleMessage(raw) {
-    let msg;
-    try {
-        msg = JSON.parse(raw);
-    } catch (e) {
-        console.error('[Alma Relay] Invalid JSON:', raw);
-        return;
+    // the tab an agent's call works in, which is never one of the user's:
+    // one it names is opened again in a tab of its own
+    case "agent.tab": {
+      const tabId = await tabFor(session || "default", { tab: p.tabId });
+      const note = said.get(session || "default");
+      said.delete(session || "default");
+      return { tabId, ...(note ? { note } : {}) };
     }
 
-    // Handle ping/pong
-    if (msg.type === 'ping') {
-        send({ type: 'pong' });
-        return;
-    }
-    if (msg.type === 'pong') {
-        lastPongTime = Date.now();
-        return;
+    case "ext.reload":
+      // an unpacked extension is read from its folder again; the answer goes
+      // out first. A plain Chromium may have it from --load-extension, with
+      // developer mode off: a reload there turns it off, so it is left for
+      // the browser's next start, which reads the folder anyway.
+      if (plainChromium()) return { version: VERSION, later: true };
+      setTimeout(() => chrome.runtime.reload(), 200);
+      return { version: VERSION };
+
+    case "tabs.list":
+      return listed(session);
+
+    case "tabs.create": {
+      const url = p.url || "about:blank";
+      const tab = session ? await open(session, url, p.active === true) : await chrome.tabs.create({ url, active: p.active !== false });
+      return { id: tab.id, url: tab.url || tab.pendingUrl, title: tab.title, windowId: tab.windowId };
     }
 
-    // Handle command requests
-    if (msg.id && msg.method) {
-        try {
-            const result = await executeCommand(msg.method, msg.params || {});
-            send({ id: msg.id, result });
-        } catch (e) {
-            send({ id: msg.id, error: { message: e.message || String(e) } });
-        }
+    case "tabs.close":
+      need(p, "tabId");
+      if (session) await closeOwn(p.tabId);
+      else await chrome.tabs.remove(p.tabId).catch(async (e) => {
+        // one that was gone already isn't attached either
+        if (!(await chrome.tabs.get(p.tabId).catch(() => null))) forget(p.tabId);
+        throw e;
+      });
+      return { success: true, tabId: p.tabId };
+
+    case "tabs.navigate": {
+      need(p, "tabId", "url");
+      const own = !session || (await ours(await chrome.tabs.get(p.tabId)));
+      // the user's tab stays where it is: the address opens in the agent's
+      const tab = own ? await chrome.tabs.update(p.tabId, { url: p.url }) : await open(session, p.url, false);
+      return { id: tab.id, url: tab.url || tab.pendingUrl, title: tab.title };
     }
+
+    case "tabs.screenshot":
+      return screenshot(p.tabId || (session ? await tabFor(session, {}) : await shown()));
+
+    case "debugger.attach": {
+      need(p, "tabId");
+      if (state(p.tabId).attached) return { alreadyAttached: true };
+      await attach(p.tabId);
+      return { attached: true };
+    }
+
+    case "debugger.detach":
+      need(p, "tabId");
+      if (!state(p.tabId).attached) return { alreadyDetached: true };
+      await detach(p.tabId);
+      return { detached: true };
+
+    case "cdp.send": {
+      need(p, "tabId", "method");
+      // an agent's never goes to a tab of the user's, whatever Alma asks
+      if (session && !(await ours(await chrome.tabs.get(p.tabId)))) throw new Error("That tab is the user's own: an agent works in tabs of its own.");
+      const t = await attach(p.tabId);
+      if (!session) t.person = true;
+      try {
+        return (await send(p.tabId, p.method, p.params || {})) || {};
+      } finally {
+        if (p.method === "Page.startScreencast") keep(p.tabId, true);
+        else if (p.method === "Page.stopScreencast") keep(p.tabId, false);
+        else release(p.tabId);
+      }
+    }
+  }
+  throw new Error(`Unknown method: ${method}`);
 }
 
-// --- Command Execution ---
-
-async function executeCommand(method, params) {
-    switch (method) {
-        case 'tabs.list':
-            return handleTabsList();
-
-        case 'tabs.create':
-            return handleTabsCreate(params);
-
-        case 'tabs.close':
-            return handleTabsClose(params);
-
-        case 'tabs.navigate':
-            return handleTabsNavigate(params);
-
-        case 'tabs.screenshot':
-            return handleTabsScreenshot(params);
-
-        case 'debugger.attach':
-            return handleDebuggerAttach(params);
-
-        case 'debugger.detach':
-            return handleDebuggerDetach(params);
-
-        case 'cdp.send':
-            return handleCdpSend(params);
-
-        default:
-            throw new Error(`Unknown method: ${method}`);
-    }
+function need(p, ...names) {
+  for (const n of names) if (!p[n]) throw new Error(`${n} is required`);
 }
 
-async function handleTabsList() {
-    const tabs = await chrome.tabs.query({});
-    return tabs.map(tab => ({
-        id: tab.id,
-        url: tab.url,
-        title: tab.title,
-        active: tab.active,
-        windowId: tab.windowId,
-        index: tab.index,
-        pinned: tab.pinned,
-        audible: tab.audible,
-        status: tab.status,
-        attached: attachedTabs.has(tab.id),
-    }));
+async function shown() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab) throw new Error("No active tab found");
+  return tab.id;
 }
 
-async function handleTabsCreate(params) {
-    const tab = await chrome.tabs.create({
-        url: params.url || 'about:blank',
-        active: params.active !== false,
-    });
-    return {
-        id: tab.id,
-        url: tab.url,
-        title: tab.title,
-        windowId: tab.windowId,
-    };
-}
-
-async function handleTabsClose(params) {
-    if (params?.tabId === undefined || params?.tabId === null) {
-        throw new Error('tabId is required');
-    }
-    const tabId = params.tabId;
-    if (attachedTabs.has(tabId)) {
-        try {
-            await chrome.debugger.detach({ tabId });
-        } catch {
-            // Tab may already be closing or detached
-        }
-        attachedTabs.delete(tabId);
-    }
-    try {
-        await chrome.tabs.remove(tabId);
-    } finally {
-        attachedTabs.delete(tabId);
-        sendStatus();
-    }
-    return { success: true, tabId };
-}
-
-async function handleTabsNavigate(params) {
-    if (!params.tabId) throw new Error('tabId is required');
-    if (!params.url) throw new Error('url is required');
-
-    const tab = await chrome.tabs.update(params.tabId, { url: params.url });
-    return {
-        id: tab.id,
-        url: tab.url,
-        title: tab.title,
-    };
-}
-
-async function handleTabsScreenshot(params) {
-    let tabId = params.tabId;
-
-    // If no tabId, find the active tab
-    if (!tabId) {
-        const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (!activeTab?.id) {
-            throw new Error('No active tab found');
-        }
-        tabId = activeTab.id;
-    }
-
-    // Use CDP Page.captureScreenshot — works without activeTab permission
-    if (!attachedTabs.has(tabId)) {
-        await chrome.debugger.attach({ tabId }, '1.3');
-        attachedTabs.add(tabId);
-        try {
-            await chrome.debugger.sendCommand({ tabId }, 'Page.enable', {});
-        } catch (_) {
-            /* ignore */
-        }
-        sendStatus();
-    }
-
-    const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', {
-        format: 'jpeg',
-        quality: 80,
-    });
-
+async function screenshot(tabId) {
+  const t = await attach(tabId);
+  try {
+    const shot = await capture(t, { format: "jpeg", quality: 80 });
+    if (!shot) throw new Error("the tab wasn't drawn in 20s");
+    const m = await send(tabId, "Page.getLayoutMetrics").catch(() => ({}));
+    const view = m.cssVisualViewport || m.visualViewport || {};
     const tab = await chrome.tabs.get(tabId);
-
-    // Get viewport dimensions
-    let width = 0;
-    let height = 0;
-    try {
-        const metrics = await chrome.debugger.sendCommand({ tabId }, 'Page.getLayoutMetrics', {});
-        width = metrics.cssVisualViewport?.clientWidth || metrics.visualViewport?.clientWidth || 0;
-        height = metrics.cssVisualViewport?.clientHeight || metrics.visualViewport?.clientHeight || 0;
-    } catch (_) {
-        /* ignore */
-    }
-
-    return {
-        success: true,
-        image_base64: result.data,
-        width,
-        height,
-        url: tab.url || '',
-        title: tab.title || '',
-    };
+    return { success: true, image_base64: shot.data, width: view.clientWidth || 0, height: view.clientHeight || 0, url: tab.url || "", title: tab.title || "", tabId };
+  } finally {
+    release(tabId);
+  }
 }
 
-async function handleDebuggerAttach(params) {
-    if (!params.tabId) throw new Error('tabId is required');
-
-    if (attachedTabs.has(params.tabId)) {
-        return { alreadyAttached: true };
-    }
-
-    await chrome.debugger.attach({ tabId: params.tabId }, params.version || '1.3');
-    attachedTabs.add(params.tabId);
-    sendStatus();
-    return { attached: true };
-}
-
-async function handleDebuggerDetach(params) {
-    if (!params.tabId) throw new Error('tabId is required');
-
-    if (!attachedTabs.has(params.tabId)) {
-        return { alreadyDetached: true };
-    }
-
-    await chrome.debugger.detach({ tabId: params.tabId });
-    attachedTabs.delete(params.tabId);
-    sendStatus();
-    return { detached: true };
-}
-
-async function handleCdpSend(params) {
-    if (!params.tabId) throw new Error('tabId is required');
-    if (!params.method) throw new Error('method is required');
-
-    // Auto-attach if not already attached
-    if (!attachedTabs.has(params.tabId)) {
-        await chrome.debugger.attach({ tabId: params.tabId }, '1.3');
-        attachedTabs.add(params.tabId);
-        // Auto-dismiss "Leave site?" and other JS dialogs
-        try {
-            await chrome.debugger.sendCommand({ tabId: params.tabId }, 'Page.enable', {});
-        } catch (e) {
-            /* ignore */
-        }
-        sendStatus();
-    }
-
-    const result = await chrome.debugger.sendCommand({ tabId: params.tabId }, params.method, params.params || {});
-    return result || {};
-}
-
-// --- Listen for config changes ---
-
-chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local') {
-        let configChanged = false;
-        if (changes.relayPort) {
-            config.port = changes.relayPort.newValue;
-            configChanged = true;
-        }
-        if (changes.authToken) {
-            config.token = changes.authToken.newValue;
-            configChanged = true;
-        }
-        if (configChanged) {
-            // Reconnect with new config
-            disconnect();
-            connect();
-        }
-    }
+// what a page a person drives tells back (its picture, what their taps
+// called): the network's chatter, watched to know when a page is quiet,
+// stays here
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  if (!src.tabId || src.sessionId || method.startsWith("Network.")) return;
+  if (state(src.tabId).person) say({ type: "cdp_event", tabId: src.tabId, method, params: params || {} });
 });
 
-// --- Message passing for popup/options ---
-
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === 'getStatus') {
-        sendResponse({
-            connectionState,
-            attachedTabs: Array.from(attachedTabs),
-            port: config.port,
-        });
-        return true;
-    }
-
-    if (message.type === 'reconnect') {
-        disconnect();
-        // Explicit reconnect from user: show "..." badge
-        configLoadPromise = loadConfig();
-        configLoadPromise.then(() => connect(false));
-        sendResponse({ ok: true });
-        return true;
-    }
-
-    if (message.type === 'attachTab') {
-        handleDebuggerAttach({ tabId: message.tabId })
-            .then(result => sendResponse({ ok: true, result }))
-            .catch(e => sendResponse({ ok: false, error: e.message }));
-        return true;
-    }
-
-    if (message.type === 'detachTab') {
-        handleDebuggerDetach({ tabId: message.tabId })
-            .then(result => sendResponse({ ok: true, result }))
-            .catch(e => sendResponse({ ok: false, error: e.message }));
-        return true;
-    }
-
-    return false;
-});
-
-// --- Start ---
-// Register MV3 listeners synchronously at top-level so waking a suspended
-// service worker for an alarm, tab removal, or debugger event never misses it.
-setupAlarms();
-setupTabListeners();
-setupDebuggerListeners();
-init();
+connect();

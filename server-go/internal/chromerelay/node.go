@@ -14,7 +14,8 @@ import (
 //
 //	{op:"request", method, params} → {result} | {error}: sendRequest for
 //	                                 Node's element tools; a request whose
-//	                                 answer never settles is never answered
+//	                                 answer never settles is never answered.
+//	                                 One of an agent's tools says its session
 //	{op:"state"}                   → {seq, connected, attachedTabs}
 //	{op:"token"}                   → {token}: getToken()
 //	{op:"close-phones", code, reason} → {}: a paired phone was removed
@@ -47,7 +48,17 @@ func (h *Hub) ServeNode(w http.ResponseWriter, r *http.Request) {
 	case "request":
 		method, _ := in.Val("method").(string)
 		params, _ := jsonx.AsObject(in.Val("params"))
-		res, err := h.Request(method, params)
+		v := h.nodeView(in)
+		if v.inOwnTabs() && params != nil && (method == "cdp.send" || method == "tabs.screenshot") {
+			var tab any
+			if tab, _, err = v.agentTab(field(params, "tabId")); err != nil {
+				out.Set("error", err.Error())
+				break
+			}
+			params = params.Clone()
+			setDef(params, "tabId", tab)
+		}
+		res, err := v.Request(method, params)
 		if errors.Is(err, errHung) {
 			<-r.Context().Done()
 			return
@@ -75,19 +86,26 @@ func (h *Hub) ServeNode(w http.ResponseWriter, r *http.Request) {
 		var res *jsonx.Object
 		var err error
 		arg := func(k string) any { return field(in, k) }
+		v := h.nodeView(in)
+		var fn func(tab any) (*jsonx.Object, error)
 		switch in.Val("name") {
 		case "click":
-			res, err = h.Click(arg("tabId"), arg("selector"), arg("index"), arg("allowHidden"))
+			fn = func(tab any) (*jsonx.Object, error) {
+				return v.Click(tab, arg("selector"), arg("index"), arg("allowHidden"))
+			}
 		case "type":
-			res, err = h.Type(arg("tabId"), arg("selector"), arg("text"), arg("pressEnter"))
+			fn = func(tab any) (*jsonx.Object, error) {
+				return v.Type(tab, arg("selector"), arg("text"), arg("pressEnter"))
+			}
 		case "read":
-			res, err = h.ReadContent(r.Context(), arg("tabId"))
+			fn = func(tab any) (*jsonx.Object, error) { return v.ReadContent(r.Context(), tab) }
 		case "read-dom":
-			res, err = h.ReadDom(arg("tabId"))
+			fn = v.ReadDom
 		default:
 			http.Error(w, "unknown element op", http.StatusBadRequest)
 			return
 		}
+		res, err = v.inTab(arg("tabId"), fn)
 		if errors.Is(err, errHung) {
 			<-r.Context().Done()
 			return
@@ -127,4 +145,13 @@ func (h *Hub) ServeNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, r, http.StatusOK, out)
+}
+
+// nodeView is the hub for a request of Node's: as the agent whose session it
+// says, else as it is (a person's: Remote Browser, a link opened for them).
+func (h *Hub) nodeView(in *jsonx.Object) *Hub {
+	if s, _ := in.Val("session").(string); s != "" {
+		return h.For(s)
+	}
+	return h
 }

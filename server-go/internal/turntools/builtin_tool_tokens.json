@@ -9,7 +9,7 @@
     "BashOutput": {
       "name": "BashOutput",
       "digest": "fb1d7807f22902d5",
-      "units": 1743,
+      "units": 1799,
       "cjk": 0
     },
     "KillShell": {
@@ -45,7 +45,7 @@
     "Grep": {
       "name": "Grep",
       "digest": "ab103b45adab7f0e",
-      "units": 1754,
+      "units": 1785,
       "cjk": 0
     },
     "Task": {
@@ -158,8 +158,8 @@
     },
     "ChromeRelayNavigate": {
       "name": "ChromeRelayNavigate",
-      "digest": "9f7cb14163d4f0b5",
-      "units": 1053,
+      "digest": "31c3ea0bc2217176",
+      "units": 1121,
       "cjk": 0
     },
     "ChromeRelayClick": {

@@ -114,7 +114,13 @@ func TestCtChromeRelayB37(t *testing.T) {
 	var cfgv struct{ Token string }
 	_ = json.Unmarshal(cfg, &cfgv)
 	rec.line("config.json token is the current one: %v", cfgv.Token == tok)
-	rec.line("config.json %s", strings.ReplaceAll(string(cfg), `"token": "`+cfgv.Token+`"`, `"token": "<CFGTOKEN>"`))
+	// Go writes the port this server is on; Node always wrote 23001.
+	wantPort := port
+	if ctServer() != "go" {
+		wantPort = "23001"
+	}
+	rec.line("config.json %s", strings.NewReplacer(`"token": "`+cfgv.Token+`"`, `"token": "<CFGTOKEN>"`,
+		`"port": `+wantPort+`,`, `"port": <PORT>,`).Replace(string(cfg)))
 	// route: GET /api/chrome-relay/token
 	rec.resp("token", noEtag(c.get("/api/chrome-relay/token")), true)
 	// route: POST /api/chrome-relay/token/regenerate
@@ -383,7 +389,16 @@ func TestCtChromeRelayB37(t *testing.T) {
 	rec.resp("status replaced", c.get("/api/chrome-relay/status"), false)
 	p2.close()
 	eventually(t, 5*time.Second, "relay disconnected", func() bool { return !crConnected(c) })
-	rec.resp("status gone", c.get("/api/chrome-relay/status"), false)
+	// Go also says that one has been connected: the guide then asks for the
+	// browser to be opened, not for the extension to be added.
+	gone := c.get("/api/chrome-relay/status")
+	if ctServer() == "go" {
+		if gone.Obj()["seen"] != true {
+			t.Errorf("status after the extension went away says nothing of it: %s", gone.Body)
+		}
+		gone.Body = []byte(strings.Replace(string(gone.Body), `,"seen":true`, "", 1))
+	}
+	rec.resp("status gone", gone, false)
 	call2 := c.post("/api/chrome-relay/tabs", nil)
 	rec.resp("tabs gone", call2, false)
 	rec.line("lines %s", strconv.Itoa(len(rec.lines)))

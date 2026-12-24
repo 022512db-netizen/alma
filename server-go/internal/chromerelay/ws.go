@@ -36,6 +36,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(100 << 20)
 	c := newClient(conn, h.onClientDead)
+	c.origin = r.Header.Get("Origin")
 	if h.cfg.Revoked != nil && h.cfg.Revoked(r) {
 		c.closeAfterQueued(4403, "device_revoked")
 		c.wait()
@@ -137,6 +138,10 @@ type client struct {
 
 	// Liveness timestamps owned by Hub.mu.
 	lastActivity time.Time
+	origin       string    // chrome-extension://<id>
+	since        time.Time // when it connected
+	version      string    // what its hello said ("": none yet, or from before 2.0)
+	agent        string    // its browser's user agent
 	pingSentAt   time.Time
 	pingDeadline time.Time
 

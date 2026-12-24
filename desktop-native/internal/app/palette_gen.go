@@ -21,7 +21,7 @@ var paletteNav = []paletteNavItem{
 	{id: "whisper", labelKey: "settings.whisper.title", label: "Voice", keywords: []string{"whisper", "speech", "voice", "stt", "tts", "text to speech", "read aloud", "elevenlabs"}, icon: piMic},
 	{id: "people", labelKey: "commandPalette.settings.people", label: "People", keywords: []string{"people", "users", "profiles"}, icon: piUsers},
 	{id: "websearch", labelKey: "settings.webSearch.title", label: "Web Search", keywords: []string{"web", "search", "google"}, icon: piSearch},
-	{id: "chromeRelay", labelKey: "commandPalette.settings.chromeRelay", label: "Chrome Relay", keywords: []string{"chrome", "relay", "browser"}, icon: piMonitorSmartphone},
+	{id: "chromeRelay", labelKey: "commandPalette.settings.chromeRelay", label: "Browser Extension", keywords: []string{"chrome", "relay", "browser", "extension"}, icon: piMonitorSmartphone},
 	{id: "ui", labelKey: "settings.ui.title", label: "User Interface", keywords: []string{"ui", "interface", "font", "sidebar", "density"}, icon: piPalette},
 	{id: "themeConfig", labelKey: "settings.themeConfig.title", label: "Color Scheme", keywords: []string{"theme", "color", "scheme", "nvchad"}, icon: piBrush},
 	{id: "network", labelKey: "settings.network.title", label: "Network", keywords: []string{"network", "proxy", "timeout"}, icon: piGlobe},

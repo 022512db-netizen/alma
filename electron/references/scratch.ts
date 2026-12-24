@@ -404,7 +404,7 @@ export const scratchProvider: ReferenceProvider = {
                     subtitle: `web page · ${life} · ${r.payload.url}`,
                     summary: `${r.payload.title ? `"${r.payload.title}" — ` : ''}${r.payload.url}${r.payload.text ? `\n${clip(r.payload.text, 400)}` : ''}`,
                     body: full ? r.payload.text : undefined,
-                    actions: [`Full page text: alma ref resolve ${ref.uri} --full`, `Open it in the built-in browser: alma browser open ${r.payload.url}`],
+                    actions: [`Full page text: alma ref resolve ${ref.uri} --full`, `Open it in the built-in browser: alma iab goto ${r.payload.url}`],
                     surfaceActions: [{ labelKey: 'openInBrowser', surface: 'browser', params: { url: r.payload.url } }],
                 };
             case 'file': {

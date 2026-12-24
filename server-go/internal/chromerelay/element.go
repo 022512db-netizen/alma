@@ -827,7 +827,10 @@ func (h *Hub) click(w http.ResponseWriter, r *http.Request, body []byte, over bo
 	if !ok {
 		return httpx.ErrDefer
 	}
-	res, err := h.Click(field(b, "tabId"), field(b, "selector"), undefinedV, undefinedV)
+	v := h.forRequest(r, b)
+	res, err := v.inTab(field(b, "tabId"), func(tab any) (*jsonx.Object, error) {
+		return v.Click(tab, field(b, "selector"), undefinedV, undefinedV)
+	})
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to click")
 	}
@@ -840,7 +843,10 @@ func (h *Hub) typeText(w http.ResponseWriter, r *http.Request, body []byte, over
 	if !ok {
 		return httpx.ErrDefer
 	}
-	res, err := h.Type(field(b, "tabId"), field(b, "selector"), field(b, "text"), field(b, "pressEnter"))
+	v := h.forRequest(r, b)
+	res, err := v.inTab(field(b, "tabId"), func(tab any) (*jsonx.Object, error) {
+		return v.Type(tab, field(b, "selector"), field(b, "text"), field(b, "pressEnter"))
+	})
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to type")
 	}
@@ -853,7 +859,10 @@ func (h *Hub) read(w http.ResponseWriter, r *http.Request, body []byte, over boo
 	if !ok {
 		return httpx.ErrDefer
 	}
-	res, err := h.ReadContent(r.Context(), field(b, "tabId"))
+	v := h.forRequest(r, b)
+	res, err := v.inTab(field(b, "tabId"), func(tab any) (*jsonx.Object, error) {
+		return v.ReadContent(r.Context(), tab)
+	})
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to read content")
 	}
@@ -866,7 +875,8 @@ func (h *Hub) readDomRoute(w http.ResponseWriter, r *http.Request, body []byte, 
 	if !ok {
 		return httpx.ErrDefer
 	}
-	res, err := h.ReadDom(field(b, "tabId"))
+	v := h.forRequest(r, b)
+	res, err := v.inTab(field(b, "tabId"), v.ReadDom)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to read DOM")
 	}

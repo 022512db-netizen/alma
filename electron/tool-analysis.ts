@@ -43,7 +43,7 @@ const TOOL_DESCRIPTIONS = {
 
     // Browser Interaction Tools (the sidebar browser the user watches) — the
     // default for opening and operating any web page. Chrome Relay is the
-    // fallback: driving the user's real Chrome interrupts them.
+    // fallback, for what needs the user's own sign-ins.
     BrowserOpen:
         "Open a web page in Alma's sidebar browser, where the user watches the agent work. The DEFAULT for opening or operating any web page, whether or not Chrome Relay is connected",
     BrowserClick: 'Click an element in the built-in browser by CSS selector',
@@ -58,7 +58,7 @@ const TOOL_DESCRIPTIONS = {
     BrowserClose: 'Close the built-in browser window when done browsing',
 
     // Chrome Relay Tools (control user's real Chrome browser with sessions/cookies intact).
-    // Fallback only: they take over the user's own browser.
+    // They work in tabs of their own there, behind the user's; the sidebar browser comes first.
     ChromeRelayListTabs:
         "List all open tabs in the user's real Chrome browser - use when the task is about tabs the user already has open in Chrome, the user explicitly asks for their Chrome, or the sidebar browser cannot do the job (e.g. a login it does not have)",
     ChromeRelayNavigate: "Navigate a tab in the user's Chrome browser to a URL (fallback only - opening pages belongs in the sidebar browser via BrowserOpen)",
@@ -264,7 +264,7 @@ Guidelines:
 10. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
 11. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
 12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
-13. For interactive web tasks and any request to open a page in a browser (filling forms, logging in, clicking buttons, navigating multi-page flows), use the Browser tools: they drive Alma's sidebar browser, where the user watches without leaving Alma. Also select the Browser tools (at least BrowserOpen) whenever the task builds or changes something the user can only review in a browser - a web app on a dev server, an HTML page, a static/docs site, a Storybook, a chart - so the agent can open the result for the user to review (with the sidebar closed it floats as a picture-in-picture the user taps to expand). ChromeRelay tools take over the user's real Chrome, which interrupts them; select them only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or as a fallback next to the Browser tools when the task likely needs a login the sidebar browser may lack. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
+13. For interactive web tasks and any request to open a page in a browser (filling forms, logging in, clicking buttons, navigating multi-page flows), use the Browser tools: they drive Alma's sidebar browser, where the user watches without leaving Alma. Also select the Browser tools (at least BrowserOpen) whenever the task builds or changes something the user can only review in a browser - a web app on a dev server, an HTML page, a static/docs site, a Storybook, a chart - so the agent can open the result for the user to review (with the sidebar closed it floats as a picture-in-picture the user taps to expand). ChromeRelay tools work in the user's own Chrome, signed in as they are, in tabs of their own behind the user's; select them only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or as a fallback next to the Browser tools when the task likely needs a login the sidebar browser may lack. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
 
 IMPORTANT - Pasted and attached content: the user message you see may be an excerpt. Long pasted text and text attachments are shortened (marked "[… N characters omitted …]" or "[Attached text …]"), and other attachments appear as "[Attached …]" notes. The assistant receives ALL of that content in full. Never conclude that content the user refers to (text to translate, summarize, proofread, explain) is missing because you only see part of it - judge the tools by the request. Translating, summarizing, rewriting or explaining text that is already in the message needs no tools.
 

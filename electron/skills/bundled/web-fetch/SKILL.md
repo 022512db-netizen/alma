@@ -4,14 +4,6 @@ description: Fetch and read web pages, APIs, and online content. Use when users 
 allowed-tools:
   - Bash
   - WebFetch
-  - ChromeRelayNavigate
-  - ChromeRelayRead
-  - ChromeRelayReadDom
-  - ChromeRelayListTabs
-  - ChromeRelayClick
-  - ChromeRelayScreenshot
-  - ChromeRelayScroll
-  - ChromeRelayEval
 description-zh: "读取网页、API 和在线内容"
 description-ja: "Web ページ、API、オンラインのコンテンツを読み込む"
 ---
@@ -42,36 +34,21 @@ alma iab read                                          # then read the visible p
 
 If the page shows a login wall, ask the user to log in inside the sidebar browser or import their browser cookies — see the browser skill.
 
-## 3. Chrome Relay (Last resort — the user's real Chrome)
+## 3. The user's own Chrome (`alma browser`)
 
-Only when the sidebar browser can't get in (no login and the user can't import one), when the page is a tab the user already has open in Chrome, or when the user asks for their Chrome. It opens tabs in the user's own Chrome window, which interrupts them, so tell them why first.
+When the sidebar browser can't get in (no login and the user can't import one), when the page is one the user already has open in Chrome, or when they ask for their Chrome. It works in tabs of your own behind the one they are looking at.
 
-```
-# List open tabs
-ChromeRelayListTabs()
-
-# Navigate to a URL (opens in existing or new tab)
-ChromeRelayNavigate(url="https://x.com/notifications", tabId=<id>)
-
-# Read page content as clean text
-ChromeRelayRead(tabId=<id>)
-
-# Read page DOM structure
-ChromeRelayReadDom(tabId=<id>)
-
-# Take a screenshot
-ChromeRelayScreenshot(tabId=<id>)
-
-# Click elements
-ChromeRelayClick(tabId=<id>, selector="button.load-more")
-
-# Scroll the page
-ChromeRelayScroll(tabId=<id>, direction="down")
+```bash
+alma browser open "https://x.com/notifications"       # answers with the page
+alma browser read                                      # the article as markdown
+alma browser text                                      # all of its text
+alma browser close
 ```
 
+If it answers `EXTENSION_NOT_INSTALLED` or `EXTENSION_AWAY`, the chat shows the user a guide: say what you need their browser for and end your turn. Clicking and typing: see the browser skill.
 
 ## Tips
 
 - **WebFetch first** for public pages; **sidebar browser** (`alma iab fetch` / `alma iab goto`) for logged-in pages.
-- **Chrome Relay last.** It takes over the user's own Chrome; use it only when the sidebar browser can't get in or the user asks for it.
-- For Twitter/X: WebFetch can't see authenticated content — use `alma iab fetch` (sidebar session) and fall back to Chrome Relay only if the sidebar isn't logged in and can't be.
+- **The user's own Chrome** when the sidebar browser can't get in or the user asks for it.
+- For Twitter/X: WebFetch can't see authenticated content — use `alma iab fetch` (sidebar session) and go to the user's Chrome if the sidebar isn't logged in and can't be.

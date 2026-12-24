@@ -8,7 +8,7 @@ extension-path -> 200 {"path":"<EXTDIR>","available":true}
   x-powered-by: Express
 config.json token is the current one: true
 config.json {
-  "port": 23001,
+  "port": <PORT>,
   "token": "<CFGTOKEN>"
 }
 token -> 200 {"token":"<TOKEN>"}

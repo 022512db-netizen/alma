@@ -2205,6 +2205,7 @@ func New(cfg Config) *Server {
 		chromerelay.Register(r, s.Chrome)
 		browserrelay.Register(r, s.Chrome.Config)
 		s.startChromeLive() // G198
+		go s.refreshChromeExtension()
 	} else {
 		browserrelay.Register(r, nil)
 	}

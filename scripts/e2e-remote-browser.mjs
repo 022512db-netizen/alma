@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, Buffer, chrome */
+/* global process, Buffer */
 // Remote Browser against a real Chrome: Chromium with the Chrome Relay
 // extension loaded, an Alma server (bin/server.mjs from this tree), a link
 // opened through POST /api/herdr/open-url {chrome:true}, then /ws/chrome
@@ -14,7 +14,7 @@
 // Needs Playwright's Chromium (NODE_PATH with playwright). Exits non-zero
 // on the first thing that does not happen.
 
-import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -68,10 +68,9 @@ const { token } = await json('/api/chrome-relay/token');
 if (!token) fail('no relay token');
 const ext = mkdtempSync(path.join(tmpdir(), 'alma-relay-'));
 cpSync(path.resolve('electron/chrome-extension'), ext, { recursive: true });
-// Its default port is the app's own: on a machine already running an Alma
-// there, its auto-config would take the extension over to that one.
-const bg = path.join(ext, 'background.js');
-writeFileSync(bg, readFileSync(bg, 'utf8').replace('port: 23001,', `port: ${port},`));
+// Where Alma is, as Alma writes it beside the extension: its default port is
+// the app's own, and this machine may be running one there.
+writeFileSync(path.join(ext, 'config.json'), JSON.stringify({ port, token }));
 
 const profile = mkdtempSync(path.join(tmpdir(), 'alma-chrome-'));
 const ctx = await chromium.launchPersistentContext(profile, {
@@ -84,17 +83,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
 });
 try {
     run: {
-        // The extension takes its port and token from chrome.storage (the popup's
-        // settings); changing them there makes it reconnect.
-        const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
-        await sw.evaluate(([relayPort, authToken]) => chrome.storage.local.set({ relayPort, authToken }), [port, token]);
-        // It may connect once on its defaults and again on these: wait until
-        // the connection holds.
-        let held = 0;
-        await waitFor('relay connected', async () => {
-            held = (await json('/api/chrome-relay/status')).connected ? held + 1 : 0;
-            return held >= 5;
-        });
+        await waitFor('relay connected', async () => (await json('/api/chrome-relay/status')).connected);
         step('Chrome Relay connected');
         if (process.env.RB_HOLD_CMD) {
             // Not spawnSync: Playwright, in this process, answers Chrome for

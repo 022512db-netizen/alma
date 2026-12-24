@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/chromerelay"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/presentations"
@@ -329,7 +330,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 				return reason, true, nil
 			}
 		}
-		run = func(c context.Context) (any, error) { return chromeRelayRun(c, h, kind, in) }
+		run = func(c context.Context) (any, error) {
+			return chromeRelayRun(chromerelay.WithSession(c, t.p.ThreadID), h, kind, in)
+		}
 	case "WebFetch":
 		if t.webViaNode(nt.Web) {
 			return nil, false, nil

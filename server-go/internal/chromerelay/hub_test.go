@@ -59,6 +59,10 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 	if cfg.Settings == nil {
 		cfg.Settings = f.set
 	}
+	if cfg.Home == nil { // not this computer's own extension folder
+		home := t.TempDir()
+		cfg.Home = func() (string, error) { return home, nil }
+	}
 	cfg.Logf = func(format string, args ...any) {
 		select {
 		case f.logs <- format:

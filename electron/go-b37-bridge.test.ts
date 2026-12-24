@@ -6,6 +6,8 @@ vi.mock('./database-sqlite', () => ({ databaseService: {} }));
 vi.mock('./headless/electron-shim', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd() } }));
 
 import { registerB37GoBridge } from './go-b37-bridge';
+import { runInLlmSession } from './llm-session';
+import { chromeRelayClickTool, chromeRelayListTabsTool } from './tools/chromeRelay';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 
 describe('Chrome Relay in go mode (B37)', () => {
@@ -66,6 +68,20 @@ describe('Chrome Relay in go mode (B37)', () => {
         expect(posts.at(-1)).toEqual({ op: 'request', method: 'tabs.list', params: {} });
         await expect(chromeRelayManager.sendRequest('debugger.detach', { tabId: 1 })).rejects.toThrow('Chrome extension is not connected');
         expect(posts.at(-1)).toEqual({ op: 'request', method: 'debugger.detach', params: { tabId: 1 } });
+    });
+
+    it("says whose an agent's call is, and leaves a person's unnamed", async () => {
+        answer = body => (body.op === 'element' ? { result: { success: true } } : { result: [] });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const opts = { toolCallId: 'c', messages: [], context: {} } as any;
+        await runInLlmSession('chat-1', () => chromeRelayListTabsTool.execute!({}, opts));
+        expect(posts.at(-1)).toMatchObject({ op: 'request', method: 'tabs.list', session: 'chat-1' });
+        await runInLlmSession('chat-1', () => chromeRelayClickTool.execute!({ tabId: 1, selector: '#a' }, opts));
+        expect(posts.at(-1)).toMatchObject({ op: 'element', name: 'click', session: 'chat-1' });
+        await chromeRelayListTabsTool.execute!({}, opts);
+        expect(posts.at(-1)).toMatchObject({ session: 'alma' });
+        await runInLlmSession('chat-1', () => chromeRelayManager.listTabs());
+        expect(posts.at(-1)!.session).toBeUndefined();
     });
 
     it('leaves the token and the extension folder to Go', async () => {

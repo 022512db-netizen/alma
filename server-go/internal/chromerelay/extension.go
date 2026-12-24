@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
-
-	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // relayError is an Error with Node's optional `code` (an fs error's errno
@@ -112,7 +110,7 @@ func (h *Hub) ExtensionPath(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !exists(filepath.Join(stable, "manifest.json")) {
-		if _, err := h.CopyExtension(ctx, 23001); err != nil {
+		if _, err := h.CopyExtension(ctx, h.port()); err != nil {
 			return "", err
 		}
 	}
@@ -142,11 +140,8 @@ func (h *Hub) CopyExtension(ctx context.Context, port int) (string, error) {
 	if err := copyRecursive(source, stable); err != nil {
 		return "", err
 	}
-	cfg := jsonx.NewObject()
-	cfg.Set("port", float64(port))
-	cfg.Set("token", h.Token(ctx))
 	p := filepath.Join(stable, "config.json")
-	if err := os.WriteFile(p, jsonx.MarshalIndent(cfg, "  "), 0o666); err != nil {
+	if err := os.WriteFile(p, h.configFile(ctx, port), 0o666); err != nil {
 		return "", fsError(err, "open", p, "")
 	}
 	return stable, nil
@@ -269,18 +264,23 @@ func (h *Hub) browsers() (loadable, branded []string) {
 	return loadable, branded
 }
 
+// loadable is the installed Chromium that honors --load-extension, or "".
+func (h *Hub) loadable() string {
+	loadable, _ := h.browsers()
+	for _, p := range loadable {
+		if exists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
 // Launch is launchChromeWithExtension(): a Chromium build that still
 // honors --load-extension, started with the stable folder.
 func (h *Hub) Launch(ctx context.Context) error {
-	loadable, branded := h.browsers()
-	browser := ""
-	for _, p := range loadable {
-		if exists(p) {
-			browser = p
-			break
-		}
-	}
+	browser := h.loadable()
 	if browser == "" {
+		_, branded := h.browsers()
 		for _, p := range branded {
 			if exists(p) {
 				return &relayError{msg: "Google Chrome no longer loads extensions from the command line; install it with Load unpacked", code: "LOAD_EXTENSION_UNSUPPORTED"}
@@ -288,7 +288,7 @@ func (h *Hub) Launch(ctx context.Context) error {
 		}
 		return &relayError{msg: "Could not find Chrome installation", code: "CHROME_NOT_FOUND"}
 	}
-	ext, err := h.CopyExtension(ctx, 23001)
+	ext, err := h.CopyExtension(ctx, h.port())
 	if err != nil {
 		return err
 	}

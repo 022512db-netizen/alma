@@ -1,12 +1,14 @@
 {
     "manifest_version": 3,
-    "name": "Alma Browser Relay",
-    "version": "1.0.2",
-    "description": "Connect your Chrome browser to Alma for AI-powered browser control",
-    "permissions": ["debugger", "tabs", "activeTab", "storage", "alarms"],
-    "host_permissions": ["<all_urls>", "http://127.0.0.1/*", "http://localhost/*"],
+    "name": "Alma Browser",
+    "version": "2.0.0",
+    "description": "Lets Alma use this browser in a tab group of its own, signed in to the sites you use. Your tabs stay yours.",
+    "minimum_chrome_version": "116",
+    "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
+    "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
     "background": {
-        "service_worker": "background.js"
+        "service_worker": "background.js",
+        "type": "module"
     },
     "icons": {
         "16": "icons/icon16.png",
@@ -16,13 +18,6 @@
     },
     "action": {
         "default_popup": "popup.html",
-        "default_title": "Alma Browser Relay",
-        "default_icon": {
-            "16": "icons/icon16.png",
-            "32": "icons/icon32.png",
-            "48": "icons/icon48.png",
-            "128": "icons/icon128.png"
-        }
-    },
-    "options_page": "options.html"
+        "default_title": "Alma Browser"
+    }
 }

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { app } from '../headless/electron-shim';
 import { WebSocket } from 'ws';
 import { createRequire } from 'node:module';
@@ -7,6 +8,7 @@ import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { databaseService } from '../database-sqlite';
+import { currentLlmSession } from '../llm-session';
 import { chromeExtensionDir } from './appDirs';
 import { htmlToMarkdown } from './htmlToMarkdown';
 
@@ -26,6 +28,18 @@ export interface ChromeRelayManagerOptions {
     livenessTimeoutMs?: number;
     probeTimeoutMs?: number;
     now?: () => number;
+}
+
+const agentSession = new AsyncLocalStorage<string>();
+
+/**
+ * Runs an agent's use of the browser: the Go server and the extension are
+ * told whose it is, and keep it to that chat's own tab group. A request made
+ * outside of this is a person's (Remote Browser, a link opened for them)
+ * and acts on the tab it names, the user's own included.
+ */
+export function asBrowserAgent<T>(fn: () => T): T {
+    return agentSession.run(currentLlmSession() || 'alma', fn);
 }
 
 /** Readability.js's source (the Go server's read injects it too, B71). */
@@ -279,7 +293,7 @@ export class ChromeRelayManager {
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async goElement(name: string, args: Record<string, unknown>): Promise<any> {
-        const r = await this.goPost!({ op: 'element', name, ...args });
+        const r = await this.goPost!({ op: 'element', name, ...args, session: agentSession.getStore() });
         if (r && typeof r.error === 'string') throw new Error(r.error);
         return r?.result;
     }
@@ -584,7 +598,7 @@ export class ChromeRelayManager {
     sendRequest(method: string, params?: any): Promise<any> {
         if (this.goPost) {
             const post = this.goPost;
-            return post({ op: 'request', method, params: params || {} }).then(r => {
+            return post({ op: 'request', method, params: params || {}, session: agentSession.getStore() }).then(r => {
                 if (typeof r?.error === 'string') throw new Error(r.error);
                 if (method === 'tabs.close') {
                     this.pruneAttachedTab(params?.tabId);

@@ -14,6 +14,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -104,4 +105,15 @@ func (s *Server) computerUseDaemon(ctx context.Context, ensure bool) (nodebridge
 		return d, nil
 	}
 	return s.Bridge.ComputerUseDaemon(ctx, ensure)
+}
+
+// refreshChromeExtension brings the extension's folder up to this Alma once
+// the server is up, without waking Node for it: one that is away until an
+// extension connects does it then.
+func (s *Server) refreshChromeExtension() {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if s.goReady(ctx) == nil {
+		s.Chrome.RefreshExtension(ctx)
+	}
 }

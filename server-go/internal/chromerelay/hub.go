@@ -62,17 +62,17 @@ type Config struct {
 	PushState func(ctx context.Context, state *jsonx.Object) error
 	// ExtensionSource is Node's getBundledExtensionPath() (it depends on
 	// Electron's app paths).
-	ExtensionSource func(ctx context.Context) (string, error)
-	PublicPort      int
-	WaitReady       func(ctx context.Context) error
-	Revoked         func(r *http.Request) bool // mobilePush.isRevoked
-	IsPhone         func(r *http.Request) bool // isPhoneRequest
+	ExtensionSource   func(ctx context.Context) (string, error)
+	PublicPort        int
+	WaitReady         func(ctx context.Context) error
+	Revoked           func(r *http.Request) bool // mobilePush.isRevoked
+	IsPhone           func(r *http.Request) bool // isPhoneRequest
 	Logf              func(format string, args ...any)
-	Timeout           time.Duration // RequestTimeout when zero
-	HeartbeatInterval time.Duration // DefaultHeartbeatInterval when zero; <0 disables heartbeat pings
-	PongTimeout       time.Duration // DefaultPongTimeout when zero
-	LivenessTimeout   time.Duration // DefaultLivenessTimeout when zero; <0 disables staleness expiry
-	ProbeTimeout      time.Duration // DefaultProbeTimeout when zero; <0 disables post-timeout probe
+	Timeout           time.Duration    // RequestTimeout when zero
+	HeartbeatInterval time.Duration    // DefaultHeartbeatInterval when zero; <0 disables heartbeat pings
+	PongTimeout       time.Duration    // DefaultPongTimeout when zero
+	LivenessTimeout   time.Duration    // DefaultLivenessTimeout when zero; <0 disables staleness expiry
+	ProbeTimeout      time.Duration    // DefaultProbeTimeout when zero; <0 disables post-timeout probe
 	Now               func() time.Time // time.Now when nil (tests)
 	// Launch starts a browser (exec, detached); tests replace it.
 	Launch func(path string, args ...string) error
@@ -91,19 +91,30 @@ type Hub struct {
 	// idPrefix starts the ids of the requests this view sends: "req_" (as
 	// Node's) when empty; a Go turn's tools send "treq_" (tools.go).
 	idPrefix string
+	// session is the agent whose calls this view carries (For); none on the
+	// hub itself, whose requests are a person's or Alma's own.
+	session string
 }
 
 // hubCore is the hub's state, shared by its views.
 type hubCore struct {
 	cfg Config
 
-	mu       sync.Mutex
-	cur      *client
-	pending  map[string]*pendingReq
-	counter  int
-	attached any // the last status's attachedTabs array
-	phones   map[*client]bool
-	seq      float64
+	mu        sync.Mutex
+	cur       *client
+	pending   map[string]*pendingReq
+	counter   int
+	attached  any // the last status's attachedTabs array
+	phones    map[*client]bool
+	seq       float64
+	goneAt    time.Time       // when the extension was last lost (the start, before any)
+	told      map[string]bool // versions asked to reload (agent.go)
+	reloading bool            // one from before 2.0 is on its way back as the new one
+
+	refreshMu sync.Mutex
+	seenMu    sync.Mutex
+	seen      *seen
+	seenRead  bool
 
 	stateCh chan struct{}
 	done    chan struct{}
@@ -166,6 +177,8 @@ func New(cfg Config) *Hub {
 		pending:  map[string]*pendingReq{},
 		attached: []any{},
 		phones:   map[*client]bool{},
+		goneAt:   cfg.Now(),
+		told:     map[string]bool{},
 		stateCh:  make(chan struct{}, 1),
 		done:     make(chan struct{}),
 	}}
@@ -211,6 +224,7 @@ func (h *Hub) evictLocked(c *client, reason string) {
 		return
 	}
 	h.cur = nil
+	h.goneAt = h.now()
 	h.attached = []any{}
 	h.rejectPending(reason)
 	h.changed()
@@ -369,12 +383,14 @@ func (h *Hub) connect(c *client) {
 		prev.closeAfterQueued(websocket.StatusNoStatusRcvd, "")
 	}
 	now := h.now()
+	c.since = now
 	c.lastActivity = now
 	c.pingSentAt = time.Time{}
 	c.pingDeadline = time.Time{}
 	h.cur = c
 	h.attached = []any{}
 	h.changed()
+	go h.settled(c)
 }
 
 // disconnect is handleDisconnect(ws): a replaced socket's late close
@@ -486,6 +502,10 @@ func (h *Hub) message(c *client, data any) {
 	if typ == "pong" {
 		return
 	}
+	if typ == "hello" {
+		h.hello(c, o)
+		return
+	}
 	// cdp_event: to the Go listeners (G198), once the lock is let go.
 	if typ == "cdp_event" {
 		if method, ok := o.Val("method").(string); ok && method != "" {
@@ -499,6 +519,11 @@ func (h *Hub) message(c *client, data any) {
 // Request is sendRequest(method, params): the extension's result
 // (undefinedV when it sent none), or its error.
 func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
+	return h.request(h.cfg.Timeout, method, params)
+}
+
+// request is Request with the time it may take.
+func (h *Hub) request(timeout time.Duration, method string, params *jsonx.Object) (any, error) {
 	h.mu.Lock()
 	dead := h.evictIfStaleLocked(h.now())
 	c := h.cur
@@ -520,7 +545,6 @@ func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 		tabID = field(params, "tabId")
 	}
 	p := &pendingReq{ch: make(chan reply, 1), method: method, tabID: tabID}
-	timeout := h.cfg.Timeout
 	p.timer = time.AfterFunc(timeout, func() {
 		var deadOnTimeout *client
 		h.mu.Lock()
@@ -556,6 +580,7 @@ func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 	if params == nil {
 		params = jsonx.NewObject()
 	}
+	params = h.withSession(c, method, params)
 	msg := jsonx.NewObject()
 	msg.Set("id", id)
 	msg.Set("method", method)

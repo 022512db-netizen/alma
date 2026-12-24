@@ -420,8 +420,8 @@ func (b *Bot) linkContext(text string) string {
 		}
 		if socialRe.MatchString(u) {
 			out += "\n\n[URL detected: " + u + "]\nThis is a social media link. Use the browser skill to read it:\n1. `alma iab fetch \"" + u +
-				"\"` — loads it in a hidden window on Alma's sidebar-browser session (keeps its logins) and prints the text\n2. Only if that hits a login wall: Chrome Relay (`alma browser status`, `alma browser open \"" + u +
-				"\"`, `alma browser read <tabId>`) uses the user's real Chrome, which interrupts them.\n[/URL]"
+				"\"` — loads it in a hidden window on Alma's sidebar-browser session (keeps its logins) and prints the text\n2. Only if that hits a login wall: the user's own Chrome (`alma browser status`, `alma browser open \"" + u +
+				"\"`, `alma browser read`), in a tab of your own behind theirs.\n[/URL]"
 			continue
 		}
 		html, ok, err := b.fetchPage(u)

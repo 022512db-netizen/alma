@@ -48,7 +48,7 @@ alma iab goto "https://example.com"
 alma iab read
 ```
 
-The sidebar browser is the default. Only if it can't get in (e.g. a login it lacks and the user can't provide) fall back to Chrome Relay (`alma browser open` / `alma browser read <tabId>`), which drives the user's real Chrome and interrupts them.
+The sidebar browser is the default. Only if it can't get in (e.g. a login it lacks and the user can't provide) go to the user's own Chrome (`alma browser open <url>`, then `alma browser read`), which works in a tab of your own behind theirs.
 
 ## Tips
 

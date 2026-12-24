@@ -1,131 +1,29 @@
-// Alma Browser Relay - Popup Script
+const words = {
+  en: { on: "Connected to Alma", off: "Not connected to Alma", onHint: "Alma works in tabs of its own, in an “Alma” group. Your tabs stay as they are.", offHint: "Check that Alma is running. This connects by itself.", more: "Advanced", port: "Port (empty finds it by itself)", save: "Save and reconnect" },
+  zh: { on: "已连接 Alma", off: "未连接 Alma", onHint: "Alma 只在自己的 “Alma” 标签页组里操作，不会动你的标签页。", offHint: "请确认 Alma 正在运行，扩展会自动连接。", more: "高级", port: "端口（留空自动查找）", save: "保存并重连" },
+  ja: { on: "Alma に接続済み", off: "Alma に未接続", onHint: "Alma は自分の「Alma」グループのタブだけを使います。あなたのタブには触れません。", offHint: "Alma が起動しているか確認してください。自動で接続します。", more: "詳細", port: "ポート（空欄で自動検出）", save: "保存して再接続" },
+  ru: { on: "Подключено к Alma", off: "Нет связи с Alma", onHint: "Alma работает только в своей группе вкладок «Alma». Ваши вкладки остаются нетронутыми.", offHint: "Проверьте, что Alma запущена. Подключение произойдёт само.", more: "Дополнительно", port: "Порт (пусто — найти автоматически)", save: "Сохранить и подключиться" },
+};
+const say = words[navigator.language.slice(0, 2).toLowerCase()] || words.en;
+const el = (id) => document.getElementById(id);
 
-const statusDot = document.getElementById('statusDot');
-const statusText = document.getElementById('statusText');
-const serverAddr = document.getElementById('serverAddr');
-const tabList = document.getElementById('tabList');
-const attachBtn = document.getElementById('attachBtn');
-const reconnectBtn = document.getElementById('reconnectBtn');
-const optionsLink = document.getElementById('optionsLink');
-
-// --- Status Display ---
-
-function updateUI(state) {
-    // Status dot
-    statusDot.className = 'status-dot ' + state.connectionState;
-
-    // Status text
-    const labels = {
-        connected: 'Connected',
-        connecting: 'Connecting...',
-        disconnected: 'Disconnected',
-    };
-    statusText.textContent = labels[state.connectionState] || 'Unknown';
-    statusText.className = 'status-text ' + state.connectionState;
-
-    // Server address
-    serverAddr.textContent = '127.0.0.1:' + (state.port || 23001);
-
-    // Attached tabs
-    renderTabList(state.attachedTabs || []);
+async function show() {
+  const { status } = await chrome.storage.session.get("status");
+  const on = !!(status && status.connected);
+  el("dot").classList.toggle("on", on);
+  el("state").textContent = on ? say.on : say.off;
+  el("hint").textContent = on ? say.onHint : say.offHint;
 }
 
-async function renderTabList(attachedTabIds) {
-    tabList.innerHTML = '';
-
-    if (attachedTabIds.length === 0) {
-        const li = document.createElement('li');
-        li.className = 'empty-state';
-        li.textContent = 'No tabs attached';
-        tabList.appendChild(li);
-        return;
-    }
-
-    // Get tab details
-    for (const tabId of attachedTabIds) {
-        try {
-            const tab = await chrome.tabs.get(tabId);
-            const li = document.createElement('li');
-            li.className = 'tab-item';
-
-            const titleSpan = document.createElement('span');
-            titleSpan.className = 'tab-title';
-            titleSpan.textContent = tab.title || tab.url || 'Untitled';
-            titleSpan.title = tab.url || '';
-
-            const idSpan = document.createElement('span');
-            idSpan.className = 'tab-id';
-            idSpan.textContent = '#' + tabId;
-
-            const detachBtn = document.createElement('button');
-            detachBtn.className = 'btn btn-sm btn-danger';
-            detachBtn.textContent = 'Detach';
-            detachBtn.addEventListener('click', () => detachTab(tabId));
-
-            li.appendChild(titleSpan);
-            li.appendChild(idSpan);
-            li.appendChild(detachBtn);
-            tabList.appendChild(li);
-        } catch (e) {
-            // Tab might have been closed
-            console.warn('Tab not found:', tabId);
-        }
-    }
-}
-
-// --- Actions ---
-
-function detachTab(tabId) {
-    chrome.runtime.sendMessage({ type: 'detachTab', tabId }, response => {
-        if (response && response.ok) {
-            refreshStatus();
-        } else {
-            console.error('Failed to detach:', response?.error);
-        }
-    });
-}
-
-attachBtn.addEventListener('click', async () => {
-    try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (!tab) return;
-
-        chrome.runtime.sendMessage({ type: 'attachTab', tabId: tab.id }, response => {
-            if (response && response.ok) {
-                refreshStatus();
-            } else {
-                console.error('Failed to attach:', response?.error);
-            }
-        });
-    } catch (e) {
-        console.error('Error attaching tab:', e);
-    }
+el("more").textContent = say.more;
+el("portLabel").textContent = say.port;
+el("save").textContent = say.save;
+chrome.storage.local.get(["relayPort", "pinned"]).then(({ relayPort, pinned }) => { el("port").value = pinned ? relayPort : ""; });
+el("save").addEventListener("click", async () => {
+  const port = Number(el("port").value.trim());
+  if (port > 0 && port < 65536) await chrome.storage.local.set({ relayPort: port, pinned: true });
+  else await chrome.storage.local.remove("pinned");
+  chrome.runtime.sendMessage({ type: "reconnect" }).catch(() => {});
 });
-
-reconnectBtn.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'reconnect' }, () => {
-        // Wait a moment then refresh status
-        setTimeout(refreshStatus, 1000);
-    });
-});
-
-optionsLink.addEventListener('click', e => {
-    e.preventDefault();
-    chrome.runtime.openOptionsPage();
-});
-
-// --- Refresh ---
-
-function refreshStatus() {
-    chrome.runtime.sendMessage({ type: 'getStatus' }, response => {
-        if (response) {
-            updateUI(response);
-        }
-    });
-}
-
-// Initial load
-refreshStatus();
-
-// Auto-refresh every 2 seconds while popup is open
-setInterval(refreshStatus, 2000);
+chrome.storage.onChanged.addListener((c, area) => { if (area === "session" && c.status) show(); });
+show();

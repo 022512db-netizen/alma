@@ -5,7 +5,7 @@ import { writeFile, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
-import { chromeRelayManager } from './chromeRelayManager';
+import { asBrowserAgent, chromeRelayManager } from './chromeRelayManager';
 import { tagNativeTool } from './nativeTool';
 
 const execFileAsync = promisify(execFile);
@@ -49,7 +49,7 @@ const chromeRelayNavigateOutput = z.object({
 
 export const chromeRelayNavigateTool = tool({
     description:
-        "Navigate a tab in the user's real Chrome browser to a URL. If tabId is omitted, creates a new tab. This takes over the user's own browser, so it is a fallback: open and operate pages in the sidebar browser (BrowserOpen) first, and use this only when the user asks for their Chrome, the task is about a tab already open there, or the sidebar browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
+        "Open a URL in the user's own Chrome, signed in as they are, in a tab of your own behind the one they are looking at. If tabId is omitted, creates a new tab; a tab of the user's is left as it is and its page opens in a tab of yours. Open and operate pages in the sidebar browser (BrowserOpen) first, and use this when the user asks for their Chrome, the task is about a page already open there, or the sidebar browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
     inputSchema: zodSchema(chromeRelayNavigateInput),
     outputSchema: zodSchema(chromeRelayNavigateOutput),
     execute: async ({ tabId, url }) => {
@@ -430,6 +430,28 @@ export const chromeRelayCloseTabTool = tool({
         return { success: true, tabId };
     },
 });
+
+// These are an agent's: they stay in its chat's own tab group.
+for (const t of [
+    chromeRelayListTabsTool,
+    chromeRelayNavigateTool,
+    chromeRelayClickTool,
+    chromeRelayTypeTool,
+    chromeRelayScreenshotTool,
+    chromeRelayReadTool,
+    chromeRelayReadDomTool,
+    chromeRelayEvalTool,
+    chromeRelayScrollTool,
+    chromeRelayUploadTool,
+    chromeRelayBackTool,
+    chromeRelayForwardTool,
+    chromeRelayCloseTabTool,
+]) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { execute } = t as any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (t as any).execute = (...args: unknown[]) => asBrowserAgent(() => execute(...args));
+}
 
 // go-bridge(turns): when the Go server owns the extension's socket
 // (chromeRelayManager.goMode), native_chromerelay.go runs these on its hub.

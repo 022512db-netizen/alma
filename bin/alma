@@ -160,6 +160,306 @@ function herdrChatPane(env = process.env) {
 }
 
 /**
+ * `alma browser …`: the user's own Chrome, through Alma's browser extension
+ * (electron/chrome-extension). Every agent works in tabs of its own, in its
+ * own tab group behind the user's; which agent this is comes from the chat's
+ * id (X-Alma-Thread-Id), else the terminal it runs in.
+ */
+const BROWSER_HELP = `alma browser — work in the user's own Chrome (signed in as they are), in tabs of your own
+
+  alma browser status                   Is the extension connected?
+  alma browser setup                    Show the user how to add it, in this chat
+
+ Tabs (yours open in an "Alma" tab group behind the user's; theirs are left alone)
+  alma browser tabs                     List tabs: * yours now, ~ another agent's, + shown
+  alma browser open [url] [--front]     New tab; --front only when the user asked to see it
+  alma browser use <tab>                Work in this tab (a user's tab: its page, in a tab of yours)
+  alma browser close [tab]              Close a tab of yours
+
+ Page
+  alma browser goto <url>
+  alma browser back | forward | reload
+  alma browser snapshot [--interactive] [--ref e12] [--max <chars>]   The page, with refs (e12) to act on
+  alma browser read                     The article as markdown
+  alma browser text [--max <chars>]     All its text
+  alma browser wait <text> | --gone <text> | --url <part> | --seconds <n>   [--timeout <s>]
+  alma browser screenshot [--ref e12 | --full] [--size 390x844 [--mobile]] [--png] [--out <path>]
+  alma browser eval <code> [--ref e12]
+  alma browser console [--errors | --network] [--limit <n>]
+
+ Act (each answers with what changed on the page)
+  alma browser click <ref> [--double] [--right] [--mod Shift]
+  alma browser type <ref> <text> [--enter] [--append] [--slowly]
+  alma browser press <key> [--ref e12]                Enter, Escape, Control+A…
+  alma browser hover <ref>
+  alma browser select <ref> <option…>
+  alma browser scroll <up|down|left|right> [px] [--ref e12]   (only --ref: bring it into view)
+  alma browser drag <ref> <ref>
+  alma browser upload <ref> <file…>
+  alma browser dialog accept [text] | dismiss
+
+  <ref> is a ref from the latest snapshot, or a CSS selector.
+  --tab t123 picks a tab for any of them; without it they go to the one you work in.`;
+
+const BROWSER_VALUE_FLAGS = ['tab', 'ref', 'max', 'gone', 'url', 'seconds', 'timeout', 'size', 'out', 'mod', 'limit'];
+const BROWSER_BOOL_FLAGS = ['front', 'interactive', 'full', 'png', 'mobile', 'double', 'right', 'middle', 'enter', 'append', 'slowly', 'errors', 'network'];
+
+/** What an agent does about an extension that isn't there, by its code. */
+function browserMissing(code, extensionPath) {
+    const what = {
+        EXTENSION_NOT_INSTALLED: "Alma's browser extension isn't in the user's browser yet, so nothing was done.",
+        EXTENSION_AWAY: "Alma's browser extension is installed, but its browser isn't open (or the extension is turned off), so nothing was done.",
+        EXTENSION_OUTDATED: "The browser extension in the user's browser is an old version that has to be reloaded once, so nothing was done.",
+    }[code];
+    const lines = [`${code}: ${what}`];
+    if (process.env.ALMA_THREAD_ID) {
+        lines.push(
+            'This chat now shows the user a short guide that puts it right and tells them when it is connected. Say in one sentence what you need their browser for, then end your turn. Don\'t retry, and don\'t explain the steps yourself.'
+        );
+    } else if (code === 'EXTENSION_AWAY') {
+        lines.push('Ask the user to open the browser it is installed in, then try again.');
+    } else if (code === 'EXTENSION_OUTDATED') {
+        lines.push('Ask the user to press the reload button of "Alma" on chrome://extensions, then try again.');
+    } else {
+        lines.push(
+            'To add it (once): open chrome://extensions in the browser (edge://extensions in Edge), turn on Developer mode, and drag this folder onto the page:',
+            `  ${extensionPath || '(Alma › Settings › Browser Extension shows it)'}`
+        );
+    }
+    return lines.join('\n');
+}
+
+async function browserCommand(argv) {
+    const usage = text => {
+        console.error(`Usage: alma browser ${text}`);
+        process.exit(1);
+    };
+    const subcmd = argv[0];
+    if (!subcmd || subcmd === 'help' || subcmd === '--help' || subcmd === '-h') {
+        console.log(BROWSER_HELP);
+        return;
+    }
+
+    const opt = {};
+    const pos = [];
+    for (let i = 1; i < argv.length; i++) {
+        const name = argv[i].startsWith('--') ? argv[i].slice(2) : '';
+        if (argv[i] === '--') {
+            pos.push(...argv.slice(i + 1));
+            break;
+        }
+        if (BROWSER_VALUE_FLAGS.includes(name)) {
+            if (argv[i + 1] === undefined) usage(`${subcmd} … --${name} <value>`);
+            opt[name] = argv[++i];
+        } else if (BROWSER_BOOL_FLAGS.includes(name)) opt[name] = true;
+        else pos.push(argv[i]);
+    }
+    const number = name => {
+        if (opt[name] === undefined) return undefined;
+        const n = Number(opt[name]);
+        if (!Number.isFinite(n) || n < 0) usage(`${subcmd} … --${name} <number>`);
+        return n;
+    };
+    /** `click 123 <selector>`: the tab may also come first, as it used to. */
+    const tabFirst = needed => {
+        if (opt.tab === undefined && pos.length > needed && /^t?\d+$/i.test(pos[0])) opt.tab = pos.shift();
+    };
+
+    // A chat is known by its X-Alma-Thread-Id; an agent in a terminal by that.
+    const pane = process.env.ALMA_THREAD_ID ? undefined : herdrChatPane();
+    const session = pane ? { session: `herdr:${pane}` } : {};
+
+    /** POST, answering {status, data} for any answer of the server. */
+    const post = async (path, body) => {
+        const headers = { 'Content-Type': 'application/json' };
+        if (process.env.ALMA_THREAD_ID) headers['X-Alma-Thread-Id'] = process.env.ALMA_THREAD_ID;
+        try {
+            const resp = await fetch(`${BASE_URL}${path}`, { method: 'POST', headers, body: JSON.stringify({ ...body, ...session }) });
+            const text = await resp.text();
+            let data;
+            try {
+                data = JSON.parse(text);
+            } catch {
+                data = { error: text.slice(0, 500) };
+            }
+            return { status: resp.status, data };
+        } catch (err) {
+            console.error(describeConnectError(err));
+            process.exit(1);
+        }
+    };
+    const missing = async code => {
+        const status = code === 'EXTENSION_NOT_INSTALLED' && !process.env.ALMA_THREAD_ID ? await api('GET', '/api/chrome-relay/status') : {};
+        console.error(browserMissing(code, status.extensionPath));
+        process.exit(1);
+    };
+    const codeOf = status => (status.connected ? (status.outdated ? 'EXTENSION_OUTDATED' : '') : status.seen ? 'EXTENSION_AWAY' : 'EXTENSION_NOT_INSTALLED');
+    const call = async (tool, args = {}) => {
+        const { status, data } = await post('/api/chrome-relay/call', { tool, args: { ...(opt.tab !== undefined ? { tab: opt.tab } : {}), ...args } });
+        if (status === 409 && data.code) await missing(data.code);
+        if (status !== 200) {
+            console.error(`Error: ${data.error || `HTTP ${status}`}`);
+            process.exit(1);
+        }
+        const text = (data.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
+        if (data.isError) {
+            console.error(text || 'It failed.');
+            process.exit(1);
+        }
+        return { text, images: (data.content || []).filter(x => x.type === 'image') };
+    };
+    const say = async (tool, args) => console.log((await call(tool, args)).text);
+
+    switch (subcmd) {
+        case 'status': {
+            const data = await api('GET', '/api/chrome-relay/status');
+            prettyPrint(data);
+            const code = codeOf(data);
+            if (code) console.error(`Not ready (${code}). If this task needs the user's own browser, run: alma browser setup`);
+            return;
+        }
+        case 'setup': {
+            const data = await api('GET', '/api/chrome-relay/status');
+            const code = codeOf(data);
+            console.log(code ? browserMissing(code, data.extensionPath) : `Connected${data.browser ? ` (${data.browser})` : ''}: go on.`);
+            return;
+        }
+        case 'tabs':
+            return say('tabs', { action: 'list' });
+        case 'open':
+        case 'new':
+            return say('tabs', { action: 'new', ...(pos[0] ? { url: pos[0] } : {}), front: opt.front === true });
+        case 'use':
+            tabFirst(0);
+            if (opt.tab === undefined) usage('use <tab>');
+            return say('tabs', { action: 'select' });
+        case 'close':
+            tabFirst(0);
+            return say('tabs', { action: 'close' });
+        case 'goto':
+            tabFirst(1);
+            if (!pos[0]) usage('goto <url>');
+            return say('navigate', { url: pos[0] });
+        case 'back':
+        case 'forward':
+        case 'reload':
+            tabFirst(0);
+            return say('navigate', { go: subcmd });
+        case 'snapshot':
+        case 'read-dom':
+            tabFirst(0);
+            return say('snapshot', { interactive: opt.interactive === true || subcmd === 'read-dom', ref: opt.ref, maxChars: number('max') });
+        case 'text':
+            tabFirst(0);
+            return say('text', { maxChars: number('max') });
+        case 'read': {
+            tabFirst(0);
+            const tabId = opt.tab === undefined ? undefined : Number(String(opt.tab).replace(/^t/i, ''));
+            const { status, data } = await post('/api/chrome-relay/read', { tabId });
+            if (status !== 200) {
+                if (/not connected/i.test(data.error || '')) await missing(codeOf(await api('GET', '/api/chrome-relay/status')) || 'EXTENSION_AWAY');
+                console.error(`Error: ${data.error || `HTTP ${status}`}`);
+                process.exit(1);
+            }
+            if (data.tabNote) console.log(`${data.tabNote}\n`);
+            if (data.title) console.log(`# ${data.title}\n`);
+            if (data.url) console.log(`URL: ${data.url}\n`);
+            if (data.markdown) console.log(data.markdown);
+            if (data.truncated) console.log('\n(content truncated)');
+            return;
+        }
+        case 'wait':
+            tabFirst(1);
+            if (!pos[0] && !opt.gone && !opt.url && !opt.seconds) usage('wait <text> | --gone <text> | --url <part> | --seconds <n>');
+            return say('wait', { text: pos[0], textGone: opt.gone, url: opt.url, seconds: number('seconds'), timeout: number('timeout') });
+        case 'screenshot': {
+            tabFirst(0);
+            const size = opt.size === undefined ? null : /^(\d+)x(\d+)$/i.exec(opt.size);
+            if (opt.size !== undefined && !size) usage('screenshot --size 390x844');
+            const { text, images } = await call('screenshot', {
+                ref: opt.ref,
+                fullPage: opt.full === true,
+                png: opt.png === true,
+                ...(size ? { width: Number(size[1]), height: Number(size[2]) } : {}),
+                ...(opt.mobile ? { mobile: true } : {}),
+            });
+            if (!images[0]) {
+                console.error(text || 'Screenshot failed.');
+                process.exit(1);
+            }
+            const ext = images[0].mimeType === 'image/png' ? 'png' : 'jpg';
+            const out = opt.out ? _path.resolve(opt.out) : _path.join(_os.tmpdir(), `alma-browser-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`);
+            _fs.mkdirSync(_path.dirname(out), { recursive: true });
+            _fs.writeFileSync(out, Buffer.from(images[0].data, 'base64'));
+            console.log(text ? `${out}\n${text}` : out);
+            return;
+        }
+        case 'eval': {
+            tabFirst(1);
+            const script = pos.join(' ');
+            if (!script) usage('eval <code>');
+            return say('evaluate', { script, ref: opt.ref });
+        }
+        case 'console':
+            tabFirst(0);
+            return say('console', { level: opt.errors ? 'errors' : opt.network ? 'network' : 'all', limit: number('limit') });
+        case 'click':
+            tabFirst(1);
+            if (!pos[0]) usage('click <ref>');
+            return say('click', {
+                ref: pos[0],
+                double: opt.double === true,
+                ...(opt.right ? { button: 'right' } : opt.middle ? { button: 'middle' } : {}),
+                ...(opt.mod ? { modifiers: opt.mod.split(/[+,]/) } : {}),
+            });
+        case 'type':
+            tabFirst(2);
+            if (!pos[0] || pos[1] === undefined) usage('type <ref> <text> [--enter]');
+            return say('type', { ref: pos[0], text: pos.slice(1).join(' '), submit: opt.enter === true, clear: opt.append !== true, slowly: opt.slowly === true });
+        case 'press':
+            tabFirst(1);
+            if (!pos[0]) usage('press <key>');
+            return say('press', { key: pos[0], ref: opt.ref });
+        case 'hover':
+            tabFirst(1);
+            if (!pos[0]) usage('hover <ref>');
+            return say('hover', { ref: pos[0] });
+        case 'select':
+            tabFirst(2);
+            if (!pos[1]) usage('select <ref> <option…>');
+            return say('select', { ref: pos[0], values: pos.slice(1) });
+        case 'scroll': {
+            tabFirst(0);
+            if (pos[0] ? !['up', 'down', 'left', 'right'].includes(pos[0]) : !opt.ref) usage('scroll <up|down|left|right> [px] | scroll --ref <ref>');
+            const amount = pos[1] === undefined ? undefined : parseInt(pos[1], 10);
+            return say('scroll', { direction: pos[0], amount: amount || undefined, ref: opt.ref });
+        }
+        case 'drag':
+            tabFirst(2);
+            if (!pos[1]) usage('drag <ref> <ref>');
+            return say('drag', { from: pos[0], to: pos[1] });
+        case 'upload': {
+            tabFirst(2);
+            if (!pos[1]) usage('upload <ref> <file…>');
+            const paths = pos.slice(1).map(p => _path.resolve(p));
+            const none = paths.find(p => !_fs.existsSync(p));
+            if (none) {
+                console.error(`No such file: ${none}`);
+                process.exit(1);
+            }
+            return say('upload', { ref: pos[0], paths });
+        }
+        case 'dialog':
+            tabFirst(1);
+            if (!['accept', 'dismiss'].includes(pos[0])) usage('dialog accept [text] | dismiss');
+            return say('dialog', { accept: pos[0] === 'accept', promptText: pos[1] });
+        default:
+            console.error(`Unknown browser subcommand: ${subcmd}. Run 'alma browser help' for usage.`);
+            process.exit(1);
+    }
+}
+
+/**
  * Split a config path into segments, expanding `[n]` array indices:
  * "agents.profiles[5].model" → ['agents', 'profiles', 5, 'model'].
  * Without this, "profiles[5]" used to become a literal object key.
@@ -1455,13 +1755,22 @@ Usage:
   alma emotion set-context <chatId> <mood> <valence> <trigger>
   alma emotion get [chatId]             Get blended emotion (JSON)
 
-  alma browser status                   Chrome Relay connection status
-  alma browser tabs                     List open Chrome tabs
-  alma browser open [url] [--front]     Open a new tab, behind the current one unless --front
-  alma browser goto <tabId> <url>       Navigate tab to URL
-  alma browser click <tabId> <selector> Click element by CSS selector
-  alma browser type <tabId> <sel> <text> [--enter]  Type into input field
-  alma browser screenshot [tabId]       Take screenshot (prints file path)
+  alma browser status                   Is Alma's extension connected to the user's Chrome?
+  alma browser setup                    Show the user how to add it, in this chat
+  alma browser tabs                     List the open tabs
+  alma browser open [url] [--front]     Open a tab of your own, behind the user's unless --front
+  alma browser use <tab>                Work in this tab
+  alma browser close [tab]              Close a tab of yours
+  alma browser goto <url>               Navigate
+  alma browser back | forward | reload  History / reload
+  alma browser snapshot [--interactive] The page, with refs (e12) to act on
+  alma browser read | text              The page as markdown / its plain text
+  alma browser click <ref>              Click (a ref or a CSS selector)
+  alma browser type <ref> <text> [--enter]  Type into a field
+  alma browser press <key>              Press a key
+  alma browser select | hover | drag | upload | scroll | wait | dialog | console   See: alma browser help
+  alma browser screenshot               Take a screenshot (prints the file's path)
+  alma browser eval <code>              Run JavaScript in the page
 
   alma capture [options]                Screenshot the Alma window itself (prints file path)
     --no-redact                         Keep sidebar thread titles readable (default: redacted)
@@ -1470,12 +1779,6 @@ Usage:
     --padding <px>                      Padding around the window (0-160)
     --no-shadow                         Skip the window drop shadow
     -o, --output <path>                 Write PNG to this path (default: temp file)
-  alma browser read <tabId>             Read page content as markdown
-  alma browser read-dom <tabId>         List interactive DOM elements (JSON)
-  alma browser eval <tabId> <code>      Execute JavaScript in page
-  alma browser scroll <tabId> <up|down> [amount]  Scroll page
-  alma browser back <tabId>             Go back in history
-  alma browser forward <tabId>          Go forward in history
 
   alma cu <subcommand>                  macOS desktop automation (AX-based, no cursor movement)
   alma cu help                          Show computer-use help
@@ -13924,205 +14227,10 @@ Options:
         return;
     }
 
-    // ── Browser (Chrome Relay) ──────────────────────────────
+    // ── Browser (the user's own Chrome, through the extension) ──
     if (cmd === 'browser') {
-        const subcmd = args[1];
-
-        if (!subcmd || subcmd === 'help') {
-            console.log(`alma browser — control Chrome via Chrome Relay
-
-  alma browser status                   Connection status
-  alma browser tabs                     List open tabs
-  alma browser open [url] [--front]     Open new tab, behind the current one unless --front
-  alma browser close <tabId>            Close tab
-  alma browser goto <tabId> <url>       Navigate tab to URL
-  alma browser click <tabId> <selector> Click element
-  alma browser type <tabId> <sel> <text> [--enter]  Type text
-  alma browser screenshot [tabId]       Take screenshot (without tabId: the tab in front)
-  alma browser read <tabId>             Read page as markdown
-  alma browser read-dom <tabId>         List interactive elements
-  alma browser eval <tabId> <code>      Run JavaScript
-  alma browser scroll <tabId> <up|down> [amount]  Scroll
-  alma browser back <tabId>             Go back
-  alma browser forward <tabId>          Go forward`);
-            return;
-        }
-
-        if (subcmd === 'status') {
-            const data = await api('GET', '/api/chrome-relay/status');
-            prettyPrint(data);
-            return;
-        }
-
-        if (subcmd === 'tabs') {
-            const data = await api('POST', '/api/chrome-relay/tabs');
-            if (data.tabs && data.tabs.length === 0) {
-                console.log('No tabs found.');
-            } else if (data.tabs) {
-                for (const t of data.tabs) {
-                    console.log(`  [${t.id}] ${t.title}`);
-                    console.log(`       ${t.url}`);
-                }
-            } else {
-                prettyPrint(data);
-            }
-            return;
-        }
-
-        if (subcmd === 'open') {
-            const url = args.slice(2).find((x) => !x.startsWith('--'));
-            const active = args.includes('--front');
-            const data = await api('POST', '/api/chrome-relay/tabs/create', { ...(url ? { url } : {}), active });
-            console.log(`Tab created: [${data.id}] ${data.title || ''}`);
-            if (data.url) console.log(`  ${data.url}`);
-            return;
-        }
-
-        if (subcmd === 'close') {
-            const tabId = parseInt(args[2], 10);
-            if (!tabId) {
-                console.error('Usage: alma browser close <tabId>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/tabs/close', { tabId });
-            if (data.success !== false) console.log(`Tab closed: [${tabId}]`);
-            else {
-                console.error('Close failed:', data.error || 'unknown error');
-                process.exit(1);
-            }
-            return;
-        }
-
-        if (subcmd === 'goto') {
-            const tabId = parseInt(args[2], 10);
-            const url = args[3];
-            if (!tabId || !url) {
-                console.error('Usage: alma browser goto <tabId> <url>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/navigate', { tabId, url });
-            console.log(`Navigated: ${data.title || ''}`);
-            if (data.url) console.log(`  ${data.url}`);
-            return;
-        }
-
-        if (subcmd === 'click') {
-            const tabId = parseInt(args[2], 10);
-            const selector = args[3];
-            if (!tabId || !selector) {
-                console.error('Usage: alma browser click <tabId> <selector>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/click', { tabId, selector });
-            if (data.success) console.log('Clicked.');
-            else console.error('Click failed:', data.error || 'unknown error');
-            return;
-        }
-
-        if (subcmd === 'type') {
-            const tabId = parseInt(args[2], 10);
-            const selector = args[3];
-            const text = args[4];
-            const pressEnter = args.includes('--enter');
-            if (!tabId || !selector || !text) {
-                console.error('Usage: alma browser type <tabId> <selector> <text> [--enter]');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/type', { tabId, selector, text, pressEnter });
-            if (data.success) console.log('Typed.');
-            else console.error('Type failed:', data.error || 'unknown error');
-            return;
-        }
-
-        if (subcmd === 'screenshot') {
-            const tabId = args[2] ? parseInt(args[2], 10) : undefined;
-            const data = await api('POST', '/api/chrome-relay/screenshot', tabId ? { tabId } : {});
-            if (data.path) {
-                console.log(data.path);
-            } else {
-                console.error('Screenshot failed:', data.error || 'unknown error');
-                process.exit(1);
-            }
-            return;
-        }
-
-        if (subcmd === 'read') {
-            const tabId = parseInt(args[2], 10);
-            if (!tabId) {
-                console.error('Usage: alma browser read <tabId>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/read', { tabId });
-            if (data.title) console.log(`# ${data.title}\n`);
-            if (data.url) console.log(`URL: ${data.url}\n`);
-            if (data.markdown) console.log(data.markdown);
-            if (data.truncated) console.log('\n(content truncated)');
-            return;
-        }
-
-        if (subcmd === 'read-dom') {
-            const tabId = parseInt(args[2], 10);
-            if (!tabId) {
-                console.error('Usage: alma browser read-dom <tabId>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/read-dom', { tabId });
-            prettyPrint(data);
-            return;
-        }
-
-        if (subcmd === 'eval') {
-            const tabId = parseInt(args[2], 10);
-            const code = args.slice(3).join(' ');
-            if (!tabId || !code) {
-                console.error('Usage: alma browser eval <tabId> <code>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/eval', { tabId, code });
-            if (data.error) console.error('Error:', data.error);
-            else if (data.result !== undefined) console.log(data.result);
-            return;
-        }
-
-        if (subcmd === 'scroll') {
-            const tabId = parseInt(args[2], 10);
-            const direction = args[3];
-            const amount = args[4] ? parseInt(args[4], 10) : undefined;
-            if (!tabId || !direction || !['up', 'down'].includes(direction)) {
-                console.error('Usage: alma browser scroll <tabId> <up|down> [amount]');
-                process.exit(1);
-            }
-            const body = { tabId, direction };
-            if (amount) body.amount = amount;
-            const data = await api('POST', '/api/chrome-relay/scroll', body);
-            if (data.success) console.log('Scrolled ' + direction + '.');
-            return;
-        }
-
-        if (subcmd === 'back') {
-            const tabId = parseInt(args[2], 10);
-            if (!tabId) {
-                console.error('Usage: alma browser back <tabId>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/back', { tabId });
-            if (data.success) console.log('Went back.');
-            return;
-        }
-
-        if (subcmd === 'forward') {
-            const tabId = parseInt(args[2], 10);
-            if (!tabId) {
-                console.error('Usage: alma browser forward <tabId>');
-                process.exit(1);
-            }
-            const data = await api('POST', '/api/chrome-relay/forward', { tabId });
-            if (data.success) console.log('Went forward.');
-            return;
-        }
-
-        console.error(`Unknown browser subcommand: ${subcmd}. Run 'alma browser help' for usage.`);
-        process.exit(1);
+        await browserCommand(args.slice(1));
+        return;
     }
 
     // ── In-app browser (iab) — drive the artifact-sidebar <webview> via CDP ──

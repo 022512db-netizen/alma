@@ -1934,9 +1934,9 @@ export class DiscordBridge {
                     for (const url of urls.slice(0, 2)) {
                         if (/\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$/i.test(url)) continue;
                         // Twitter/X and other JS-heavy sites — read through the sidebar
-                        // browser's logged-in session; the user's real Chrome is the last resort.
+                        // browser's logged-in session; the user's own Chrome comes after it.
                         if (/twitter\.com|x\.com|instagram\.com|facebook\.com/i.test(url)) {
-                            linkContext += `\n\n[URL detected: ${url}]\nThis is a social media link. Use the browser skill to read it:\n1. \`alma iab fetch "${url}"\` — loads it in a hidden window on Alma's sidebar-browser session (keeps its logins) and prints the text\n2. Only if that hits a login wall: Chrome Relay (\`alma browser status\`, \`alma browser open "${url}"\`, \`alma browser read <tabId>\`) uses the user's real Chrome, which interrupts them.\n[/URL]`;
+                            linkContext += `\n\n[URL detected: ${url}]\nThis is a social media link. Use the browser skill to read it:\n1. \`alma iab fetch "${url}"\` — loads it in a hidden window on Alma's sidebar-browser session (keeps its logins) and prints the text\n2. Only if that hits a login wall: the user's own Chrome (\`alma browser status\`, \`alma browser open "${url}"\`, \`alma browser read\`), in a tab of your own behind theirs.\n[/URL]`;
                             continue;
                         }
                         try {

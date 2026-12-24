@@ -63,7 +63,8 @@ func (h *Hub) RunTool(ctx context.Context, name string, input []byte) ([]byte, e
 	if !ok {
 		return nil, errors.New("chromerelay: tool input is not an object")
 	}
-	t := &Hub{hubCore: h.hubCore, idPrefix: "treq_"}
+	t := h.For(sessionOf(ctx))
+	t.idPrefix = "treq_"
 	out, err := t.runTool(ctx, name, o)
 	if err != nil {
 		return nil, err
@@ -85,39 +86,39 @@ func (h *Hub) runTool(ctx context.Context, name string, in *jsonx.Object) (*json
 	case "ChromeRelayNavigate":
 		return h.navigateTool(arg("tabId"), arg("url"))
 	case "ChromeRelayClick":
-		return h.Click(arg("tabId"), arg("selector"), arg("index"), arg("allowHidden"))
+		return h.inTab(arg("tabId"), func(tab any) (*jsonx.Object, error) {
+			return h.Click(tab, arg("selector"), arg("index"), arg("allowHidden"))
+		})
 	case "ChromeRelayType":
-		return h.Type(arg("tabId"), arg("selector"), arg("text"), arg("pressEnter"))
+		return h.inTab(arg("tabId"), func(tab any) (*jsonx.Object, error) {
+			return h.Type(tab, arg("selector"), arg("text"), arg("pressEnter"))
+		})
 	case "ChromeRelayScreenshot":
-		return h.screenshotTool(ctx, arg("tabId"))
+		return h.inTab(arg("tabId"), func(tab any) (*jsonx.Object, error) { return h.screenshotTool(ctx, tab) })
 	case "ChromeRelayRead":
-		return h.ReadContent(ctx, arg("tabId"))
+		return h.inTab(arg("tabId"), func(tab any) (*jsonx.Object, error) { return h.ReadContent(ctx, tab) })
 	case "ChromeRelayReadDom":
-		return h.ReadDom(arg("tabId"))
+		return h.inTab(arg("tabId"), h.ReadDom)
 	case "ChromeRelayEval":
-		return h.evaluate(arg("tabId"), arg("code"))
+		return h.inTab(arg("tabId"), func(tab any) (*jsonx.Object, error) { return h.evaluate(tab, arg("code")) })
 	case "ChromeRelayScroll":
 		// zod gave direction one of up/down and amount a number.
 		amount, _ := arg("amount").(float64)
 		if strictEq(arg("direction"), "up") {
 			amount = -amount
 		}
-		if err := h.runScript(arg("tabId"), "window.scrollBy(0, "+numString(amount)+")"); err != nil {
-			return nil, err
-		}
-		return success(), nil
+		return h.runScript(arg("tabId"), "window.scrollBy(0, "+numString(amount)+")")
 	case "ChromeRelayUpload":
 		sel, _ := arg("selector").(string)
-		return h.uploadFile(arg("tabId"), sel, arg("filePath"))
+		return h.inTab(arg("tabId"), func(tab any) (*jsonx.Object, error) {
+			return h.uploadFile(tab, sel, arg("filePath"))
+		})
 	case "ChromeRelayBack", "ChromeRelayForward":
 		expr := "history.back()"
 		if name == "ChromeRelayForward" {
 			expr = "history.forward()"
 		}
-		if err := h.runScript(arg("tabId"), expr); err != nil {
-			return nil, err
-		}
-		return success(), nil
+		return h.runScript(arg("tabId"), expr)
 	case "ChromeRelayCloseTab":
 		tabID := arg("tabId")
 		params := jsonx.NewObject()
@@ -173,6 +174,11 @@ func (h *Hub) navigateTool(tabID, url any) (*jsonx.Object, error) {
 		}
 	}
 	o.Set("tabId", tabID)
+	if id, ok := get(res, "id").(float64); ok && !strictEq(id, tabID) {
+		// it named the user's tab: the page is in the agent's own instead
+		o.Set("tabId", id)
+		o.Set("tabNote", "That tab is the user's and stays as it was: the page is open in a tab of your own, "+numString(id)+".")
+	}
 	return o, nil
 }
 

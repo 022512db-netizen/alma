@@ -149,7 +149,10 @@ Sections, top to bottom, with what each holds:
 - **People** — profiles that match one person across Telegram, Discord,
   Feishu and others.
 - **Web Search** — which search provider the web-search skill uses.
-- **Chrome Relay** — let Alma drive your own Chrome through the extension.
+- **Browser Extension** — add Alma's extension to Chrome, Edge or another
+  Chromium browser, so a chat can use it signed in as the user is, in a tab
+  group of its own that leaves their tabs alone. A chat that needs it shows
+  the same guide.
 - **Remote Access** — pair the iPhone/Android app with this computer (scan
   the QR code). The desktop keeps an outbound connection to a relay, so no
   port forwarding is needed; device name, a self-hosted relay (with a link to
