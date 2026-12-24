@@ -12,15 +12,15 @@ import (
 )
 
 func TestHdcStatusEffectClearsOnIdleCapAndSessionSwitch(t *testing.T) {
-	origGrace, origCap := hdcStatusIdleGrace, hdcStatusIdleCap
+	origGrace, origCap := hdcStatusIdleGrace, hdcStatusIdleStill
 	origIdle, origLive, origWork := hdcStatusIdlePoll, hdcStatusLivePoll, hdcStatusWorkPoll
 	hdcStatusIdleGrace = 25 * time.Millisecond
-	hdcStatusIdleCap = 80 * time.Millisecond
+	hdcStatusIdleStill = 80 * time.Millisecond
 	hdcStatusIdlePoll = 10 * time.Millisecond
 	hdcStatusLivePoll = 15 * time.Millisecond
 	hdcStatusWorkPoll = 15 * time.Millisecond
 	t.Cleanup(func() {
-		hdcStatusIdleGrace, hdcStatusIdleCap = origGrace, origCap
+		hdcStatusIdleGrace, hdcStatusIdleStill = origGrace, origCap
 		hdcStatusIdlePoll, hdcStatusLivePoll, hdcStatusWorkPoll = origIdle, origLive, origWork
 	})
 
@@ -114,5 +114,42 @@ func TestHdcStatusEffectClearsOnIdleCapAndSessionSwitch(t *testing.T) {
 	mu.Unlock()
 	if !clearedImmediately {
 		t.Fatal("expected session switch to immediately clear stale statusLine and elapsedFrom")
+	}
+}
+
+// A compaction runs for minutes while herdr calls the pane done: the line,
+// and with it Stop, stays as long as its counters move.
+func TestHdcIdleWatchFollowsALongCompaction(t *testing.T) {
+	start := time.Unix(1_000, 0)
+	at := func(s float64) time.Time { return start.Add(time.Duration(s * float64(time.Second))) }
+	line := func(s int64) *herdr.StatusLine {
+		return &herdr.StatusLine{Text: "Compacting conversation…", ElapsedMs: s * 1000, Live: true}
+	}
+	fresh := func() *hdcIdleWatch { return &hdcIdleWatch{liveAt: start, movedAt: start} }
+
+	w := fresh()
+	for s := int64(1); s <= 240; s++ {
+		if !w.goesOn(line(s), at(float64(s))) {
+			t.Fatalf("stopped reading after %d s of a compaction", s)
+		}
+	}
+	if !w.goesOn(nil, at(242)) {
+		t.Error("the next step's spinner gets a moment to show")
+	}
+	if !w.goesOn(line(1), at(242.4)) || !w.goesOn(nil, at(244)) {
+		t.Error("the turn went on after the compaction and is followed")
+	}
+	if w.goesOn(nil, at(246)) {
+		t.Error("read on with no spinner for more than a moment")
+	}
+
+	w = fresh()
+	if !w.goesOn(nil, at(2)) || w.goesOn(nil, at(3)) {
+		t.Error("a pane with no spinner is read for a moment only")
+	}
+
+	w = fresh()
+	if !w.goesOn(line(12), at(1)) || !w.goesOn(line(12), at(60)) || w.goesOn(line(12), at(62)) {
+		t.Error("a spinner that stands still for a minute is a dead screen")
 	}
 }

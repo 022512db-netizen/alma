@@ -2171,15 +2171,14 @@ private struct AgentChatView: View {
             elapsedFrom = nil
         }
         guard working || (pane.agent == "claude" && pane.agentStatus != .blocked) else { return }
-        let since = Date()
+        var watch = IdleStatusWatch(start: Date())
         while !Task.isCancelled {
             var next: AgentStatusLine?
             if let screen = try? await agents.screen(pane, ansi: false) { next = AgentStatusLine.parse(screen) }
             guard !Task.isCancelled else { return }
             if !working, next?.live != true { next = nil }
-            // Not working: a few looks, then only while a spinner keeps running (capped).
-            let waited = Date().timeIntervalSince(since)
-            if !working, (next == nil && waited > 2.5) || waited > 60 {
+            // Not working: a few looks, then only while a spinner keeps running.
+            if !working, !watch.goesOn(next, now: Date()) {
                 if statusLine != nil { statusLine = nil }
                 if elapsedFrom != nil { elapsedFrom = nil }
                 return

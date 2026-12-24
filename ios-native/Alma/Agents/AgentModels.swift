@@ -1324,6 +1324,33 @@ enum ClaudeInput {
     }
 }
 
+/// How long a terminal is still read once herdr calls its agent done: a
+/// moment, as herdr says so while PreCompact hooks run; then as long as a
+/// spinner's counters move. It used to stop after a minute whatever the
+/// screen showed, so a longer compaction lost the Stop button (Discord:
+/// Blues). A screen that stands still is a dead one.
+struct IdleStatusWatch {
+    static let grace: TimeInterval = 2.5
+    static let still: TimeInterval = 60
+
+    private var liveAt: Date
+    private var movedAt: Date
+    private var last: AgentStatusLine?
+
+    init(start: Date) { liveAt = start; movedAt = start }
+
+    /// `line` was read at `now` (nil: no running spinner): read on?
+    mutating func goesOn(_ line: AgentStatusLine?, now: Date) -> Bool {
+        guard let line else { return now.timeIntervalSince(liveAt) <= Self.grace }
+        liveAt = now
+        if line != last {
+            last = line
+            movedAt = now
+        }
+        return now.timeIntervalSince(movedAt) <= Self.still
+    }
+}
+
 /// The line a working agent shows above its input box: Claude Code's
 /// spinner ("✽ Compacting conversation… (40s · ↓ 2.6k tokens)", "✻ Waiting
 /// for 3 background agents to finish") or Codex's "• Working (12s • esc to

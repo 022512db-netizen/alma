@@ -753,11 +753,33 @@ func (a *App) hdcSuggestionEffect(sel *hdcSel, ps *hdcPaneSt) {
 
 var (
 	hdcStatusIdleGrace = 2500 * time.Millisecond
-	hdcStatusIdleCap   = time.Minute
+	hdcStatusIdleStill = time.Minute
 	hdcStatusIdlePoll  = 600 * time.Millisecond
 	hdcStatusLivePoll  = time.Second
 	hdcStatusWorkPoll  = 2 * time.Second
 )
+
+// hdcIdleWatch is how long a terminal is still read once herdr calls its
+// agent done: a moment, as herdr says so while PreCompact hooks run; then as
+// long as a spinner's counters move. It used to stop after a minute whatever
+// the screen showed, so a longer compaction lost the Stop button (Discord:
+// Blues). A screen that stands still is a dead one.
+type hdcIdleWatch struct {
+	liveAt, movedAt time.Time
+	last            herdr.StatusLine
+}
+
+// goesOn: line was read at now (nil: no running spinner); read on?
+func (w *hdcIdleWatch) goesOn(line *herdr.StatusLine, now time.Time) bool {
+	if line == nil {
+		return now.Sub(w.liveAt) <= hdcStatusIdleGrace
+	}
+	w.liveAt = now
+	if *line != w.last {
+		w.last, w.movedAt = *line, now
+	}
+	return now.Sub(w.movedAt) <= hdcStatusIdleStill
+}
 
 // hdcStatusEffect reads what the terminal says the agent is doing while it
 // works (compacting, running hooks…), and for a moment after it stops.
@@ -777,7 +799,8 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 	}
 	tap := ps.screenTap(sel.Backend, pane.ID)
 	ps.effect("status", dep, func(ctx context.Context) {
-		since := time.Now()
+		start := time.Now()
+		watch := hdcIdleWatch{liveAt: start, movedAt: start}
 		poll := hdcStatusIdlePoll
 		if working {
 			poll = hdcStatusWorkPoll
@@ -799,8 +822,7 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 			if !working && (next == nil || !next.Live) {
 				next = nil
 			}
-			el := time.Since(since)
-			if !working && ((next == nil && el > hdcStatusIdleGrace) || el > hdcStatusIdleCap) {
+			if !working && !watch.goesOn(next, time.Now()) {
 				a.update(func() {
 					if ctx.Err() != nil {
 						return

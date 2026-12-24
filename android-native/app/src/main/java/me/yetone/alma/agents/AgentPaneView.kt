@@ -1125,15 +1125,14 @@ private fun AgentChatView(
             elapsedFrom = null
         }
         if (!(working || (pane.agent == "claude" && pane.agentStatus != AgentStatus.Blocked))) return@LaunchedEffect
-        val since = System.currentTimeMillis()
+        val watch = IdleStatusWatch(System.currentTimeMillis())
         while (true) {
             var next: AgentStatusLine? = null
             val screen = try { agents.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             if (screen != null) next = AgentStatusLine.parse(screen)
             if (!working && next?.live != true) next = null
-            // Not working: a few looks, then only while a spinner keeps running (capped).
-            val waited = (System.currentTimeMillis() - since) / 1000.0
-            if (!working && ((next == null && waited > 2.5) || waited > 60)) {
+            // Not working: a few looks, then only while a spinner keeps running.
+            if (!working && !watch.goesOn(next, System.currentTimeMillis())) {
                 if (statusLine != null) statusLine = null
                 if (elapsedFrom != null) elapsedFrom = null
                 return@LaunchedEffect

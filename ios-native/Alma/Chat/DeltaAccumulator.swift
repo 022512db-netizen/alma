@@ -60,6 +60,33 @@ struct GapResync: Sendable {
     func count(_ id: String) -> Int { tries[id] ?? 0 }
 }
 
+/// A reply still comes in on a page that says nothing runs: the page took
+/// the turn for over, or never heard it begin, and showed Send where Stop
+/// belongs until the turn ended (Discord: Blues, after a compaction). It
+/// then asks the computer, whose answer sets the flag. What trails a turn's
+/// real end does not ask, and an answer that changes nothing is asked for
+/// less and less.
+struct MissedTurn: Sendable {
+    static let settle: TimeInterval = 3
+    /// The deltas only a running turn sends; metadata and a tool's late
+    /// output also come after its end.
+    static let output: Set<String> = ["text_append", "part_add", "tool_input_append"]
+
+    private var ask = GapResync()
+    private var ranAt: Date?
+
+    /// Output came in while the page's flag was `generating`: ask now?
+    mutating func due(generating: Bool, now: Date = Date()) -> Bool {
+        if generating {
+            ranAt = now
+            ask.resetAll()
+            return false
+        }
+        if let ranAt, now.timeIntervalSince(ranAt) < Self.settle { return false }
+        return ask.due("turn", now: now)
+    }
+}
+
 struct DeltaAccumulator: Sendable {
     static let maxStreamingTail = 100_000
     static let maxPendingDeltas = 512

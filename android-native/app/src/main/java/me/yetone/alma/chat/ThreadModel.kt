@@ -208,6 +208,7 @@ class ThreadModel private constructor(
     private var deltaFlushJob: Job? = null
     private var lastDeltaFlushMs: Long = 0L
     private val gapResync = GapResync()
+    private val missedTurn = MissedTurn()
     private var gapResyncJob: Job? = null
     /** Streamed messages stuck behind a lost delta when the running fetch
      *  was asked for: its snapshot is their new base. */
@@ -1517,6 +1518,13 @@ class ThreadModel private constructor(
         }
     }
 
+    /** The running turn's output came in; see [MissedTurn]. */
+    private fun noteTurnOutput() {
+        if (!missedTurn.due(isGenerating)) return
+        Log.chat.info("output for $threadId while it says idle; asking the computer")
+        load()
+    }
+
     private fun apply(e: ThreadEvent) {
         when (e.type) {
             "thread_generating" -> {
@@ -1578,6 +1586,7 @@ class ThreadModel private constructor(
                 val id = e.data["messageId"]?.string ?: return
                 val deltas = (e.data["deltas"]?.array ?: emptyList()).mapNotNull { MessageDelta.from(it) }
                 if (deltas.isEmpty()) return
+                if (deltas.any { it.type in MissedTurn.OUTPUT }) noteTurnOutput()
                 ledger.markLiveWrite(id)
                 for (d in deltas) if (d.type == "text_append") d.json["text"]?.string?.let { speed.note(it) }
                 var acc = accumulators[id]
@@ -1698,7 +1707,10 @@ class ThreadModel private constructor(
             }
             "tool_group_summary" -> ToolGroupSummaryStore.applyJson(e.data["segmentKey"]?.string, e.data["summaries"])
             "title_generated" -> e.data["title"]?.string?.let { thread = thread?.copy(title = it) }
-            "context_compaction_started" -> updateCompaction(Compaction.Running)
+            "context_compaction_started" -> {
+                noteTurnOutput()
+                updateCompaction(Compaction.Running)
+            }
             "context_compacted" -> {
                 if (e.data["success"]?.bool == true) {
                     val saved = (e.data["originalTokens"]?.int ?: 0) - (e.data["compactedTokens"]?.int ?: 0)

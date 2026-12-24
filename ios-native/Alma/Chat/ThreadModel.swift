@@ -179,6 +179,7 @@ final class ThreadModel {
     private var accumulators: [String: DeltaAccumulator] = [:]
     private var earlyDeltas: [String: [MessageDelta]] = [:]
     private var gapResync = GapResync()
+    @ObservationIgnored private var missedTurn = MissedTurn()
     private var gapResyncTask: Task<Void, Never>?
     @ObservationIgnored private var dirtyStreamingIds: Set<String> = []
     @ObservationIgnored private var lastDeltaFlush: TimeInterval = 0
@@ -1634,6 +1635,13 @@ final class ThreadModel {
         }
     }
 
+    /// The running turn's output came in; see `MissedTurn`.
+    private func noteTurnOutput() {
+        guard missedTurn.due(generating: isGenerating) else { return }
+        Log.chat.info("output for \(self.threadId) while it says idle; asking the computer")
+        resync()
+    }
+
     private func apply(_ e: ThreadEvent) {
         switch e.type {
         case "thread_generating":
@@ -1700,6 +1708,7 @@ final class ThreadModel {
             guard let id = e.data["messageId"]?.string else { break }
             let deltas = (e.data["deltas"]?.array ?? []).compactMap(MessageDelta.init)
             guard !deltas.isEmpty else { break }
+            if deltas.contains(where: { MissedTurn.output.contains($0.type) }) { noteTurnOutput() }
             ledger.markLiveWrite(id)
             for d in deltas where d.type == "text_append" {
                 if let text = d.json["text"]?.string { speed.note(text) }
@@ -1829,6 +1838,7 @@ final class ThreadModel {
         case "title_generated":
             if let title = e.data["title"]?.string { thread?.title = title }
         case "context_compaction_started":
+            noteTurnOutput()
             setCompaction(.running)
         case "context_compacted":
             if e.data["success"]?.bool == true {
