@@ -74,7 +74,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AgentGlyph
 import me.yetone.alma.agents.PRBadge
-import me.yetone.alma.agents.prMerged
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.BreathingDot
 import me.yetone.alma.design.Hairline
@@ -176,7 +175,7 @@ fun LeadDot(state: String, size: Dp = 7.dp) {
         LeadTone.Working -> BreathingDot(Theme.Palette.foreground, size, breathing = !reduce)
         LeadTone.Starting -> BreathingDot(muted, size, breathing = !reduce)
         LeadTone.Review -> BreathingDot(muted, size, breathing = false)
-        LeadTone.Merging -> BreathingDot(prMerged, size, breathing = false)
+        LeadTone.Merging -> BreathingDot(Theme.Status.merged, size, breathing = false)
         LeadTone.Done, LeadTone.Settled -> Box(Modifier.size(size + 4.dp), contentAlignment = Alignment.Center) {
             Sym("checkmark", size + 1.dp, if (Lead.tone(state) == LeadTone.Done) muted else muted.copy(alpha = 0.35f))
         }

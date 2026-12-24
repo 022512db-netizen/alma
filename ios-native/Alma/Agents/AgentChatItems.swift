@@ -1016,7 +1016,7 @@ private struct BackgroundEventCard: View {
 
     private var status: (label: String, symbol: String, tint: Color) {
         switch event.outcome {
-        case .done: (String(localized: "Completed"), "checkmark.circle.fill", .green)
+        case .done: (String(localized: "Completed"), "checkmark.circle.fill", Theme.Status.done)
         case .failed:
             if let code = event.exitCode { (String(localized: "Failed · exit \(code)"), "xmark.circle.fill", Theme.Text.destructive) }
             else { (String(localized: "Failed"), "xmark.circle.fill", Theme.Text.destructive) }
@@ -1785,7 +1785,7 @@ struct AgentTurnFooter: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .foregroundStyle(copied ? Color.green : Theme.Text.tertiary)
+                        .foregroundStyle(copied ? Theme.Status.done : Theme.Text.tertiary)
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())

@@ -1160,7 +1160,7 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
     // lines may cut short.
     val long = hasDetail || event.title.length > 70 || '\n' in event.title
     val (label, statusSymbol, tint) = when (event.outcome) {
-        BackgroundEvent.Outcome.Done -> Triple("Completed", "checkmark.circle.fill", Sys.green)
+        BackgroundEvent.Outcome.Done -> Triple("Completed", "checkmark.circle.fill", Theme.Status.done)
         BackgroundEvent.Outcome.Failed -> Triple(event.exitCode?.let { "Failed · exit $it" } ?: "Failed", "xmark.circle.fill", Theme.Text.destructive)
         BackgroundEvent.Outcome.Stopped -> Triple("Stopped", "stop.circle.fill", Theme.Text.secondary)
         BackgroundEvent.Outcome.Ended -> Triple(event.detail ?: "Ended", "checkmark.circle", Theme.Text.secondary)

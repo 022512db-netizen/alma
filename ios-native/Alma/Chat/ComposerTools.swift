@@ -151,8 +151,8 @@ struct ComposerContextRing: View {
 
     private var tint: Color {
         switch usage.percent {
-        case 90...: .red
-        case 70..<90: .orange
+        case 90...: Theme.Status.failed
+        case 70..<90: Theme.Status.waiting
         default: Theme.Personal.ink.opacity(0.6)
         }
     }

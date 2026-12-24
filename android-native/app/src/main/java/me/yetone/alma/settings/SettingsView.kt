@@ -240,7 +240,7 @@ private fun SettingsRoot(
                                     Spacer(Modifier.width(5.dp))
                                     StatusText(app)
                                 } else if (state != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    PresenceDot(if (state == PairingPresence.Online) Sys.green else Sys.gray3)
+                                    PresenceDot(if (state == PairingPresence.Online) Theme.Status.done else Sys.gray3)
                                     Spacer(Modifier.width(5.dp))
                                     T(if (state == PairingPresence.Online) "Online" else "Offline", IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
                                 }
@@ -286,7 +286,7 @@ private fun SettingsRoot(
                 when {
                     status.isOn -> {
                         NotifyRows(last = app.pushCapable != false && !leadRows)
-                        if (app.pushCapable == false) Labeled("Delivery", "Needs Remote Access", valueColor = Sys.orange, separator = leadRows)
+                        if (app.pushCapable == false) Labeled("Delivery", "Needs Remote Access", valueColor = Theme.Status.waiting, separator = leadRows)
                     }
                     status == NotificationStatus.Denied -> {
                         Labeled("Notifications", "Off")
@@ -534,11 +534,11 @@ private fun SettingsRoot(
     }
 }
 
-/** The current device's dot: green connected, yellow connecting, grey offline. */
+/** The current device's dot: green connected, amber connecting, grey offline. */
 @Composable
 private fun statusDot(app: AppModel): Color = when (app.status) {
-    ConnectionStatus.Online -> Sys.green
-    ConnectionStatus.Connecting -> Sys.yellow
+    ConnectionStatus.Online -> Theme.Status.done
+    ConnectionStatus.Connecting -> Theme.Status.waiting
     else -> Sys.gray3
 }
 
@@ -561,7 +561,7 @@ private fun StatusText(app: AppModel) {
             null -> "Connected" to Theme.accent
         }
         ConnectionStatus.Connecting -> "Connecting…" to Sys.secondaryLabel
-        is ConnectionStatus.Offline -> s.reason to Sys.orange
+        is ConnectionStatus.Offline -> s.reason to Theme.Status.waiting
         ConnectionStatus.Unpaired -> "Not paired" to Sys.secondaryLabel
     }
     T(text, IosFont.footnote, color, maxLines = 1)

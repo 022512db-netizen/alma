@@ -129,7 +129,7 @@ fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PersonalTile("hand.raised.fill", Theme.Personal.amber)
+                        PersonalTile("hand.raised.fill", Theme.Status.waiting)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             T("Waiting for your OK", sysFont(13, FontWeight.Medium), Theme.Personal.muted)
                             T(PersonalRules.label(a.category), sysFont(16, FontWeight.SemiBold), Theme.Personal.ink)
@@ -215,7 +215,7 @@ fun PersonalActivitySection(app: AppModel, model: PersonalActivityModel) {
                                     run.statusLabel, sysFont(13),
                                     when (run.status) {
                                         BackgroundRun.Status.Failed -> Theme.Text.destructive
-                                        BackgroundRun.Status.Waiting -> Theme.Personal.amber
+                                        BackgroundRun.Status.Waiting -> Theme.Status.waiting
                                         else -> Theme.Personal.muted
                                     },
                                 )
@@ -429,7 +429,7 @@ fun PersonalRulesView(app: AppModel, model: PersonalActivityModel) {
                 }
                 T(
                     notice,
-                    sysFont(13), Sys.orange, Modifier.padding(bottom = 10.dp),
+                    sysFont(13), Theme.Status.waiting, Modifier.padding(bottom = 10.dp),
                 )
             }
             Hairline0()

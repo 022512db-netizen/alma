@@ -12,6 +12,9 @@ enum DevFlags {
     /// The time the Christmas egg takes it to be (seconds since 1970), to
     /// see it on another day.
     nonisolated(unsafe) static var christmas = Double(ProcessInfo.processInfo.environment["ALMA_DEV_CHRISTMAS"] ?? "").map { Date(timeIntervalSince1970: $0) }
+    /// ALMA_DEV_SITE=1: the phone shots on alma.now (scripts/site-shots.sh):
+    /// connected, and the agents fixture without its odd ones out.
+    nonisolated(unsafe) static let siteShots = ProcessInfo.processInfo.environment["ALMA_DEV_SITE"] == "1"
     /// Files to drop into the composer on launch (colon-separated paths).
     nonisolated(unsafe) static let attachFiles: [URL] = (ProcessInfo.processInfo.environment["ALMA_DEV_ATTACH"] ?? "")
         .split(separator: ":").map { URL(fileURLWithPath: String($0)) }

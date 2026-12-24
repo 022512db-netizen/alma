@@ -57,12 +57,12 @@ fun ApprovalCard(request: PendingApproval) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(Theme.Surface.code)
-            .border(1.dp, if (chosenAction != null) Theme.Text.primary.copy(alpha = 0.28f) else Sys.orange.copy(alpha = 0.35f), shape)
+            .border(1.dp, if (chosenAction != null) Theme.Text.primary.copy(alpha = 0.28f) else Theme.Status.waiting.copy(alpha = 0.35f), shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Sym("hand.raised.fill", IosFont.subheadline, if (request.danger) Sys.red else Sys.orange)
+            Sym("hand.raised.fill", IosFont.subheadline, if (request.danger) Theme.Text.destructive else Theme.Status.waiting)
             // The server words it in English; a known title reads in the app's language.
             T(request.title.ifEmpty { "Allow Bash Command?" }, IosFont.subheadline.semibold)
         }

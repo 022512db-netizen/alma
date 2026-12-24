@@ -1010,11 +1010,11 @@ struct AgentStatusDot: View {
 extension AgentStatus {
     var color: Color {
         switch self {
-        case .blocked: .orange
+        case .blocked: Theme.Status.waiting
         case .working: Theme.Text.secondary
-        // Emerald, as on desktop: the light theme's grey-teal accent sat too
+        // Green, as on desktop: the light theme's grey-teal accent sat too
         // close to the grey of an agent at work to tell the two apart.
-        case .done: Color(red: 0x10 / 255, green: 0xb9 / 255, blue: 0x81 / 255)
+        case .done: Theme.Status.done
         case .idle, .unknown: .clear
         }
     }
@@ -3784,7 +3784,7 @@ private struct AgentPromptBanner: View {
             if let failure {
                 Label("Not sent: \(failure)", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.Status.failed)
                     .lineLimit(2)
                     .transition(.opacity)
             }

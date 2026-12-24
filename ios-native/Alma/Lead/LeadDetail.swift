@@ -353,7 +353,7 @@ struct LeadAskCard: View {
             if !ask.title.isEmpty {
                 HStack(spacing: 6) {
                     if ask.source == .approval {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(ask.danger ? Theme.Text.destructive : .orange)
+                        Image(systemName: "hand.raised.fill").foregroundStyle(ask.danger ? Theme.Text.destructive : Theme.Status.waiting)
                         // The server words it in English; a known one reads
                         // in the app's language.
                         Text(LocalizedStringKey(ask.title))

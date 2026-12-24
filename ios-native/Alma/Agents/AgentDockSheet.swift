@@ -633,7 +633,7 @@ private struct GitStatusLetter: View {
         case .added, .untracked: Diff.addedText
         case .deleted: Diff.removedText
         case .renamed, .copied: Theme.accent
-        case .modified: .orange
+        case .modified: Theme.Status.waiting
         }
     }
 }

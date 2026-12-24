@@ -40,12 +40,12 @@ struct SettingsView: View {
     @State private var forgetting: Pairing?
     @State private var adding = false
 
-    /// The current device's dot: green connected, yellow connecting,
+    /// The current device's dot: green connected, amber connecting,
     /// grey offline (Discord: jjb).
     private var statusDot: Color {
         switch app.status {
-        case .online: .green
-        case .connecting: .yellow
+        case .online: Theme.Status.done
+        case .connecting: Theme.Status.waiting
         case .offline, .unpaired: Color(.systemGray3)
         }
     }
@@ -78,7 +78,7 @@ struct SettingsView: View {
             case nil: Text("Connected").foregroundStyle(Theme.accent)
             }
         case .connecting: Text("Connecting…").foregroundStyle(.secondary)
-        case .offline(let m): Text(m).foregroundStyle(.orange)
+        case .offline(let m): Text(m).foregroundStyle(Theme.Status.waiting)
         case .unpaired: Text("Not paired").foregroundStyle(.secondary)
         }
     }
@@ -133,7 +133,7 @@ struct SettingsView: View {
                                         }
                                     } else if let state = app.presence[p.id] {
                                         HStack(spacing: 5) {
-                                            presenceDot(state == .online ? .green : Color(.systemGray3))
+                                            presenceDot(state == .online ? Theme.Status.done : Color(.systemGray3))
                                             Text(state == .online ? "Online" : "Offline")
                                                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                                         }
@@ -197,7 +197,7 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings.notifySound")
                         if app.pushCapable == false {
                             LabeledContent("Delivery") {
-                                Text("Needs Remote Access").foregroundStyle(.orange)
+                                Text("Needs Remote Access").foregroundStyle(Theme.Status.waiting)
                             }
                         }
                     case .denied:
@@ -436,7 +436,7 @@ struct SettingsView: View {
                         Toggle(isOn: $screenFitPhone) {
                             Text("Fit to phone screen")
                             if screenFitPhone, let why = screenFitPhoneError {
-                                Text(why).foregroundStyle(.orange)
+                                Text(why).foregroundStyle(Theme.Status.waiting)
                             } else {
                                 Text("Remote screen")
                             }

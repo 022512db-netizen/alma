@@ -655,7 +655,7 @@ struct NeedsYouBadge: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Color.orange, in: Capsule())
+            .background(Theme.Status.waiting, in: Capsule())
             .fixedSize()
     }
 }

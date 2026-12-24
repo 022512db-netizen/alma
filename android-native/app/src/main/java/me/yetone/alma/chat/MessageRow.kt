@@ -2554,7 +2554,7 @@ fun ToolLine(part: Part) {
     val status: Pair<String, Color>? = when (part.state) {
         "output-error" -> "xmark.circle.fill" to Theme.Text.destructive
         "output-available" -> "checkmark.circle.fill" to Sys.secondaryLabel
-        "approval-requested" -> "hand.raised.fill" to Sys.orange
+        "approval-requested" -> "hand.raised.fill" to Theme.Status.waiting
         else -> null
     }
     val label = ToolRowLabel.from(part)
@@ -2776,7 +2776,7 @@ private fun ToolStatusLine(part: Part, sh: ShellResult?) {
                         Sym("clock", style, Sys.secondaryLabel)
                         T("Running", style)
                     } else if (sh != null && (sh.timedOut || (code != null && code != 0) || sh.signal != null)) {
-                        Sym("exclamationmark.circle.fill", style, Sys.orange)
+                        Sym("exclamationmark.circle.fill", style, Theme.Status.waiting)
                         T(if (sh.timedOut) "Timed out" else if (code != null && code != 0) "Exit $code" else "Killed by ${sh.signal}", style)
                     } else {
                         Sym("checkmark.circle.fill", style, Theme.accent)
@@ -2784,7 +2784,7 @@ private fun ToolStatusLine(part: Part, sh: ShellResult?) {
                     }
                 }
                 "approval-requested" -> {
-                    Sym("hand.raised.fill", style, Sys.orange)
+                    Sym("hand.raised.fill", style, Theme.Status.waiting)
                     T("Waiting for approval", style)
                 }
                 else -> {

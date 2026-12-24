@@ -112,9 +112,9 @@ enum class LinkDot(val spoken: String) {
 
     @Composable
     fun color(): androidx.compose.ui.graphics.Color = when (this) {
-        Up -> Sys.green
-        Connecting -> Sys.orange
-        Down -> Sys.red
+        Up -> Theme.Status.done
+        Connecting -> Theme.Status.waiting
+        Down -> Theme.Status.failed
     }
 }
 

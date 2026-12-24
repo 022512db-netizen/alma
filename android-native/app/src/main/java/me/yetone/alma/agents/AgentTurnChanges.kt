@@ -258,7 +258,7 @@ fun AgentTurnFooter(end: AgentTurnEnd, modifier: Modifier = Modifier) {
                     .semantics { contentDescription = if (copied) "Copied" else "Copy" },
                 contentAlignment = Alignment.Center,
             ) {
-                Sym(if (copied) "checkmark" else "doc.on.doc", 12.dp, if (copied) Sys.green else Theme.Text.tertiary)
+                Sym(if (copied) "checkmark" else "doc.on.doc", 12.dp, if (copied) Theme.Status.done else Theme.Text.tertiary)
             }
             if (canSpeak) {
                 Box(

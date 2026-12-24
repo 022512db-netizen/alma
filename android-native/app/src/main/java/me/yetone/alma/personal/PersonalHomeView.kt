@@ -639,7 +639,7 @@ private fun PersonalMoreButton(
     val activeRuns = if (includeRuns) runs.tasks(app.agents).filter { it.isActive } else emptyList()
     val badgeColor = when {
         pending > 0 -> Theme.accent
-        activeRuns.isNotEmpty() -> if (activeRuns.any { it.status == BackgroundRun.Status.Waiting }) Theme.Personal.amber else Theme.Personal.teal
+        activeRuns.isNotEmpty() -> if (activeRuns.any { it.status == BackgroundRun.Status.Waiting }) Theme.Status.waiting else Theme.Personal.teal
         else -> null
     }
     Box {

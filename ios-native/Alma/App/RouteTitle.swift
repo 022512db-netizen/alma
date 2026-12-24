@@ -524,9 +524,9 @@ enum LinkDot: Equatable {
 
     var color: Color {
         switch self {
-        case .up: Color(uiColor: .systemGreen)
-        case .connecting: Color(uiColor: .systemOrange)
-        case .down: Color(uiColor: .systemRed)
+        case .up: Theme.Status.done
+        case .connecting: Theme.Status.waiting
+        case .down: Theme.Status.failed
         }
     }
 
@@ -542,6 +542,9 @@ enum LinkDot: Equatable {
 extension AppModel {
     /// The title's dot; none before a computer is paired.
     var shownLinkDot: LinkDot? {
+        #if DEBUG
+        if DevFlags.siteShots { return .up }
+        #endif
         if shownRoute != nil { return .up }
         switch status {
         case .online: return .up

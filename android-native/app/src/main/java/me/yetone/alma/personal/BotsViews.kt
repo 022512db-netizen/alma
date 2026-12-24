@@ -431,7 +431,7 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
             T(
                 metaParts.joinToString(" · "),
                 IosFont.caption2,
-                if (room.paused) Sys.orange else Theme.Text.tertiary,
+                if (room.paused) Theme.Status.waiting else Theme.Text.tertiary,
                 maxLines = 1,
             )
         }
@@ -496,9 +496,9 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                                     else -> "circle"
                                 }
                                 val iconColor = when (task.status) {
-                                    "done" -> Sys.green
+                                    "done" -> Theme.Status.done
                                     "failed", "blocked" -> Theme.Text.destructive
-                                    "waiting_approval", "review" -> Sys.orange
+                                    "waiting_approval", "review" -> Theme.Status.waiting
                                     "running" -> Theme.accent
                                     else -> Theme.Text.tertiary
                                 }

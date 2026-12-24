@@ -517,7 +517,7 @@ private struct ReconnectingNote: View {
         // The note for a simulator run: ALMA_DEV_RECONNECT_NOTE=1.
         if ProcessInfo.processInfo.environment["ALMA_DEV_RECONNECT_NOTE"] != nil { return true }
         // Canned Today data has no Mac behind it: no note over its shots.
-        if ProcessInfo.processInfo.environment["ALMA_DEV_TODAY"] != nil { return false }
+        if ProcessInfo.processInfo.environment["ALMA_DEV_TODAY"] != nil || DevFlags.siteShots { return false }
         #endif
         guard app.pairing != nil else { return false }
         switch app.status {

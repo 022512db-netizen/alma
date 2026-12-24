@@ -675,7 +675,7 @@ private fun ColumnTabs(selected: BoardColumn, counts: BoardCounts, drag: BoardDr
                     }
                     if (c == BoardColumn.Doing && counts.needsYou > 0) {
                         Spacer(Modifier.width(4.dp))
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(Sys.orange))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Theme.Status.waiting))
                     }
                 }
             }
@@ -972,7 +972,7 @@ private fun chatLabel(s: BoardChatStatus, needsYou: Boolean): String? = when (s)
 
 @Composable
 private fun chatColor(s: BoardChatStatus): Color = when (s) {
-    BoardChatStatus.Blocked -> Sys.orange
+    BoardChatStatus.Blocked -> Theme.Status.waiting
     BoardChatStatus.Gone -> Theme.Text.tertiary
     else -> Theme.Text.secondary
 }
@@ -992,7 +992,7 @@ private fun ChatStatusMark(s: BoardChatStatus) {
 @Composable
 private fun NeedsYouBadge(count: Int?) {
     Row(
-        Modifier.clip(CircleShape).background(Sys.orange).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.clip(CircleShape).background(Theme.Status.waiting).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1103,7 +1103,7 @@ private fun CardSheet(
                             ChatStatusMark(chat.status)
                             T(
                                 chatLabel(chat.status, false) ?: "Unknown", IosFont.body,
-                                if (chat.status == BoardChatStatus.Blocked) Sys.orange else Theme.Text.primary, maxLines = 1,
+                                if (chat.status == BoardChatStatus.Blocked) Theme.Status.waiting else Theme.Text.primary, maxLines = 1,
                             )
                         }
                         chat.agent?.let { a ->
@@ -1172,7 +1172,7 @@ private fun CardSheet(
                 }
                 IosSection {
                     IosRow(onClick = { move(BoardColumn.Done); close() }, separator = false) {
-                        ActionLabel("Accept", "checkmark.circle", Color(0xFF10B981))
+                        ActionLabel("Accept", "checkmark.circle", Theme.Status.done)
                     }
                 }
             }

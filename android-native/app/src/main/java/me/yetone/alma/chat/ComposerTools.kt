@@ -153,8 +153,8 @@ fun ComposerModelButton(modelId: String?, title: String, detail: String?, onClic
 fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier, extra: List<MenuItem> = emptyList()) {
     val menu = rememberMenuToggle()
     val tint = when {
-        usage.percent >= 90 -> Sys.red
-        usage.percent >= 70 -> Sys.orange
+        usage.percent >= 90 -> Theme.Status.failed
+        usage.percent >= 70 -> Theme.Status.waiting
         else -> Theme.Personal.ink.copy(alpha = 0.6f)
     }
     Box(modifier) {

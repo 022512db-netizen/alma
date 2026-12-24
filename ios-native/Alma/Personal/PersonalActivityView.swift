@@ -347,7 +347,7 @@ struct PersonalRulesView: View {
                        status == "needs_access" || status == "dbus_unavailable" || status == "error" {
                         Text(notificationNotice(status: status, isLinux: isLinux))
                             .font(.system(size: 13))
-                            .foregroundStyle(Color(uiColor: .systemOrange))
+                            .foregroundStyle(Theme.Status.waiting)
                             .padding(.bottom, 10)
                     }
                     divider

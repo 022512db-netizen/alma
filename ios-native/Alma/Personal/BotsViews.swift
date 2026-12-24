@@ -298,7 +298,7 @@ struct BotRoomBannerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "pause.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.Status.waiting)
                     Text(room.pauseReason.map { $0 == "Paused by user" ? botTr("Paused by user") : $0 } ?? botTr("Room is paused"))
                         .font(.caption)
                         .foregroundStyle(Theme.Text.secondary)
@@ -478,10 +478,10 @@ struct BotRoomBannerView: View {
 
     private func statusColor(_ status: String) -> Color {
         switch status {
-        case "done": .green
+        case "done": Theme.Status.done
         case "executing", "running": Theme.accent
         case "failed", "blocked", "cancelled": Theme.Text.destructive
-        case "awaiting_plan_ok", "waiting_approval", "review": .orange
+        case "awaiting_plan_ok", "waiting_approval", "review": Theme.Status.waiting
         default: Theme.Text.secondary
         }
     }

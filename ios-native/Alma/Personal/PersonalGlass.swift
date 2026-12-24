@@ -100,7 +100,7 @@ struct GlassCircleButton: View {
                 .frame(width: 44, height: 44)
                 .personalGlass(Circle())
                 .overlay(alignment: .topTrailing) {
-                    if badge { Circle().fill(.orange).frame(width: 8, height: 8).offset(x: -6, y: 6) }
+                    if badge { Circle().fill(Theme.Status.waiting).frame(width: 8, height: 8).offset(x: -6, y: 6) }
                 }
                 .contentShape(Circle())
         }

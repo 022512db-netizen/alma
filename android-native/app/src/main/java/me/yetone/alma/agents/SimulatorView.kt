@@ -224,7 +224,7 @@ private fun PickerRow(d: SimulatorDevice, separator: Boolean, onPick: (Simulator
             if (d.booted) {
                 Spacer(Modifier.width(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(Sys.green))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Theme.Status.done))
                     T("Running", IosFont.caption, Theme.Text.secondary, maxLines = 1)
                 }
             }

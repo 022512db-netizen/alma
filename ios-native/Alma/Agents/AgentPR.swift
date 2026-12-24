@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// A merged PR's muted violet. Out of the view: a closure written in a
-/// view resolves on the main actor only, and SwiftUI resolves a dynamic
-/// colour on its render thread too, where that check traps.
-private let prMergedTint = Color(uiColor: UIColor { traits in
-    traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0.62, green: 0.58, blue: 0.76, alpha: 1)
-        : UIColor(red: 0.47, green: 0.42, blue: 0.64, alpha: 1)
-})
-
 /// The pull request an agent's folder is on, as `#N` on its row: green when
 /// the checks passed, red when they failed, amber while they run, purple once
 /// merged, grey for a draft or a closed one. Only the number carries the
@@ -38,14 +29,14 @@ struct PRBadge: View {
         case .open:
             if pr.draft { return .gray }
             switch pr.checks {
-            case .failure: return .red
-            case .pending: return .orange
-            case .success, nil: return .green
+            case .failure: return Theme.Status.failed
+            case .pending: return Theme.Status.waiting
+            case .success, nil: return Theme.Status.done
             }
         }
     }
 
-    static let merged = prMergedTint
+    static let merged = Theme.Status.merged
 
     private var label: String {
         switch pr.state {
@@ -63,7 +54,7 @@ struct PRBadge: View {
 }
 
 /// Whether a chat's work is in origin's default branch, beside its title:
-/// an orange branch while its folder holds uncommitted changes or commits
+/// an amber branch while its folder holds uncommitted changes or commits
 /// the default branch lacks, a faint merge once it is all in. So a chat
 /// whose changes were never merged, and so never released, doesn't slip by.
 struct LandedMark: View {
@@ -73,7 +64,7 @@ struct LandedMark: View {
         let out = landed.state != .landed
         Image(systemName: out ? "arrow.triangle.branch" : "arrow.triangle.merge")
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(out ? Color.orange : PRBadge.merged.opacity(0.6))
+            .foregroundStyle(out ? Theme.Status.waiting : PRBadge.merged.opacity(0.6))
             .accessibilityLabel(Text(Self.summary(landed)))
     }
 

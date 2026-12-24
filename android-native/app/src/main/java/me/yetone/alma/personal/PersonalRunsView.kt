@@ -154,7 +154,7 @@ class PersonalRunsModel {
 @Composable
 private fun tint(s: BackgroundRun.Status): Color = when (s) {
     BackgroundRun.Status.Running -> Theme.Personal.teal
-    BackgroundRun.Status.Waiting -> Theme.Personal.amber
+    BackgroundRun.Status.Waiting -> Theme.Status.waiting
     BackgroundRun.Status.Failed -> Theme.Text.destructive
     BackgroundRun.Status.Done, BackgroundRun.Status.Skipped -> Theme.Personal.muted
 }
@@ -190,7 +190,7 @@ fun PersonalRunsButton(app: AppModel, model: PersonalRunsModel, onClick: () -> U
         if (active.isNotEmpty()) {
             Box(
                 Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp).size(8.dp).clip(CircleShape)
-                    .background(if (waiting) Theme.Personal.amber else Theme.Personal.teal),
+                    .background(if (waiting) Theme.Status.waiting else Theme.Personal.teal),
             )
         }
     }

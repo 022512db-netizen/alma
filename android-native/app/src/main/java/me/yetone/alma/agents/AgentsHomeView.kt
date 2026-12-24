@@ -1177,7 +1177,7 @@ fun AgentsHomeView(
         } else if (agents?.herdrOnline == false) {
             item("offline") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IosLabel("herdr isn't running on this computer", "exclamationmark.triangle.fill", IosFont.body, Sys.orange)
+                    IosLabel("herdr isn't running on this computer", "exclamationmark.triangle.fill", IosFont.body, Theme.Status.waiting)
                     agents.herdrOfflineReason?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
                 }
             }
@@ -2615,7 +2615,7 @@ fun StatusAccessory(status: AgentStatus, note: RowNote? = null) {
                 T(LaterChoice.`when`(note.until), IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
             }
             RowNote.Exited -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(7.dp).background(Sys.red, CircleShape))
+                Box(Modifier.size(7.dp).background(Theme.Status.failed, CircleShape))
                 T("Exited", IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
             }
             RowNote.Approval, RowNote.Answer -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

@@ -798,7 +798,7 @@ private struct SearchButton: View {
 
 #if DEBUG
 extension PersonalHomeView {
-    /// ALMA_DEV_TODAY=output|empty|needs|inbox: the Today page with made-up runs.
+    /// ALMA_DEV_TODAY=output|empty|needs|inbox|site: the Today page with made-up runs (site: as on alma.now).
     static func devToday(_ kind: String) -> PersonalToday {
         func ago(_ m: Double) -> JSONValue { .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-m * 60))) }
         func row(_ id: String, _ kind: String, _ title: String, _ status: String, _ summary: String, _ m: Double, files: [String] = []) -> JSONValue {
@@ -838,6 +838,23 @@ extension PersonalHomeView {
                     mail("i4", "邮件重要事项巡检", "Stripe 周四打款 $1,240.18，不用处理", 6, 8),
                 ],
                 "quiet": [mail("q1", "邮件重要事项巡检", "HEARTBEAT_OK", 8, 0), mail("q2", "邮件重要事项巡检", "HEARTBEAT_OK", 7, 0)],
+            ])
+        case "site":
+            // The page as alma.now shows it (website/assets/site/ios-today-*).
+            // Set hours, before the status bar's 9:41, not ages.
+            return PersonalToday([
+                "running": 1,
+                "attention": [
+                    ["id": "approval:a1", "kind": "approval", "title": "Book the Kyoto hotel", "status": "pending", "summary": "Pay ¥48,200 to Hotel Kanra for Mar 12–14 (2 nights)", "at": clock(9, 32), "messageId": "m-a1"],
+                    ["id": "herdr:p1", "kind": "herdr", "title": "herdr · alma", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": clock(8, 44), "herdrPaneId": "p1"],
+                ],
+                "items": [
+                    ["id": "h", "kind": "dispatch", "title": "herdr · hunch", "status": "done", "summary": "Hunch is done: the three clips are re-recorded in the teal theme.", "at": clock(9, 27), "messageId": "m-h",
+                     "files": .array(["01-guess.mp4", "02-scan-menu.mp4", "03-progress.mp4", "04-stats.png"].map { ["path": .string("/Users/me/hunch/screenshots/" + $0), "title": .string($0)] })],
+                    mail("b", "Morning brief", "Three PRs wait for review; the 10:30 design sync moved to 11:00.", 8, 0),
+                    mail("e", "Mail · Stripe", "Payout of $1,240.18 arrives Thursday; nothing to do.", 7, 16, kind: "inbound"),
+                ],
+                "quiet": .array(Array(quiet.prefix(2))),
             ])
         case "empty": return PersonalToday(["running": 0, "attention": [], "items": [], "quiet": .array(Array(quiet.prefix(3)))])
         case "needs": return PersonalToday(["running": 1, "attention": .array(attention), "items": .array(Array(items.prefix(2))), "quiet": .array(Array(quiet.prefix(2)))])

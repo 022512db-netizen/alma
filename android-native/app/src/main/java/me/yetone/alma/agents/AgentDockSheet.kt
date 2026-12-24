@@ -629,7 +629,7 @@ private fun GitStatusLetter(f: GitFile) {
         GitFile.Status.Added, GitFile.Status.Untracked -> me.yetone.alma.artifacts.Diff.addedText.value
         GitFile.Status.Deleted -> me.yetone.alma.artifacts.Diff.removedText.value
         GitFile.Status.Renamed, GitFile.Status.Copied -> Theme.accent
-        GitFile.Status.Modified -> Sys.orange
+        GitFile.Status.Modified -> Theme.Status.waiting
     }
     T(f.letter, IosFont.footnote.semibold.copy(fontFamily = Mono), color, Modifier.widthIn(min = 16.dp), maxLines = 1)
 }

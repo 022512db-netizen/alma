@@ -408,7 +408,7 @@ internal fun LeadAskCard(ask: LeadAsk, sending: Int?, onSend: (List<LeadAskAnswe
         if (ask.title.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (approval) {
-                    Sym("hand.raised.fill", IosFont.subheadline, if (ask.danger) Theme.Text.destructive else Sys.orange, Modifier.padding(top = 1.dp))
+                    Sym("hand.raised.fill", IosFont.subheadline, if (ask.danger) Theme.Text.destructive else Theme.Status.waiting, Modifier.padding(top = 1.dp))
                     // The server words it in English; a known one reads in
                     // the app's language.
                     T(ask.title, IosFont.subheadline.semibold, Theme.Text.primary)

@@ -26,9 +26,9 @@ import me.yetone.alma.design.AlertButton
 import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosConfirmationDialog
 import me.yetone.alma.design.IosFont
-import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Sys
+import me.yetone.alma.design.Theme
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 
@@ -52,20 +52,15 @@ fun PRBadge(pr: HerdrPR, modifier: Modifier = Modifier) {
     )
 }
 
-/** Merged is done with: a quiet lavender, not the system purple, which
- *  glared next to the titles in a list full of them. */
-val prMerged: Color
-    @Composable get() = if (LocalDark.current) Color(0.62f, 0.58f, 0.76f) else Color(0.47f, 0.42f, 0.64f)
-
 @Composable
 fun prTint(pr: HerdrPR): Color = when (pr.state) {
-    HerdrPR.State.Merged -> prMerged
+    HerdrPR.State.Merged -> Theme.Status.merged
     HerdrPR.State.Closed -> Sys.gray
     HerdrPR.State.Open -> when {
         pr.draft -> Sys.gray
-        pr.checks == HerdrPR.Checks.Failure -> Sys.red
-        pr.checks == HerdrPR.Checks.Pending -> Sys.orange
-        else -> Sys.green
+        pr.checks == HerdrPR.Checks.Failure -> Theme.Status.failed
+        pr.checks == HerdrPR.Checks.Pending -> Theme.Status.waiting
+        else -> Theme.Status.done
     }
 }
 
@@ -81,17 +76,16 @@ private fun prLabel(pr: HerdrPR): String = when (pr.state) {
 }
 
 /** Whether a chat's work is in origin's default branch, beside its title,
- *  as on iOS (LandedMark): an orange branch while its folder holds
+ *  as on iOS (LandedMark): an amber branch while its folder holds
  *  uncommitted changes or commits the default branch lacks, a faint merge
  *  once it is all in. */
 @Composable
 fun LandedMark(landed: HerdrLanded) {
     val out = landed.state != HerdrLanded.State.Landed
-    val merged = if (LocalDark.current) Color(0.62f, 0.58f, 0.76f) else Color(0.47f, 0.42f, 0.64f)
     me.yetone.alma.design.Sym(
         if (out) "arrow.triangle.branch" else "arrow.triangle.merge",
         IosFont.caption2.copy(fontWeight = FontWeight.SemiBold),
-        if (out) Sys.orange else merged.copy(alpha = 0.6f),
+        if (out) Theme.Status.waiting else Theme.Status.merged.copy(alpha = 0.6f),
         contentDescription = landedSummary(landed),
     )
 }

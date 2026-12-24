@@ -902,7 +902,7 @@ struct AgentsHomeView: View {
         } else if !online {
             VStack(alignment: .leading, spacing: 4) {
                 Label("herdr isn't running on this computer", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.Status.waiting)
                 if let reason = offlineReason {
                     Text(reason)
                         .font(.footnote)
@@ -2955,7 +2955,7 @@ private struct TabRow: View {
     var read = false
     var note: RowNote?
     var pr: HerdrPR?
-    /// Whether its work is in origin's default branch: an orange branch
+    /// Whether its work is in origin's default branch: an amber branch
     /// until it is, a quiet merge once it is.
     var landed: HerdrLanded?
     /// Its goal and loop: ◎ or an amber ⏸ beside the title, and the loop's
@@ -3455,7 +3455,7 @@ struct StatusAccessory: View {
             .foregroundStyle(Theme.Text.secondary)
         case .exited:
             HStack(spacing: 5) {
-                Circle().fill(.red).frame(width: 7, height: 7)
+                Circle().fill(Theme.Status.failed).frame(width: 7, height: 7)
                 Text("Exited").font(.subheadline).foregroundStyle(Theme.Text.secondary)
             }
         case .approval, .answer:

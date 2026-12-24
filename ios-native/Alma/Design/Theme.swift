@@ -67,6 +67,18 @@ enum Theme {
         static let separator = Palette.border
     }
 
+    /// What a mark says about work: waiting on the reader, done, failed.
+    /// The desktop's quiet tones (hdsOrange500, hdsEmerald500, hdsRed500),
+    /// a step deeper in light so a small number still reads. Never the
+    /// system's orange, green and red: side by side in a list they shout.
+    enum Status {
+        static let waiting = dyn(0xae7d53, 0xcba887)
+        static let done = dyn(0x5b8a74, 0x7ba791)
+        static let failed = dyn(0xa9605a, 0xc98a84)
+        /// A merged pull request: done with, a lavender that steps back.
+        static let merged = dyn(0x786ba3, 0x9e94c2)
+    }
+
     /// Swipe actions: Magpie has no rainbow, so what isn't a warning is
     /// graphite. Each is dark enough for the action's white label.
     enum Swipe {
@@ -126,10 +138,10 @@ enum Theme {
         static let teal = dyn(0x4e9a8c, 0x5ea597)
         static let navy = dyn(0x3a4f80, 0x51679a)
         static let red = dyn(0xc9574f, 0xd9685f)
-        /// Something went wrong, said quietly: a warm brown-red, not an alarm.
-        static let rust = dyn(0xa65a45, 0xcf8b74)
-        /// Waiting on the user: amber taken down a step.
-        static let ochre = dyn(0xb07a22, 0xd6a458)
+        /// Something went wrong, said quietly: not an alarm.
+        static let rust = Status.failed
+        /// Waiting on the user.
+        static let ochre = Status.waiting
     }
 
     /// The laptop deck under a folded phone's picture: a pale grey base,

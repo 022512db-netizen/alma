@@ -381,7 +381,7 @@ fun ActivityToolRow(part: Part) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
-            part.state == "approval-requested" -> Sym("hand.raised.fill", IosFont.caption2, Sys.orange)
+            part.state == "approval-requested" -> Sym("hand.raised.fill", IosFont.caption2, Theme.Status.waiting)
             failed -> Sym("xmark.circle", IosFont.caption2, Theme.Text.destructive)
             running -> {
                 // Visual effects off (or Remove animations): the dot holds still.
@@ -389,7 +389,7 @@ fun ActivityToolRow(part: Part) {
                 val at = rememberAmbient(Ambient.Fade, running = !plain)
                 // Read where it is drawn: read here, it recomposed the row
                 // every frame for as long as the tool ran.
-                Box(Modifier.size(6.dp).graphicsLayer { alpha = 1f - 0.65f * ambientSwing(at.longValue, 900) }.background(Sys.orange.copy(alpha = 0.8f), CircleShape))
+                Box(Modifier.size(6.dp).graphicsLayer { alpha = 1f - 0.65f * ambientSwing(at.longValue, 900) }.background(Theme.Status.waiting.copy(alpha = 0.8f), CircleShape))
             }
         }
         T(if (running) liveVerb(label.verb) else label.verb, IosFont.subheadline.medium, if (failed) Theme.Text.destructive else Theme.Text.primary.copy(alpha = 0.85f), maxLines = 1)

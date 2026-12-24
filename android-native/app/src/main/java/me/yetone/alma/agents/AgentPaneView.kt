@@ -698,11 +698,11 @@ private fun animateColorAsState(target: Color, spec: AnimationSpec<Color>, label
 
 val AgentStatus.color: Color
     @Composable get() = when (this) {
-        AgentStatus.Blocked -> Sys.orange
+        AgentStatus.Blocked -> Theme.Status.waiting
         AgentStatus.Working -> Theme.Text.secondary
-        // Emerald, as on desktop: the light theme's grey-teal accent sat too
+        // Green, as on desktop: the light theme's grey-teal accent sat too
         // close to the grey of an agent at work to tell the two apart.
-        AgentStatus.Done -> Color(0xFF10B981)
+        AgentStatus.Done -> Theme.Status.done
         AgentStatus.Idle, AgentStatus.Unknown -> Color.Transparent
     }
 
@@ -3100,8 +3100,8 @@ internal fun AgentPromptBanner(
             val clipboard = LocalClipboardManager.current
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
-                    Sym("exclamationmark.triangle.fill", IosFont.caption, Sys.red)
-                    T("Not sent: ${split.headline}", IosFont.caption, Sys.red, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Sym("exclamationmark.triangle.fill", IosFont.caption, Theme.Status.failed)
+                    T("Not sent: ${split.headline}", IosFont.caption, Theme.Status.failed, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 split.detail?.let { raw ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

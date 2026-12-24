@@ -997,7 +997,7 @@ fun ThreadsView(app: AppModel) {
                                         val folded = collapsed.contains(key) && !searching
                                         card(key) {
                                             val tint = when (val k = sec.kind) {
-                                                ThreadGrouping.GtdKind.Favorites -> Sys.orange
+                                                ThreadGrouping.GtdKind.Favorites -> Theme.Status.star
                                                 ThreadGrouping.GtdKind.Status -> Theme.Text.secondary
                                                 is ThreadGrouping.GtdKind.Label -> labelColor(k.color) ?: Theme.Text.secondary
                                             }
@@ -1017,7 +1017,7 @@ fun ThreadsView(app: AppModel) {
                                 showsGroups -> {
                                     if (pinned.isNotEmpty()) {
                                         card("pinned") {
-                                            GroupHeader("Pinned", "star.fill", Sys.orange, null, null)
+                                            GroupHeader("Pinned", "star.fill", Theme.Status.star, null, null)
                                         }
                                         cardRows("pinned", pinned, true, actions)
                                         cardEnd("pinned")
@@ -1407,7 +1407,7 @@ private fun PaletteLayer(app: AppModel, shown: Boolean, close: () -> Unit, newCh
 @Composable
 private fun HerdrBlockedDot(app: AppModel, modifier: Modifier = Modifier) {
     if (app.anyAgentBlocked) {
-        Box(modifier.size(7.dp).clip(CircleShape).background(Sys.orange))
+        Box(modifier.size(7.dp).clip(CircleShape).background(Theme.Status.waiting))
     }
 }
 
@@ -1699,7 +1699,7 @@ private fun ThreadGroupRow(r: GroupedRow.Header, inCard: Boolean, first: Boolean
  *  (always surfaces Lead child sessions even when completed children are hidden). */
 private fun LazyListScope.needsYouSection(needs: List<ChatThread>, inCards: Boolean, actions: RowActions, hasEarlier: Boolean) {
     if (inCards) {
-        card("needs-you") { GroupHeader("Needs You", "hand.raised.fill", Sys.orange, needs.size, null) }
+        card("needs-you") { GroupHeader("Needs You", "hand.raised.fill", Theme.Status.waiting, needs.size, null) }
         items(needs, key = { "card-needs-${it.id}" }, contentType = { "card-row" }) { t ->
             Box(Modifier.animateItem().padding(horizontal = gutter).background(Theme.Surface.card)) {
                 ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = true, first = false, actions, unread = false, waiting = actions.app.waitingKind(t.id))
@@ -1708,7 +1708,7 @@ private fun LazyListScope.needsYouSection(needs: List<ChatThread>, inCards: Bool
         cardEnd("needs-you")
         return
     }
-    item(key = "needs-you-title") { ListSectionTitle("Needs You", top = 4.dp, color = Sys.orange) }
+    item(key = "needs-you-title") { ListSectionTitle("Needs You", top = 4.dp, color = Theme.Status.waiting) }
     val firstId = needs.first().id
     items(needs, key = { "needs-${it.id}" }, contentType = { "row" }) { t ->
         Box(Modifier.animateItem()) {
@@ -1959,7 +1959,7 @@ fun ThreadRow(
         if (waiting != null) {
             Spacer(Modifier.width(12.dp))
             val label = me.yetone.alma.support.L10n.tr(if (waiting == me.yetone.alma.app.ThreadWaitingKind.Approval) "Needs approval" else "Waiting for answer")
-            Box(Modifier.size(9.dp).clip(CircleShape).background(Sys.orange).semantics { contentDescription = label })
+            Box(Modifier.size(9.dp).clip(CircleShape).background(Theme.Status.waiting).semantics { contentDescription = label })
         } else if (unread) {
             Spacer(Modifier.width(12.dp))
             val label = me.yetone.alma.support.L10n.tr("Unread")
@@ -1985,8 +1985,8 @@ private fun ThreadRowText(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             // A star on its way to the Mac is outlined until it lands (2c4d750b).
             when {
-                favoritePending == true -> Sym("star", IosFont.caption2, Sys.orange)
-                favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Sys.orange)
+                favoritePending == true -> Sym("star", IosFont.caption2, Theme.Status.star)
+                favoritePending == null && thread.isFavorited -> Sym("star.fill", IosFont.caption2, Theme.Status.star)
             }
             T(thread.displayTitle, if (unread || waiting != null) RowTitleUnread else RowTitle, Theme.Text.primary, maxLines = 1)
         }
@@ -1998,8 +1998,8 @@ private fun ThreadRowText(
             }
             when {
                 waiting != null -> {
-                    Sym(if (waiting == me.yetone.alma.app.ThreadWaitingKind.Approval) "hand.raised.fill" else "exclamationmark.circle.fill", IosFont.caption2, Sys.orange)
-                    T(if (waiting == me.yetone.alma.app.ThreadWaitingKind.Approval) "Needs approval" else "Waiting for answer", RowSubtitle, Sys.orange, maxLines = 1)
+                    Sym(if (waiting == me.yetone.alma.app.ThreadWaitingKind.Approval) "hand.raised.fill" else "exclamationmark.circle.fill", IosFont.caption2, Theme.Status.waiting)
+                    T(if (waiting == me.yetone.alma.app.ThreadWaitingKind.Approval) "Needs approval" else "Waiting for answer", RowSubtitle, Theme.Status.waiting, maxLines = 1)
                 }
                 working -> {
                     GeneratingDot()

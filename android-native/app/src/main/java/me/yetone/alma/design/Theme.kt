@@ -162,6 +162,30 @@ object Theme {
     }
 
     /**
+     * What a mark says about work: waiting on the reader, done, failed. The
+     * desktop's quiet tones, a step deeper in light so a small number still
+     * reads. Never the system's orange, green and red: side by side in a list
+     * they shout. Port of iOS `Theme.Status`.
+     */
+    object Status {
+        object P {
+            val waiting = dyn(0xae7d53, 0xcba887)
+            val done = dyn(0x5b8a74, 0x7ba791)
+            val failed = dyn(0xa9605a, 0xc98a84)
+            val merged = dyn(0x786ba3, 0x9e94c2)
+            val star = dyn(0xc9923a, 0xc99a4c)
+        }
+
+        val waiting: Color @Composable @ReadOnlyComposable get() = P.waiting.value
+        val done: Color @Composable @ReadOnlyComposable get() = P.done.value
+        val failed: Color @Composable @ReadOnlyComposable get() = P.failed.value
+        /** A merged pull request: done with, a lavender that steps back. */
+        val merged: Color @Composable @ReadOnlyComposable get() = P.merged.value
+        /** A favourite's star, iOS's `Theme.Personal.amber`. */
+        val star: Color @Composable @ReadOnlyComposable get() = P.star.value
+    }
+
+    /**
      * The personal look (home with Alma, Routines, About you): Magpie's grey
      * page with solid white cards on it, each inside a hairline; no shadow in
      * light. Port of Theme.Personal.
@@ -190,10 +214,10 @@ object Theme {
             val primary = dyn(0x45474e, 0xc6c8ce) // --accent
             val onPrimary = dyn(0xffffff, 0x17181b)
             val graphite = dyn(0x24292F, 0x4A525C)
-            /** A failed run's mark: a muted warm brick, never alarm red. */
-            val rust = dyn(0xA65A45, 0xCF8B74)
+            /** A failed run's mark, never alarm red. */
+            val rust = Status.P.failed
             /** What waits on the user: Needs you's count, a pending row's mark. */
-            val ochre = dyn(0xB07A22, 0xD6A458)
+            val ochre = Status.P.waiting
         }
 
         val page: Color @Composable @ReadOnlyComposable get() = if (LocalChatCanvas.current) P.canvas.value else P.page.value

@@ -2245,7 +2245,7 @@ struct ToolLine: View {
         switch part.state {
         case "output-error": return ("xmark.circle.fill", Theme.Text.destructive)
         case "output-available": return ("checkmark.circle.fill", .secondary)
-        case "approval-requested": return ("hand.raised.fill", .orange)
+        case "approval-requested": return ("hand.raised.fill", Theme.Status.waiting)
         default: return nil
         }
     }
@@ -2486,7 +2486,7 @@ struct ToolDetailSheet: View {
                     Image(systemName: "clock").foregroundStyle(.secondary)
                     Text("Running")
                 } else if let sh, sh.timedOut || (sh.exitCode ?? 0) != 0 || sh.signal != nil {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.Status.waiting)
                     if sh.timedOut {
                         Text("Timed out")
                     } else if let code = sh.exitCode, code != 0 {
@@ -2499,7 +2499,7 @@ struct ToolDetailSheet: View {
                     Text("Done")
                 }
             case "approval-requested":
-                Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.Status.waiting)
                 Text("Waiting for approval")
             default:
                 Spinner(size: .small)

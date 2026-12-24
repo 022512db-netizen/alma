@@ -357,13 +357,13 @@ struct ActivityToolRow: View {
         let label = ToolRowLabel.from(part)
         HStack(spacing: 6) {
             if part.state == "approval-requested" {
-                Image(systemName: "hand.raised.fill").font(.caption2).foregroundStyle(.orange)
+                Image(systemName: "hand.raised.fill").font(.caption2).foregroundStyle(Theme.Status.waiting)
             } else if failed {
                 Image(systemName: "xmark.circle").font(.caption2).foregroundStyle(Theme.Text.destructive)
             } else if running {
                 // Core Animation (BreathingDot), not a repeatForever: that
                 // re-rendered the row every frame for as long as a tool ran.
-                BreathingDot(color: Color.orange.opacity(0.8), size: 6, breathing: !plain)
+                BreathingDot(color: Theme.Status.waiting.opacity(0.8), size: 6, breathing: !plain)
             }
             Text(label.verb)
                 .fontWeight(.medium)

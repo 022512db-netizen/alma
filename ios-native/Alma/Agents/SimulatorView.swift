@@ -72,7 +72,7 @@ struct SimulatorPickerSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if d.booted {
                     HStack(spacing: 5) {
-                        Circle().fill(.green).frame(width: 7, height: 7)
+                        Circle().fill(Theme.Status.done).frame(width: 7, height: 7)
                         Text("Running").font(.caption).foregroundStyle(.secondary)
                     }
                 }

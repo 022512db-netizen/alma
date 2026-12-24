@@ -234,14 +234,19 @@ enum DevHerdrFixture {
             pane("p3", "t3", "w1", "claude", "done", "/Users/me/alma", "Group the settings by use"),
             pane("p4", "t4", "w1", "claude", "working", "/Users/me/alma", "Find why the menu test flakes"),
             // Idle a while: the Mac quit its agent and kept the tab (asleep).
-            pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670", asleep: true),
+            pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670", asleep: !DevFlags.siteShots),
             // Codex quit mid-turn: the pane is a shell again.
             ["pane_id": "p7", "tab_id": "t7", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
              "terminal_title_stripped": "zsh", "agent_exited": ["agent": "codex", "at": 1_700_000_000_000]],
             pane("p2", "t2", "w2", "codex", "blocked", "/Users/me/magpie", "Pick the rollout region", kind: "ask"),
             pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
-            pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero", asleep: true),
+            pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero", asleep: !DevFlags.siteShots),
         ]
+        // The shots on alma.now: no quit agent.
+        if DevFlags.siteShots {
+            tabs.removeAll { $0["tab_id"]?.string == "t7" }
+            panes.removeAll { $0["pane_id"]?.string == "p7" }
+        }
         // ALMA_DEV_HERDR_TREE=1: nested child agents under Working chats
         // (both direct children and a folded finished summary row).
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_TREE"] == "1" {
@@ -436,6 +441,8 @@ enum DevHerdrFixture {
         func l(_ state: String, _ branch: String, ahead: Int = 0, changes: Int = 0) -> JSONValue {
             ["state": .string(state), "branch": .string(branch), "base": "origin/main", "ahead": .number(Double(ahead)), "changes": .number(Double(changes))]
         }
+        // On alma.now p1's row keeps its whole title.
+        if DevFlags.siteShots { return ["p3": l("landed", "settings-redesign"), "p5": l("ahead", "search-index", ahead: 3), "p8": l("landed", "main")] }
         return [
             "p1": l("dirty", "fix-ios-archive", ahead: 1, changes: 2),
             "p3": l("landed", "settings-redesign"),

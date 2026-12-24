@@ -26,7 +26,7 @@ struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(request.danger ? Theme.Text.destructive : .orange)
+                Image(systemName: "hand.raised.fill").foregroundStyle(request.danger ? Theme.Text.destructive : Theme.Status.waiting)
                 // The server words it in English; a known title reads in the app's language.
                 Text(LocalizedStringKey(request.title.isEmpty ? "Allow Bash Command?" : request.title))
                     .font(.subheadline.weight(.semibold))
@@ -74,7 +74,7 @@ struct ApprovalCard: View {
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(chosenAction != nil ? Theme.Text.primary.opacity(0.28) : Color.orange.opacity(0.35), lineWidth: 1)
+                .strokeBorder(chosenAction != nil ? Theme.Text.primary.opacity(0.28) : Theme.Status.waiting.opacity(0.35), lineWidth: 1)
         )
     }
 

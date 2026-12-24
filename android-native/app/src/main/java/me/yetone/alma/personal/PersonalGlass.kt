@@ -112,7 +112,7 @@ fun GlassCircleButton(symbol: String, label: String, badge: Boolean = false, mod
             Sym(symbol, 17.dp, Theme.Personal.ink)
         }
         if (badge) {
-            Box(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp).size(8.dp).clip(CircleShape).background(me.yetone.alma.design.Sys.orange))
+            Box(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp).size(8.dp).clip(CircleShape).background(Theme.Status.waiting))
         }
     }
 }

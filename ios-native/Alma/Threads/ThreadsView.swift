@@ -1998,7 +1998,7 @@ struct ThreadsView: View {
             // an empty screen.
             if !pinned.isEmpty {
                 Section {
-                    GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
+                    GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: Theme.Personal.amber, count: nil, collapsed: nil)
                         .pullProbe(!topProbed && needs.isEmpty && replies.isEmpty, scroll: searchCollapse) { pulled(to: $0) }
                         .background { ScrollViewFinder { projectsScroll.found($0) } }
                         .listRowInsets(Self.rowInsets)
@@ -2162,7 +2162,7 @@ struct ThreadsView: View {
 
     fileprivate static func gtdTint(_ kind: ThreadGrouping.GTDSection.Kind) -> Color {
         switch kind {
-        case .favorites: return .orange
+        case .favorites: return Theme.Personal.amber
         case .status: return Theme.Text.secondary
         case .label(let hex): return labelColor(hex) ?? Theme.Text.secondary
         }
@@ -2331,7 +2331,7 @@ struct ThreadsView: View {
     private func needsYouSection(_ shown: [ChatThread], inCards: Bool, hasEarlier: Bool) -> some View {
         if inCards {
             Section {
-                GroupHeader(title: String(localized: "Needs You"), symbol: "hand.raised.fill", tint: .orange, count: shown.count, collapsed: nil)
+                GroupHeader(title: String(localized: "Needs You"), symbol: "hand.raised.fill", tint: Theme.Status.waiting, count: shown.count, collapsed: nil)
                     .id(Self.repliesAnchor)
                     .pullProbe(!topProbed, scroll: searchCollapse) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
@@ -2342,7 +2342,7 @@ struct ThreadsView: View {
         } else {
             Text("Needs You")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.Status.waiting)
                 .padding(.top, 4)
                 .id(Self.repliesAnchor)
                 .pullProbe(!topProbed, scroll: searchCollapse) { pulled(to: $0) }
@@ -3449,9 +3449,9 @@ struct ThreadRow: View {
                 HStack(spacing: 5) {
                     // Outlined while the change is on its way, filled once the Mac has it.
                     if favoritePending != nil {
-                        Image(systemName: "star").font(.caption2).foregroundStyle(.orange)
+                        Image(systemName: "star").font(.caption2).foregroundStyle(Theme.Personal.amber)
                     } else if thread.isFavorited {
-                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange)
+                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.Personal.amber)
                     }
                     Text(thread.displayTitle)
                         .font(.callout.weight((unread || waiting != nil) ? .semibold : .medium))
@@ -3477,7 +3477,7 @@ struct ThreadRow: View {
                     }
                     if waiting != nil {
                         Circle()
-                            .fill(Color.orange)
+                            .fill(Theme.Status.waiting)
                             .frame(width: 8, height: 8)
                             .accessibilityLabel(waiting == .approval ? "Needs approval" : "Waiting for answer")
                     } else if unread {
@@ -3496,9 +3496,9 @@ struct ThreadRow: View {
                     if let waiting {
                         Image(systemName: waiting == .approval ? "hand.raised.fill" : "questionmark.circle.fill")
                             .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.Status.waiting)
                         Text(waiting == .approval ? "Needs approval" : "Waiting for answer")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.Status.waiting)
                         if project != nil || hasDraft {
                             Text("·").foregroundStyle(Theme.Text.tertiary)
                         }
@@ -3858,7 +3858,7 @@ private struct HerdrBlockedDot: View {
 
     var body: some View {
         if app.anyAgentBlocked {
-            Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
+            Circle().fill(Theme.Status.waiting).frame(width: 7, height: 7).offset(x: 3, y: -2)
         }
     }
 }
