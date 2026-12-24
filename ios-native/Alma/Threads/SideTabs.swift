@@ -74,6 +74,7 @@ struct SideTabs<Alma: View, Herdr: View>: View {
 /// then, so one made in ThreadsView's body ran that body, and with it every
 /// chat row, on each switch (PM-394).
 struct PhoneSideTabs<Alma: View, Herdr: View>: View {
+    @AppEnvironment private var app
     @Bindable var nav: PhoneTabsNav
     let alma: Bool
     let herdr: Bool
@@ -100,6 +101,67 @@ struct PhoneSideTabs<Alma: View, Herdr: View>: View {
 
     var body: some View {
         SideTabs(side: $nav.side, alma: alma, herdr: herdr || herdrUnknown && nav.side == .herdr, desktop: desktop, screen: screen) { almaPage } herdrPage: { herdrPage }
+            .task(id: herdr) {
+                guard alma, herdr else { return }
+                await HerdrAhead.ready { [app, nav] in
+                    nav.side == .alma && nav.herdrPath.isEmpty && app.agentFleet()?.snapshot.tabs.isEmpty == false
+                }
+            }
+    }
+}
+
+/// herdr's page laid out while Alma's is on show, as a Duo's column already
+/// is (ThreadsView.pagedDuoList). The system's tab bar makes a tab's page at
+/// its first tap: herdr's bar, list and rows were all built inside that tap
+/// (postmortem/473).
+@MainActor
+enum HerdrAhead {
+    /// Waits for herdr's chats, and for a moment nothing on screen moves.
+    /// `wanted` says no for good once the page has been opened by hand.
+    static func ready(_ wanted: @escaping @MainActor () -> Bool) async {
+        // The launch's own work, and what FirstUse makes, come first.
+        for _ in 0..<30 {
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            guard wanted(), let window = FirstUse.window else { continue }
+            var settled = false
+            let ran = await FirstUse.atRest(window) {
+                guard wanted(), let tabs = tabBar(under: window.rootViewController), !moving(tabs) else { return }
+                make(in: tabs)
+                settled = true
+            }
+            if ran, settled { return }
+        }
+    }
+
+    /// The page the second tab will show, put under the tab bar's view out of
+    /// sight for as long as it takes to lay out (SwiftUI draws nothing
+    /// outside a window), then taken out for the tab bar to put in place.
+    /// Already made: nothing to do.
+    @discardableResult
+    static func make(in tabs: UITabBarController) -> Bool {
+        guard #available(iOS 18.0, *), tabs.selectedIndex == 0, tabs.tabs.count > 1,
+              let page = tabs.tabs[1].viewController, page.parent === tabs, !page.isViewLoaded else { return false }
+        let box = UIView(frame: tabs.view.bounds)
+        box.isHidden = true
+        tabs.view.insertSubview(box, at: 0)
+        page.view.frame = box.bounds
+        box.addSubview(page.view)
+        box.layoutIfNeeded()
+        page.view.removeFromSuperview()
+        box.removeFromSuperview()
+        return true
+    }
+
+    static func tabBar(under vc: UIViewController?) -> UITabBarController? {
+        guard let vc else { return nil }
+        if let tabs = vc as? UITabBarController { return tabs }
+        for child in vc.children { if let tabs = tabBar(under: child) { return tabs } }
+        return nil
+    }
+
+    /// A page is on its way in or out somewhere below.
+    private static func moving(_ vc: UIViewController) -> Bool {
+        vc.transitionCoordinator != nil || vc.children.contains(where: moving)
     }
 }
 
@@ -111,7 +173,23 @@ struct PhoneSideTabs<Alma: View, Herdr: View>: View {
 final class PhoneTabsNav {
     var side: SidebarSide
     var herdrPath: [String] = []
+    /// Alma's page on show has the tabs at its foot: its list, not her home
+    /// or a chat. ThreadsView writes it, HerdrFoot reads it.
+    var almaFoot = true
     init(side: SidebarSide) { self.side = side }
+}
+
+/// Whether herdr's stack asks for the tab bar. What a tab's page asks for
+/// reaches the bar with another tab on show too, so off screen it asks for
+/// what Alma's page has: made ahead, it brought the tabs up over her home
+/// (postmortem/473). A modifier, so that only this follows `almaFoot`.
+private struct HerdrFoot: ViewModifier {
+    let nav: PhoneTabsNav
+    let covered: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar(!covered && (nav.side != .alma || nav.almaFoot) ? .visible : .hidden, for: .tabBar)
+    }
 }
 
 /// A phone's herdr tab: its own stack over herdr's list.
@@ -148,7 +226,7 @@ struct PhoneHerdrStack<Other: View>: View {
                 .environment(\.agentsListCovered, covered)
                 .navigationDestination(for: String.self) { id in page(id) }
         }
-        .toolbar(covered ? .hidden : .visible, for: .tabBar)
+        .modifier(HerdrFoot(nav: nav, covered: covered))
         .onChange(of: nav.herdrPath) { _, now in
             let page = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
             LastAgentPage.note(page, key: lastPageKey)

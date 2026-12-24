@@ -1071,6 +1071,7 @@ struct ThreadsView: View {
                 // A phone: Alma's stack and herdr's, each its own tab. The
                 // bar shows over the lists only: Alma's conversation and
                 // every page pushed over a list have their own foot.
+                let foot = path == (personalHomeShown ? [PersonalRoute.threads] : []) && (herdrShown || app.hasScreen())
                 PhoneSideTabs(nav: phoneTabs, alma: !herdrOnly, herdr: herdrShown, herdrUnknown: shownLive == nil, desktop: app.hasScreen(), screen: openTabDesktop) {
                     NavigationStack(path: $path) {
                         rootPage
@@ -1085,7 +1086,10 @@ struct ThreadsView: View {
                     // open chat have their composer at the foot. Set on the
                     // stack, as a root page's own setting doesn't take. No
                     // bar for Alma alone: a server with no herdr either.
-                    .toolbar(path == (personalHomeShown ? [PersonalRoute.threads] : []) && (herdrShown || app.hasScreen()) ? .visible : .hidden, for: .tabBar)
+                    .toolbar(foot ? .visible : .hidden, for: .tabBar)
+                    .onChange(of: foot, initial: true) { [phoneTabs] _, now in
+                        if phoneTabs.almaFoot != now { phoneTabs.almaFoot = now }
+                    }
                 } herdrPage: {
                     herdrStack
                 }

@@ -449,16 +449,23 @@ final class VoiceOut {
 @MainActor
 final class SystemVoiceSink: NSObject, VoiceSink {
     private var player: AVAudioPlayer?
-    private let synth = AVSpeechSynthesizer()
+    /// The phone's voice, made when it is first to speak: making it asks the
+    /// system's speech service and waits for the answer, and every reply's
+    /// footer reaches this object, so the first chat of a launch waited for
+    /// a voice nobody had asked for (postmortem/473).
+    private var synth: AVSpeechSynthesizer?
     private let waiter = Waiter()
     /// What play() or say() is waiting on.
     private var current: AnyObject?
     private var active = false
 
-    override init() {
-        super.init()
-        synth.delegate = waiter
-        synth.usesApplicationAudioSession = true
+    private func voice() -> AVSpeechSynthesizer {
+        if let synth { return synth }
+        let made = AVSpeechSynthesizer()
+        made.delegate = waiter
+        made.usesApplicationAudioSession = true
+        synth = made
+        return made
     }
 
     func begin() -> Bool {
@@ -494,7 +501,7 @@ final class SystemVoiceSink: NSObject, VoiceSink {
         u.voice = AVSpeechSynthesisVoice(language: SpeechText.language(of: text))
         u.rate = AVSpeechUtteranceDefaultSpeechRate
         current = u
-        synth.speak(u)
+        voice().speak(u)
         await waiter.wait(for: u)
         if current === u { current = nil }
     }
@@ -502,7 +509,7 @@ final class SystemVoiceSink: NSObject, VoiceSink {
     func halt() {
         player?.stop()
         player = nil
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        if let synth, synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         // AVAudioPlayer.stop() calls no delegate: end the wait by hand.
         if let current { waiter.finish(current) }
         current = nil

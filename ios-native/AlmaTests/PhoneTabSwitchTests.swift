@@ -11,12 +11,12 @@ final class PhoneTabSwitchTests: XCTestCase {
     private func settle(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
     /// A phone on both sides, 100 chats and 120 herdr tabs.
-    private func withPhone(_ body: @MainActor (PhoneTabsNav, AgentsModel, UIWindow) throws -> Void) throws {
+    private func withPhone(personal: Bool = false, _ body: @MainActor (PhoneTabsNav, AgentsModel, UIWindow) throws -> Void) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let keys = ["home.personal", "threads.layout", PhoneUse.key, "agents.sortChats", "agents.groupByWorkspace"]
         let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
         defer { for (k, v) in zip(keys, saved) { UserDefaults.standard.set(v, forKey: k) } }
-        UserDefaults.standard.set(false, forKey: "home.personal")
+        UserDefaults.standard.set(personal, forKey: "home.personal")
         UserDefaults.standard.set("recents", forKey: "threads.layout")
         UserDefaults.standard.set(PhoneUse.both.rawValue, forKey: PhoneUse.key)
         let app = AppModel()
@@ -38,6 +38,28 @@ final class PhoneTabSwitchTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil }
         settle(1.5)
         try body(XCTUnwrap(app.devPhoneTabs, "the phone's tabs"), agents, window)
+    }
+
+    /// Alma's home has its composer at the foot and no tab bar: herdr's page
+    /// made meanwhile says the bar shows, and it came up over the home.
+    func testHerdrsPageMadeAheadLeavesTheHomesFootAlone() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("the tabs' own pages are asked for since iOS 18") }
+        try withPhone(personal: true) { tabs, _, window in
+        let bar = try XCTUnwrap(HerdrAhead.tabBar(under: window.rootViewController))
+        let page = try XCTUnwrap(bar.tabs[1].viewController)
+        XCTAssertFalse(page.isViewLoaded, "made before the test could look")
+        XCTAssertTrue(bar.isTabBarHidden, "the home has a tab bar by itself")
+        XCTAssertTrue(HerdrAhead.make(in: bar))
+        for i in 0..<10 { XCTAssertTrue(bar.isTabBarHidden, "the bar came up over the home, look \(i)"); settle(0.1) }
+        for _ in 0..<2 {
+            tabs.side = .herdr
+            settle(0.8)
+            XCTAssertFalse(bar.isTabBarHidden, "no way back from herdr's list")
+            tabs.side = .alma
+            settle(0.8)
+            XCTAssertTrue(bar.isTabBarHidden, "the bar stayed over the home")
+        }
+        }
     }
 
     func testSwitchingTabsKeepsHerdrsListAndItCatchesUp() throws {
@@ -86,6 +108,48 @@ final class PhoneTabSwitchTests: XCTestCase {
         settle(0.5)
         XCTAssertGreaterThan(BodyStats.agentsListLive, sorted, "a setting changed on Alma's tab left herdr's list as it was")
         }
+    }
+
+    /// PM-473: herdr's page is laid out before its tab is first opened: the
+    /// first switch finds the list and its rows, and builds neither.
+    func testHerdrsPageIsReadyForItsFirstVisit() throws {
+        try withPhone { tabs, agents, window in
+        let bar = try XCTUnwrap(HerdrAhead.tabBar(under: window.rootViewController))
+        guard #available(iOS 18.0, *) else { throw XCTSkip("the tabs' own pages are asked for since iOS 18") }
+        let page = try XCTUnwrap(bar.tabs[1].viewController)
+        let rows = { @MainActor in Self.all(UICollectionView.self, in: page.view).map(\.visibleCells.count).max() ?? 0 }
+        let before = BodyStats.agentsListLive + BodyStats.agentsListIdle
+        let foot = bar.tabBar.frame, hidden = bar.tabBar.isHidden, over = bar.view.subviews
+        // The page may have come to it by itself meanwhile.
+        if !page.isViewLoaded { XCTAssertTrue(HerdrAhead.make(in: bar)) }
+        settle(0.5)
+        XCTAssertFalse(HerdrAhead.make(in: bar), "made twice")
+        XCTAssertGreaterThan(rows(), 3, "laid out with no rows")
+        XCTAssertEqual(tabs.side, .alma)
+        XCTAssertNil(page.view.window, "left in the window")
+        XCTAssertEqual(bar.view.subviews, over)
+        XCTAssertEqual(bar.tabBar.frame, foot)
+        XCTAssertEqual(bar.tabBar.isHidden, hidden)
+
+        let live = BodyStats.agentsListLive, idle = BodyStats.agentsListIdle
+        XCTAssertLessThanOrEqual(live + idle - before, 1, "built more than once ahead")
+        tabs.side = .herdr
+        settle(0.05)
+        window.layoutIfNeeded()
+        XCTAssertNotNil(page.view.window)
+        XCTAssertGreaterThan(rows(), 3, "the first visit came to an empty list")
+        XCTAssertEqual(BodyStats.agentsListLive + BodyStats.agentsListIdle, live + idle, "the first visit built the list")
+        // Herdr's own changes reach it as they do any other time.
+        settle(0.8)
+        let shown = BodyStats.agentsListLive
+        agents.devShow(DuoSideSwitchCostTests.bigSnapshot(tabs: 122))
+        settle(0.4)
+        XCTAssertGreaterThan(BodyStats.agentsListLive, shown, "a list made ahead no longer follows herdr")
+        }
+    }
+
+    private static func all<V: UIView>(_ kind: V.Type, in view: UIView) -> [V] {
+        (view as? V).map { [$0] } ?? view.subviews.flatMap { all(kind, in: $0) }
     }
 
     /// PM-394: the tab on show is read by the tab bar's own view. Read in

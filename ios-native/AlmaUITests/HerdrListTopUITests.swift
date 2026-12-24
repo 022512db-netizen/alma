@@ -59,7 +59,10 @@ final class HerdrListTopUITests: XCTestCase {
         ]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let side = app.tabBars.buttons["herdr"].firstMatch
+        let side = app.tabBars.buttons["herdr"].firstMatch, chats = app.buttons["Chats and search"].firstMatch
+        // It opens on Alma's home or on the list, as the test before left it
+        // set; the tabs are at the list's foot only.
+        if !side.waitForExistence(timeout: 5), chats.waitForExistence(timeout: 25) { chats.tap() }
         XCTAssertTrue(side.waitForExistence(timeout: 30), "no Alma | herdr switch")
         sleep(2)
         side.tap()

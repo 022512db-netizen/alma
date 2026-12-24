@@ -26,14 +26,14 @@ enum FirstUse {
         _ = await atRest(window, textView)
     }
 
-    private static var window: UIWindow? {
+    static var window: UIWindow? {
         UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 
     /// A step on its own turn of the run loop: not while a list is under a
     /// finger or still sliding, nor under a sheet. Whoever keeps one open
     /// for long has the page itself do it, as before.
-    private static func atRest(_ window: UIWindow, _ step: @escaping @MainActor () -> Void) async -> Bool {
+    static func atRest(_ window: UIWindow, _ step: @escaping @MainActor () -> Void) async -> Bool {
         for _ in 0..<20 {
             let done = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
                 RunLoop.main.perform(inModes: [.default]) {
@@ -64,6 +64,8 @@ enum FirstUse {
             for name in symbolNames {
                 _ = UIImage(systemName: name, withConfiguration: look)?.cgImage
             }
+            // What a composer says it takes when pasted, asked of UIKit once.
+            _ = ClipboardImagePaste.textAndImageTypeIdentifiers
         }
     }
 

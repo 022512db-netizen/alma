@@ -469,7 +469,11 @@ struct AgentsHomeView: View {
                 frozen.untracked = true
                 return kept
             }
-            let live = isActive && !hold
+            // Laid out ahead of the first visit (HerdrAhead): built as that
+            // visit would build it, so it finds its rows. With nothing to
+            // show yet it stays a blank, and the visit builds it.
+            let ahead = inTabs && !isActive && fleet?.snapshot.tabs.isEmpty == false
+            let live = isActive && !hold || ahead
             // On screen and asked again with nothing changed (SwiftUI's
             // second pass after a switch, any UserDefaults write): the list
             // stands, and its watch, still armed, redraws it.
@@ -515,13 +519,15 @@ struct AgentsHomeView: View {
             // Seed the frozen snapshot once when pre-warmed off-screen so the very
             // first Alma -> herdr switch already has real rows laid out at 0ms.
             .task {
-                guard !isActive, !frozen.seeded, let a = fleet else { return }
+                guard !isActive, !frozen.seeded, let a = fleet, !a.snapshot.tabs.isEmpty else { return }
                 let s = a.snapshot
                 let mine = a.needsYou.filter { pane in current(s).map { $0.id == pane.workspaceID } ?? true }
                 let l = later
                 frozen.snapshot = s
                 frozen.urgent = mine.filter { l[$0.tabID] == nil }
                 frozen.seeded = true
+                // Built before this, it had nothing in it.
+                frozen.kept = nil
                 seedTick &+= 1
             }
             // Outside the kept list: its tasks keep what they were built

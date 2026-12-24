@@ -64,6 +64,40 @@ final class SideTabsUITests: XCTestCase {
             app.terminate()
         }
     }
+
+    /// Alma's home has its composer at the foot, no tabs, for as long as it
+    /// is open: herdr's page, made out of sight a few seconds in, brought
+    /// them up over it (postmortem/473). The list over the home has them.
+    func testTheHomeHasNoTabsAndItsListHas() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1",
+                                 "ALMA_DEV_THREADS_HERDR": "1"]
+        app.launch()
+        try XCTSkipIf(app.windows.firstMatch.frame.width > 440, "a phone's home, not one beside a page")
+        let chats = app.buttons["Chats and search"].firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 20), "no home")
+        let herdr = app.tabBars.buttons["herdr"].firstMatch, alma = app.tabBars.buttons["Alma"].firstMatch
+        XCTAssertFalse(herdr.waitForExistence(timeout: 12) && herdr.isHittable, "tabs over the home's foot")
+        shot("home-foot")
+        for round in 0..<2 {
+            chats.tap()
+            XCTAssertTrue(herdr.waitForExistence(timeout: 5) && herdr.isHittable, "no tabs over the list (\(round))")
+            herdr.tap()
+            XCTAssertTrue(app.buttons["herdrNewTab"].firstMatch.waitForExistence(timeout: 5), "herdr's list didn't come in (\(round))")
+            sleep(1)
+            XCTAssertTrue(alma.isHittable, "no way back from herdr's list (\(round))")
+            shot("home-herdr-\(round)")
+            alma.tap()
+            sleep(1)
+            XCTAssertTrue(herdr.isHittable, "the tabs left the list (\(round))")
+            app.buttons.matching(NSPredicate(format: "label == 'Back' OR identifier == 'BackButton'")).firstMatch.tap()
+            XCTAssertTrue(chats.waitForExistence(timeout: 5), "not back on the home (\(round))")
+            sleep(1)
+            XCTAssertFalse(herdr.exists && herdr.isHittable, "the tabs stayed over the home (\(round))")
+            shot("home-again-\(round)")
+        }
+    }
 }
 
 extension XCUIApplication {
