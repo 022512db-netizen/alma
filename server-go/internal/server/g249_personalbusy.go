@@ -79,6 +79,13 @@ func (s *Server) personalBusyFork(ths *threadshttp.Service, agentOf func() busyA
 		// The context is read before the write; it is a courtesy.
 		context_ := ""
 		if rows, ok := s.personalActivePath(ctx, threadID); ok {
+			// The reply in progress is only in memory until it ends: without
+			// it the side reply knows nothing of what is being said now.
+			if ths.OverlayLive != nil {
+				th := jsonx.NewObject()
+				th.Set("messages", rows)
+				ths.OverlayLive(threadID, th)
+			}
 			context_ = cronops.RecentConversation(rows)
 		}
 		out, msg, _, why := ths.SavePersonalBusyUser(ctx, threadID, userMessage, metadata, push, committed)

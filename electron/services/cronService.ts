@@ -341,14 +341,33 @@ export interface RoutineReplyMeta {
 /** The reply of a background run that has nothing to say (one rule, in heartbeatReply). */
 export { isQuietRunReply };
 
-/** The last few things said in a conversation, for a run that works beside it. */
 /** Where conversations handed to background runs are written. */
 export function conversationSnapshotDir(): string {
     return path.join(app.getPath('userData'), 'conversation-snapshots');
 }
 
-export function recentConversation(messages: Array<{ message: { role?: string; parts?: unknown } }>, max = 8, clipAt = 400): string {
-    const lines: string[] = [];
+/** Over `max`, the first quarter and the last three, no surrogate pair cut in two. */
+function clipMiddle(text: string, max: number): string {
+    if (text.length <= max) return text;
+    let head = Math.floor(max / 4);
+    let tail = text.length - (max - head);
+    if (/[\uD800-\uDBFF]/.test(text[head - 1])) head--;
+    if (/[\uDC00-\uDFFF]/.test(text[tail])) tail++;
+    return `${text.slice(0, head)} … ${text.slice(tail)}`;
+}
+
+/**
+ * The last few things said in a conversation, for a run that works beside it.
+ * A long one keeps its start and its end, where the question or the offer is;
+ * the newest reply gets the most room.
+ */
+export function recentConversation(
+    messages: Array<{ message: { role?: string; parts?: unknown } }>,
+    max = 8,
+    clipAt = 400,
+    lastReplyAt = 1600
+): string {
+    const said: Array<{ role: string; text: string }> = [];
     for (const m of messages.slice(-24)) {
         const role = m.message?.role;
         if (role !== 'user' && role !== 'assistant') continue;
@@ -361,9 +380,11 @@ export function recentConversation(messages: Array<{ message: { role?: string; p
             .trim();
         // Earlier routine prompts are not the conversation.
         if (!text || /^\[System Event - CronJob /.test(text)) continue;
-        lines.push(`${role}: ${text.length > clipAt ? text.slice(0, clipAt) + '…' : text}`);
+        said.push({ role, text });
     }
-    return lines.slice(-max).join('\n');
+    const recent = said.slice(-max);
+    const last = recent.map(s => s.role).lastIndexOf('assistant');
+    return recent.map((s, i) => `${s.role}: ${clipMiddle(s.text, i === last ? lastReplyAt : clipAt)}`).join('\n');
 }
 
 export type StuckVerdict = { kind: 'timeout'; limitSeconds: number } | { kind: 'orphaned'; idleMs: number };

@@ -10,13 +10,16 @@ import (
 // RecentConversation is cronService.ts recentConversation(messages, 8,
 // 400): the last few things said in a conversation (the rows of
 // getActivePathMessages), for a run that works beside it. G249: the busy
-// main conversation's side reply reads it.
+// main conversation's side reply reads it. A long one keeps its start and
+// its end, where the question or the offer is; the newest reply gets the
+// most room (Discord: fan, "she forgets what she just said").
 func RecentConversation(messages []any) string {
-	const max, clipAt = 8, 400
+	const max, clipAt, lastReplyAt = 8, 400, 1600
 	if len(messages) > 24 {
 		messages = messages[len(messages)-24:]
 	}
-	var lines []string
+	type said struct{ role, text string }
+	var all []said
 	for _, v := range messages {
 		m, _ := jsonx.AsObject(v)
 		if m == nil {
@@ -46,15 +49,43 @@ func RecentConversation(messages []any) string {
 		if text == "" || cronPromptRe.MatchString(text) {
 			continue
 		}
-		if u := utf16.Encode([]rune(text)); len(u) > clipAt {
-			text = string(utf16.Decode(u[:clipAt])) + "…"
-		}
-		lines = append(lines, role+": "+text)
+		all = append(all, said{role, text})
 	}
-	if len(lines) > max {
-		lines = lines[len(lines)-max:]
+	if len(all) > max {
+		all = all[len(all)-max:]
+	}
+	last := -1
+	for i, l := range all {
+		if l.role == "assistant" {
+			last = i
+		}
+	}
+	lines := make([]string, len(all))
+	for i, l := range all {
+		at := clipAt
+		if i == last {
+			at = lastReplyAt
+		}
+		lines[i] = l.role + ": " + clipMiddle(l.text, at)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// clipMiddle is clipMiddle(text, max): over max UTF-16 units, the first
+// quarter and the last three, no surrogate pair cut in two.
+func clipMiddle(text string, max int) string {
+	u := utf16.Encode([]rune(text))
+	if len(u) <= max {
+		return text
+	}
+	head, tail := max/4, len(u)-(max-max/4)
+	if u[head-1] >= 0xD800 && u[head-1] < 0xDC00 {
+		head--
+	}
+	if u[tail] >= 0xDC00 && u[tail] < 0xE000 {
+		tail++
+	}
+	return string(utf16.Decode(u[:head])) + " … " + string(utf16.Decode(u[tail:]))
 }
 
 // collapseJSSpace is s.replace(/\s+/g, ' ').

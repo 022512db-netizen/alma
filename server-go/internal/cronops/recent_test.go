@@ -9,7 +9,8 @@ import (
 
 // TestG249RecentConversation: cronService.ts recentConversation(messages,
 // 8, 400) — user/assistant text only, whitespace collapsed, routine
-// prompts and empty rows skipped, clipped at 400 UTF-16 units, last 8.
+// prompts and empty rows skipped, last 8; over 400 UTF-16 units (1600 for
+// the newest reply) the start and the end stay.
 func TestG249RecentConversation(t *testing.T) {
 	row := func(role string, parts ...string) any {
 		var ps []any
@@ -30,12 +31,18 @@ func TestG249RecentConversation(t *testing.T) {
 		row("system", `{"type":"text","text":"s"}`),
 		row("assistant", `{"type":"text","text":"[System Event - CronJob \"x\"] run"}`),
 		row("assistant", `{"type":"text","text":3}`),
+		row("user", `{"type":"text","text":`+jsonx.MarshalString(long)+`}`),
 		row("assistant", `{"type":"text","text":`+jsonx.MarshalString(long)+`}`),
 		"junk",
 	}
-	want := "user: a b c\nassistant: " + strings.Repeat("😀", 200) + "…"
+	want := "user: a b c\nuser: " + strings.Repeat("😀", 50) + " … " + strings.Repeat("😀", 150) + "\nassistant: " + long
 	if got := RecentConversation(rows); got != want {
 		t.Errorf("got %q", got)
+	}
+	question := "x" + strings.Repeat("😀", 900) + "要哪个？"
+	got := RecentConversation([]any{row("assistant", `{"type":"text","text":`+jsonx.MarshalString(question)+`}`)})
+	if !strings.HasSuffix(got, "😀要哪个？") || !strings.HasPrefix(got, "assistant: x😀") || strings.Contains(got, "\uFFFD") {
+		t.Errorf("the newest reply's end: %q", got)
 	}
 	var many []any
 	for i := 0; i < 30; i++ {

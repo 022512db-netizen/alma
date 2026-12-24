@@ -252,11 +252,37 @@ func TestG249PersonalBusyFork(t *testing.T) {
 			t.Errorf("%s: forked %v why %q", name, forked, why)
 		}
 	}
+	// What is being said right now is in memory only: the side reply reads it
+	// (Discord: fan, "she forgets what she just said").
+	ths.OverlayLive = func(threadID string, thread *jsonx.Object) bool {
+		msgs, _ := thread.Val("messages").([]any)
+		for _, m := range msgs {
+			row, _ := jsonx.AsObject(m)
+			if row == nil || row.Val("id") != "main--a0" {
+				continue
+			}
+			msg, _ := jsonx.AsObject(row.Val("message"))
+			part := jsonx.NewObject()
+			part.Set("type", "text")
+			part.Set("text", "两个办法，你要哪个？")
+			msg.Set("parts", []any{part})
+			return true
+		}
+		return false
+	}
+	agent.asked, agent.side, agent.sideOK = nil, personal.SideReply{Reply: "好，用第二个"}, true
+	if forked, why := send(text("第二个"), ""); !forked || why != "" {
+		t.Fatalf("live: %v %q", forked, why)
+	}
+	if len(agent.asked) != 1 || !strings.Contains(agent.asked[0], "assistant: 两个办法，你要哪个？") {
+		t.Errorf("the reply in progress is missing: %q", agent.asked)
+	}
+
 	noAgent = true
 	if forked, why := send(text("a"), ""); forked || why != "personal agent" {
 		t.Errorf("no agent: %v %q", forked, why)
 	}
-	if count() != before {
+	if count() != before+2 { // the live case's message and its answer
 		t.Errorf("declined sends wrote %d rows", count()-before)
 	}
 }
