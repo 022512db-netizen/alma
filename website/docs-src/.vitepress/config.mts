@@ -72,7 +72,7 @@ function firstParagraph(file: string): string | undefined {
 
 export default defineConfig({
   title: 'Alma Docs',
-  description: 'Documentation for Alma, the herdr GUI client for macOS, Windows, Linux and iPhone, and a desktop AI chat app for every major model.',
+  description: 'Documentation for Alma, the herdr GUI client for macOS, Windows, Linux, iPhone and Android, and a desktop AI chat app for every major model.',
   base: '/docs/',
   outDir: '../docs',
   // alma.now serves /docs/x and redirects /docs/x.html to it, so link the
@@ -264,7 +264,7 @@ export default defineConfig({
     zh: {
       label: '中文',
       lang: 'zh-CN',
-      description: 'Alma 文档：macOS、Windows、Linux 和 iPhone 上的 herdr 图形客户端，也是支持所有主流模型的桌面 AI 对话应用。',
+      description: 'Alma 文档：macOS、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端，也是支持所有主流模型的桌面 AI 对话应用。',
       link: '/zh/',
       themeConfig: {
         nav: [
