@@ -44,4 +44,4 @@ Importing a backup keeps the computer's own pairing: a computer restored from an
 - Read and continue every chat, with the same models and tools as the desktop
 - See every herdr agent, which ones need you, and answer them
 - Notifications when a reply finishes or an agent is waiting
-- Remote Screen: see and control the computer's screen (needs a Mac)
+- Remote Screen: see and control the computer's screen, on macOS, Windows or Linux

@@ -64,7 +64,7 @@ iPhone 版（公测中，通过 [TestFlight](https://testflight.apple.com/join/r
 
 - 阅读并回复每个 Agent，也能启动新的。
 - Agent 需要你时收到推送通知。
-- **远程屏幕**：在手机上查看并操控 Mac 的屏幕。需要在 Mac 上为 Alma 开启屏幕录制和辅助功能权限。
+- **远程屏幕**：在手机上查看并操控电脑的屏幕，macOS、Windows、Linux 都支持。Mac 需要为 Alma 开启屏幕录制和辅助功能权限；GNOME 和 KDE 的 Wayland 桌面会在电脑上询问一次是否共享屏幕，请同时打开「允许远程交互」。
 - **模拟器**：查看并操作那台电脑上运行的 iOS 模拟器或 Android 模拟器。
 
 ## 常见问题

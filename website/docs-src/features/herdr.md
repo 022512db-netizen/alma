@@ -64,7 +64,7 @@ The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/
 
 - Read and answer every agent, and start new ones.
 - Get a push notification when an agent needs you.
-- **Remote Screen**: see and control your Mac's screen from the phone. The Mac needs Screen Recording and Accessibility allowed for Alma.
+- **Remote Screen**: see and control the computer's screen from the phone, on macOS, Windows or Linux. A Mac needs Screen Recording and Accessibility allowed for Alma; GNOME and KDE on Wayland ask once, on the computer, to share the screen (turn on Allow Remote Interaction there).
 - **Simulator**: watch and drive an iOS Simulator or Android emulator running on that computer.
 
 ## Troubleshooting
