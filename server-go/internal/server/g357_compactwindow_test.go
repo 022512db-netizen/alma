@@ -25,6 +25,8 @@ INSERT INTO providers (id, name, type, acp_command, acp_args, models, available_
  ('up', 'U', 'ACP', 'claude-code-acp', NULL, '[]', '[]', '', 1, 'c', 'u'),
  ('oa', 'O', 'openai', NULL, NULL, '[]', '[]', '', 1, 'c', 'u'),
  ('odd', 'D', 'acp', 'claude-code-acp', '[1]', '[]', '[]', '', 1, 'c', 'u');
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY, metadata TEXT);
+INSERT INTO chat_threads VALUES ('own', '{"contextWindows":{"cc:opus":900000}}'), ('auto', '{"contextWindows":{"set:opus":0}}');
 `)
 	home := t.TempDir()
 	conf := t.TempDir()
@@ -49,14 +51,22 @@ INSERT INTO providers (id, name, type, acp_command, acp_args, models, available_
 		{"gone", 1_000_000, 0, false},
 		{"odd", 1_000_000, 0, true},
 	} {
-		got, why := s.gaugeCompactWindow(ctx, db, c.id, "opus", c.window)
+		got, why := s.gaugeCompactWindow(ctx, db, "", c.id, "opus", c.window)
 		if got != c.want || (why != "") != c.asks {
 			t.Errorf("%s %v: %v %q", c.id, c.window, got, why)
 		}
 	}
+	// A window set for the chat is held like the model's; automatic for the
+	// chat gives the settings their say again.
+	if got, why := s.gaugeCompactWindow(ctx, db, "own", "cc", "opus", 900_000); got != 0 || why != "" {
+		t.Errorf("the chat's own window: %v %q", got, why)
+	}
+	if got, why := s.gaugeCompactWindow(ctx, db, "auto", "set", "opus", 1_000_000); got != 500000 || why != "" {
+		t.Errorf("automatic for the chat: %v %q", got, why)
+	}
 	// No home in Node's env: Node's homedir is not ours to guess.
 	s = &Server{nodeEnv: []string{"CLAUDE_CONFIG_DIR=" + conf}}
-	if _, why := s.gaugeCompactWindow(ctx, db, "cc", "opus", 1_000_000); why == "" {
+	if _, why := s.gaugeCompactWindow(ctx, db, "", "cc", "opus", 1_000_000); why == "" {
 		t.Fatal("no home")
 	}
 }

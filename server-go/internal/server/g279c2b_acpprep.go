@@ -163,6 +163,7 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 	if err != nil || row == nil {
 		return nil, "no ACP provider row"
 	}
+	row = providers.ForChat(ctx, db, threadID, row, providerID, modelID)
 	ws := q.Workspace
 	if ws == nil {
 		ws = turnWorkspace(ctx, db, threadID)

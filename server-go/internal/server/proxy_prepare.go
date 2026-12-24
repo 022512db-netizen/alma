@@ -41,7 +41,7 @@ func (s *Server) proxyPreparer() *llmproxy.Preparer {
 			if db == nil {
 				return nil, false
 			}
-			caps, why := s.turnCaps(ctx, db, providerID, model)
+			caps, why := s.turnCaps(ctx, db, "", providerID, model)
 			return caps, why == "" && caps != nil
 		},
 		ACP: func() llmproxy.LinkedModels {

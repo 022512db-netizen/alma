@@ -911,6 +911,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	msgs, _ := t.Val("messages").([]any)
 	reserve, hasReserve := -1.0, false
 	compact, hasCompact := 0.0, false
+	own, hasOwn := 0.0, false
 	reply := func(percent, total, window float64) {
 		out := jsonx.NewObject()
 		out.Set("threadId", id)
@@ -922,6 +923,9 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 		}
 		if hasCompact { // Node's compactWindow: where a Claude Code agent compacts on its own
 			out.Set("compactWindow", compact)
+		}
+		if hasOwn { // the window set for this chat, over its model's
+			out.Set("chatContextWindow", own)
 		}
 		httpx.Send(w, r, 200, "application/json; charset=utf-8", jsonx.Marshal(out))
 	}
@@ -962,6 +966,7 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	reserve, hasReserve = gauge.Val("outputReserve").(float64)
 	compact, hasCompact = gauge.Val("compactWindow").(float64)
+	own, hasOwn = gauge.Val("chatContextWindow").(float64)
 	rawEffective, err := buildEffective(rows, hostZone)
 	if err != nil {
 		return err

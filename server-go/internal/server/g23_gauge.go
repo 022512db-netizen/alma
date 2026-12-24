@@ -21,6 +21,7 @@ import (
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
@@ -60,7 +61,7 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 	if !ok {
 		return nil, "thread metadata"
 	}
-	caps, why := s.turnCaps(ctx, db, providerID, modelID)
+	caps, why := s.turnCaps(ctx, db, threadID, providerID, modelID)
 	if why != "" {
 		return nil, why
 	}
@@ -85,7 +86,7 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 	if !ok {
 		return nil, "observed context limits"
 	}
-	compact, why := s.gaugeCompactWindow(ctx, db, providerID, modelID, window) // G357
+	compact, why := s.gaugeCompactWindow(ctx, db, threadID, providerID, modelID, window) // G357
 	if why != "" {
 		return nil, why
 	}
@@ -93,6 +94,9 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 	out.Set("contextWindow", window)
 	if compact > 0 {
 		out.Set("compactWindow", compact)
+	}
+	if own, ok := providers.ChatWindowOf(ctx, db, threadID, providerID, modelID); ok {
+		out.Set("chatContextWindow", float64(own))
 	}
 	out.Set("fixedOverhead", overhead)
 	out.Set("wireRatio", ratio)

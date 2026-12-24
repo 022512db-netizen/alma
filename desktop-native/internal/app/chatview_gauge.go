@@ -113,6 +113,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 		a.cv.gaugeErr = ""
 		if a.cv.gaugeOpen {
 			a.cvImgsFetch()
+			a.cv.win.stale = true
 		}
 	}
 	if a.cv.gaugeOpen && a.cv.imgsThread != a.current {

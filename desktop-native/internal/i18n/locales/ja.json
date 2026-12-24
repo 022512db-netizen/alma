@@ -476,6 +476,7 @@
             "windowAuto": "自動",
             "windowCustom": "カスタム",
             "windowCustomPlaceholder": "例: 300K",
+            "windowForAll": "すべてのチャットに使う",
             "overflowNotice": "コンテキストが上限を超えています。次のメッセージ送信前に自動圧縮されます。",
             "compactFailed": "圧縮に失敗しました",
             "nothingToCompact": "圧縮できる内容がありません",

@@ -25,6 +25,7 @@
  */
 
 import { isClaudeCodeAcp, resolveAcpContextWindow } from './acp-context-window';
+import { providerForChat } from './chat-context-window';
 import { databaseService } from './database-sqlite';
 import { isMagpieProvider } from './gateway-model-hints';
 import { getModelById, type StoredProviderModel } from './database-schema';
@@ -45,6 +46,8 @@ import { getPluginModelCapabilityOverrides } from './plugin-provider-capability-
 export interface ResolveCapabilitiesOptions {
     /** Include the `functionCallingViaXml` flag for API responses (default: false). */
     forApiResponse?: boolean;
+    /** The chat asking: a context window set for that chat comes before the model's own. */
+    threadId?: string;
 }
 
 /**
@@ -139,6 +142,13 @@ function withAcpContextWindow(
     return contextWindow && contextWindow !== capabilities.contextWindow ? { ...capabilities, contextWindow } : capabilities;
 }
 
+/** The provider's row, as threadId's chat sees it (chat-context-window.ts). */
+export function databaseProviderFor(providerId: string, modelId: string, threadId?: string) {
+    const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+    if (!provider || !threadId) return provider;
+    return providerForChat(provider, databaseService.getThreadById(threadId)?.metadata, providerId, modelId);
+}
+
 /**
  * Resolve the EFFECTIVE capabilities of a model, honoring user overrides.
  *
@@ -164,7 +174,7 @@ export async function resolveModelCapabilities(providerId: string, modelId: stri
     }
 
     // Database providers: merge the user's capabilityOverrides over stored auto caps.
-    const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+    const provider = databaseProviderFor(providerId, modelId, options?.threadId);
     const storedModel = provider ? getModelById(modelId, provider.availableModels || []) : undefined;
     const storedAuto = storedModel?.capabilities;
     const hasStoredAuto = storedAuto && Object.keys(storedAuto).length > 0;
@@ -192,7 +202,7 @@ export function resolveModelCapabilitiesSync(providerId: string, modelId: string
         return composePluginModelCapabilities(providerId, modelId, base, undefined, { forApiResponse }).effective;
     }
 
-    const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+    const provider = databaseProviderFor(providerId, modelId, options?.threadId);
     const storedModel = provider ? getModelById(modelId, provider.availableModels || []) : undefined;
     const storedAuto = storedModel?.capabilities;
     const hasStoredAuto = storedAuto && Object.keys(storedAuto).length > 0;

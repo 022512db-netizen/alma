@@ -110,7 +110,7 @@ func (s *Server) planCompactManual(ctx context.Context, threadID, model string) 
 	if len(msgs) < 2 {
 		return nil, http.StatusOK, turns.NothingToCompact(), ""
 	}
-	compact := s.turnCompactInputs(ctx, db, "", "")
+	compact := s.turnCompactInputs(ctx, db, threadID, "", "")
 	if compact.SettingsWhy != "" || compact.Settings == nil {
 		return node("compact: settings not read")
 	}
@@ -162,7 +162,7 @@ func (s *Server) planCompactManual(ctx context.Context, threadID, model string) 
 			break
 		}
 	}
-	caps, why := s.turnCaps(ctx, db, cpid, cmid)
+	caps, why := s.turnCaps(ctx, db, threadID, cpid, cmid)
 	if why != "" {
 		return node("compact: conversation model caps")
 	}
@@ -199,7 +199,7 @@ func (s *Server) planCompactManual(ctx context.Context, threadID, model string) 
 	if sum.MaxOutputTokens == nil {
 		sumCaps := caps
 		if pid != cpid || mid != cmid {
-			if sc, scWhy := s.turnCaps(ctx, db, pid, mid); scWhy == "" {
+			if sc, scWhy := s.turnCaps(ctx, db, "", pid, mid); scWhy == "" {
 				sumCaps = sc
 			} else {
 				sumCaps = nil

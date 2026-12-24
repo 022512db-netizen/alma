@@ -20,8 +20,9 @@ import (
 // autoCompactSettings and, with compaction on, its contextWindow:
 // resolveModelCapabilities for a database provider (the row's
 // capabilityOverrides over its stored capabilities,
-// getModelCapabilitiesWithOverrides) through effectiveContextWindow.
-func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, modelID string) *turnprep.Compact {
+// getModelCapabilitiesWithOverrides) through effectiveContextWindow. The
+// chat's own window (metadata.contextWindows) comes before the model's.
+func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, threadID, providerID, modelID string) *turnprep.Compact {
 	c := &turnprep.Compact{}
 	var settings *jsonx.Object
 	var raw string
@@ -57,7 +58,7 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, 
 	if c.WindowWhy != "" {
 		return c
 	}
-	caps, why := s.turnCaps(ctx, db, providerID, modelID)
+	caps, why := s.turnCaps(ctx, db, threadID, providerID, modelID)
 	if why != "" {
 		c.WindowWhy = why
 		return c
@@ -93,8 +94,9 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, 
 
 // turnCaps is resolveModelCapabilities for a database provider (the row's
 // capabilityOverrides over its stored capabilities,
-// getModelCapabilitiesWithOverrides), or why not.
-func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID string) (*jsonx.Object, string) {
+// getModelCapabilitiesWithOverrides), or why not. With a threadID, a window
+// set for that chat comes before the model's own.
+func (s *Server) turnCaps(ctx context.Context, db *sql.DB, threadID, providerID, modelID string) (*jsonx.Object, string) {
 	row, err := providers.ByID(ctx, db, providerID)
 	if err != nil {
 		return nil, "provider row: " + err.Error()
@@ -102,6 +104,7 @@ func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID s
 	if row == nil {
 		return nil, "no provider row (a plugin or built-in provider)"
 	}
+	row = providers.ForChat(ctx, db, threadID, row, providerID, modelID)
 	pt, _ := row.Val("type").(string)
 	opts := jsonx.NewObject()
 	var stored *jsonx.Object

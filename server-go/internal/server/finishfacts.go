@@ -52,7 +52,7 @@ func (s *Server) finishFacts(ctx context.Context, p *nodebridge.TurnPrepareRespo
 	case s.Caps == nil:
 		f.WindowWhy = "no capability table"
 	default:
-		caps, why := s.turnCaps(ctx, db, p.ProviderID, p.ModelID)
+		caps, why := s.turnCaps(ctx, db, p.ThreadID, p.ProviderID, p.ModelID)
 		if why != "" {
 			f.WindowWhy = why
 			break

@@ -961,6 +961,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	updates.Delete("sidebarPinSlot") // the dedicated sidebar-pin route sets it
 	var row *jsonx.Object
 	var cascaded []*jsonx.Object
+	windowsChanged := false
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
 		existing, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 		if err != nil {
@@ -978,6 +979,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if err != nil || row == nil || existing == nil {
 			return err
 		}
+		windowsChanged = chatWindows(existing) != chatWindows(row)
 		newStatus := metaGtdStatus(row.Val("metadata"))
 		if prevStatus != newStatus {
 			cascaded, err = applyLeadStatusCascadeTx(tx, id, prevStatus, newStatus, s.LeadChildren, s.Busy, "")
@@ -994,11 +996,26 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	s.broadcast(r.Context(), "thread_updated", row)
+	if windowsChanged {
+		// The ring on a phone follows a window set for this chat, as it does
+		// one set on the model.
+		s.broadcast(r.Context(), "providers_changed", jsonx.NewObject())
+	}
 	for _, childRow := range cascaded {
 		s.broadcast(r.Context(), "thread_updated", childRow)
 	}
 	httpx.JSON(w, r, 200, row)
 	return nil
+}
+
+// chatWindows is the row's own context windows (metadata.contextWindows) as
+// stored, "" when it has none.
+func chatWindows(row *jsonx.Object) string {
+	m, ok := jsonx.AsObject(row.Val("metadata"))
+	if !ok || m == nil || !m.Has("contextWindows") {
+		return ""
+	}
+	return string(jsonx.Marshal(m.Val("contextWindows")))
 }
 
 // markTitleByUser: a title set through PUT is the person's (a rename,

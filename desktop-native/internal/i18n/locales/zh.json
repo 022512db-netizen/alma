@@ -476,6 +476,7 @@
             "windowAuto": "自动",
             "windowCustom": "自定义",
             "windowCustomPlaceholder": "如 300K",
+            "windowForAll": "用于所有对话",
             "overflowNotice": "上下文已超限，下一条消息发送前将自动压缩。",
             "compactFailed": "压缩失败",
             "nothingToCompact": "没有可压缩的内容",

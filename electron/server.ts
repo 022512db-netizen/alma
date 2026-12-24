@@ -68,6 +68,7 @@ import JSZip from 'jszip';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { threadsJsonChunks } from './dataExportStream';
+import { CHAT_WINDOWS_KEY, chatContextWindow, providerForChat } from './chat-context-window';
 import { chatFolderTargetError, moveChatFolder, SESSION_SCAFFOLD } from './chat-folder-project';
 import { app, BrowserWindow, powerMonitor } from './headless/electron-shim';
 import { registerToolCookieGoBridge, toolCookieJar } from './toolCookieJar';
@@ -494,6 +495,7 @@ import { IMAGEN_MODEL_NAME_RE, isImageOnlyModelName } from './image-model-name';
 import { claudeCodeAutoCompactWindow, isClaudeCodeAcp, withClaudeCodeCompactWindow } from './acp-context-window';
 import {
     composePluginModelCapabilities,
+    databaseProviderFor,
     resolveModelCapabilities,
     resolveModelCapabilitiesFromString,
     resolveModelCapabilitiesSync,
@@ -4446,11 +4448,11 @@ export class APIServer {
      * (its autoCompactWindow), when it is inside the context window: the
      * gauge marks that instead of Alma's threshold (Discord: xiaoyumuxi).
      */
-    private acpCompactWindowFor(providerId: string, modelId: string, contextWindow: number): number | undefined {
-        const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+    private acpCompactWindowFor(providerId: string, modelId: string, contextWindow: number, threadId?: string): number | undefined {
+        const provider = databaseProviderFor(providerId, modelId, threadId);
         if (provider?.type !== 'acp' || !isClaudeCodeAcp(provider.acpCommand, provider.acpArgs)) return undefined;
-        // A window set on the model is the one the agent is given, over the
-        // user's own settings (claudeCodeSessionMeta), and it is contextWindow.
+        // A window set on the chat or the model is the one the agent is given, over
+        // the user's own settings (claudeCodeSessionMeta), and it is contextWindow.
         const own = ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides?.contextWindow;
         if (own) return undefined;
         const w = claudeCodeAutoCompactWindow(modelId);
@@ -13741,7 +13743,9 @@ Write it in the same language as the user's message (or the agent's reply if the
     }
 
     /** getAIModel's ACP session config: the spawn, MCP servers and linked-provider env for one turn. */
-    private async buildAcpSessionConfig(provider: Provider, modelId: string, workspacePath?: string): Promise<ACPSessionConfig> {
+    private async buildAcpSessionConfig(row: Provider, modelId: string, workspacePath?: string, threadId?: string): Promise<ACPSessionConfig> {
+        // A window set for this chat is the agent's, before the one set on the model.
+        const provider = threadId ? providerForChat(row, databaseService.getThreadById(threadId)?.metadata, row.id, modelId) : row;
         if (!provider.acpCommand) {
             throw new Error('ACP command is required for ACP provider');
         }
@@ -14444,7 +14448,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 if (!options?.threadId) {
                     throw new Error('Thread ID is required for ACP provider');
                 }
-                const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath);
+                const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.threadId);
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
                 // Key the agent's reported context window (usage_update.size) to the model the
@@ -16854,6 +16858,9 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_updated', thread);
+            // The ring on a phone follows a window set for this chat, as it does one set on the model.
+            const windowsOf = (t: typeof before) => JSON.stringify((t?.metadata as Record<string, unknown> | null | undefined)?.[CHAT_WINDOWS_KEY]);
+            if (windowsOf(before) !== windowsOf(thread)) this.broadcastThreadSync('providers_changed', {});
 
             const newStatus = normalizedGtdStatus((thread.metadata ?? {}) as Record<string, unknown>);
             if (before && prevStatus !== newStatus) {
@@ -17170,6 +17177,8 @@ Write it in the same language as the user's message (or the agent's reply if the
             const srcBot = [srcMeta.botDm, srcMeta.botRoutine, srcMeta.botChat]
                 .map(b => b?.botId)
                 .find((id): id is string => typeof id === 'string' && id !== '');
+            const ownWindows = (sourceThread.metadata as Record<string, unknown> | null | undefined)?.[CHAT_WINDOWS_KEY];
+            const srcWindows = ownWindows && typeof ownWindows === 'object' && !Array.isArray(ownWindows) ? ownWindows : undefined;
             databaseService.updateThread(
                 newThread.id,
                 {
@@ -17177,6 +17186,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                         branchOf: sourceThreadId,
                         ...(srcGroup ? { threadGroup: srcGroup } : {}),
                         ...(srcBot ? { botChat: { botId: srcBot } } : {}),
+                        // A context window set for the chat is this one's too.
+                        ...(srcWindows ? { [CHAT_WINDOWS_KEY]: srcWindows } : {}),
                     },
                 },
                 { skipUpdatedAt: true },
@@ -17791,7 +17802,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             const requestedModel = typeof req.body?.model === 'string' ? req.body.model : null;
             const conversationParsed =
                 (requestedModel ? parseModelString(requestedModel) : null) ?? (thread.model ? parseModelString(thread.model) : null) ?? summaryParsed;
-            const modelCapabilities = await resolveModelCapabilities(conversationParsed.providerId, conversationParsed.modelId, { forApiResponse: false });
+            const modelCapabilities = await resolveModelCapabilities(conversationParsed.providerId, conversationParsed.modelId, { forApiResponse: false, threadId: thread.id });
             const contextWindow = effectiveContextWindow(contextLimitKey(conversationParsed.providerId, conversationParsed.modelId), modelCapabilities.contextWindow);
 
             // Get workspace path from thread
@@ -18864,7 +18875,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // db and plugin providers). Single source of truth: resolveModelCapabilities,
             // then clamped by observed provider rejections (effectiveContextWindow) so the
             // gauge measures against the window the provider actually accepts.
-            const capabilities = await resolveModelCapabilities(parsed.providerId, parsed.modelId, { forApiResponse: false });
+            const capabilities = await resolveModelCapabilities(parsed.providerId, parsed.modelId, { forApiResponse: false, threadId });
             const contextWindow = effectiveContextWindow(contextLimitKey(parsed.providerId, parsed.modelId), capabilities.contextWindow);
 
             // Filter messages to match what will actually be sent to the LLM
@@ -18944,7 +18955,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // Mid-turn compaction (prepareStep) fires at the lower of the
                 // threshold and window − this reserve; the gauge shows that line.
                 outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
-                compactWindow: this.acpCompactWindowFor(parsed.providerId, parsed.modelId, contextWindow),
+                compactWindow: this.acpCompactWindowFor(parsed.providerId, parsed.modelId, contextWindow, threadId),
+                // The window set for this chat, over its model's.
+                chatContextWindow: chatContextWindow(databaseService.getThreadById(threadId)?.metadata, parsed.providerId, parsed.modelId),
             });
         } catch (error) {
             console.error('Error getting thread context usage:', error);
@@ -21593,11 +21606,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                     case 'context-gauge': {
                         const providerId = typeof b.providerId === 'string' ? b.providerId : '';
                         const modelId = typeof b.modelId === 'string' ? b.modelId : '';
-                        const capabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false });
+                        const capabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false, threadId });
                         const contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), capabilities.contextWindow);
                         return res.json({
                             contextWindow,
-                            compactWindow: this.acpCompactWindowFor(providerId, modelId, contextWindow),
+                            compactWindow: this.acpCompactWindowFor(providerId, modelId, contextWindow, threadId),
+                            chatContextWindow: chatContextWindow(databaseService.getThreadById(threadId)?.metadata, providerId, modelId),
                             fixedOverhead: this.fixedOverheadFor(threadId),
                             wireRatio: this.wireRatioFor(threadId),
                             hostZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -29752,7 +29766,7 @@ ${memoryList}`;
             // used to fall back to models.dev's 'openai' entry for plugin providers,
             // so the Codex plugin's gpt-5.6 budgeted against 1.05M while the gauge
             // showed 272K — the gauge read 145% and auto-compaction never fired.
-            const modelCapabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false });
+            const modelCapabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false, threadId });
             // A catalog's declared window is a claim; a rejection from the
             // provider is a measurement. effectiveContextWindow lets the
             // measurement win, which is the whole reason auto-compaction
@@ -30796,7 +30810,7 @@ ${memoryList}`;
             acpFastMode = typeof chosen === 'boolean' ? chosen : undefined;
         }
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
-            const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined);
+            const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined, threadId);
             acpSessionManager.recordLinkedProviderModels(config);
             // A session Node opened for the thread (one of its retries) gives way.
             await acpSessionManager.cleanupLocalSessions(threadId);
@@ -31611,7 +31625,7 @@ ${memoryList}`;
             if (cu.overflow) this.broadcastThreadSync('context_overflow_detected', cu.overflow);
         };
         if (completedByGo) completedByGo.emitContextUsage = emitContextUsage;
-        const contextUsage = resolveModelCapabilities(providerId, modelId)
+        const contextUsage = resolveModelCapabilities(providerId, modelId, { threadId })
             .then((caps): TurnContextUsage => {
                 // Clamp by observed provider rejections — the user-facing gauge must
                 // measure against the window the provider actually accepts.
@@ -34760,7 +34774,7 @@ ${memoryList}`;
                             // handles db-vs-plugin providers internally; effectiveContextWindow then
                             // clamps by observed rejections — recovering from a token-limit error
                             // against a window the provider just rejected would loop forever.
-                            const modelCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId);
+                            const modelCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId, { threadId });
                             const contextWindow = effectiveContextWindow(contextLimitKey(parsedModel.providerId, parsedModel.modelId), modelCapabilities.contextWindow);
 
                             if (!contextWindow || contextWindow <= 0) {

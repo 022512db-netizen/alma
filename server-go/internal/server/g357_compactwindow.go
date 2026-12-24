@@ -14,7 +14,7 @@ import (
 // the context window, else 0 (Node's undefined: no compactWindow). The
 // gauge marks it, so a 1M window held to 500K says so. why is a fixed
 // phrase when Node has to answer.
-func (s *Server) gaugeCompactWindow(ctx context.Context, db *sql.DB, providerID, modelID string, contextWindow float64) (float64, string) {
+func (s *Server) gaugeCompactWindow(ctx context.Context, db *sql.DB, threadID, providerID, modelID string, contextWindow float64) (float64, string) {
 	row, err := providers.ByID(ctx, db, providerID)
 	if err != nil {
 		return 0, "provider row"
@@ -50,9 +50,9 @@ func (s *Server) gaugeCompactWindow(ctx context.Context, db *sql.DB, providerID,
 	if !acpsession.IsClaudeCodeAcp(command, args) {
 		return 0, ""
 	}
-	// A window set on the model is the one the agent is given, over the
-	// user's own settings (ClaudeCodeSessionMeta), and it is contextWindow.
-	if acphost.UserContextWindow(row, modelID) != 0 {
+	// A window set on the chat or the model is the one the agent is given, over
+	// the user's own settings (ClaudeCodeSessionMeta), and it is contextWindow.
+	if acphost.UserContextWindow(providers.ForChat(ctx, db, threadID, row, providerID, modelID), modelID) != 0 {
 		return 0, ""
 	}
 	home := s.nodeHome()

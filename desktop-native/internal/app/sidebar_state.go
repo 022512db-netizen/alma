@@ -584,7 +584,8 @@ type sbMeta struct {
 	personalRunDispatch bool
 	snoozedUntil        time.Time
 	snoozeReason        string
-	BotDm               string // the bot whose chat it is or was (bots_new_chat.go)
+	BotDm               string         // the bot whose chat it is or was (bots_new_chat.go)
+	chatWindows         map[string]any // read only: chatview_gauge_chatwin.go
 }
 
 var (
@@ -627,6 +628,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		SnoozedUntil    string          `json:"snoozedUntil"`
 		SnoozeReason    string          `json:"snoozeReason"`
 		BotDm           json.RawMessage `json:"botDm"`
+		ContextWindows  json.RawMessage `json:"contextWindows"`
 	}
 	err := json.Unmarshal(t.Metadata, &raw)
 	m = sbMeta{
@@ -660,6 +662,11 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 			}
 			_ = json.Unmarshal(raw.BotDm, &dm)
 			m.BotDm = dm.BotID
+		}
+		if len(raw.ContextWindows) > 0 {
+			var windows map[string]any // not &m: a cached read would put m on the heap
+			_ = json.Unmarshal(raw.ContextWindows, &windows)
+			m.chatWindows = windows
 		}
 		if tc := bytes.TrimSpace(raw.TeamChannel); len(tc) > 0 && !bytes.Equal(tc, jsonNullBytes) && !bytes.Equal(tc, jsonFalseBytes) {
 			m.hasTeamChannel = true

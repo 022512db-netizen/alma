@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,11 +12,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The context window, set from the gauge's card (Discord: xiaoyumuxi): the
-// model's Context Window override (capabilityOverrides.contextWindow, as in
-// Model Options), so it stays for every new chat on that model. On a Claude
-// Code agent the server also hands it to Claude Code as its auto-compact
-// window, so a CLI update that moves a model to 1M does not undo it.
+// The context window, set from the gauge's card: for the open chat
+// (chatview_gauge_chatwin.go), or for all chats as the model's Context
+// Window override (capabilityOverrides.contextWindow, as in Model Options),
+// so it stays for every new chat on that model (Discord: xiaoyumuxi). On a
+// Claude Code agent the server also hands it to Claude Code as its
+// auto-compact window, so a CLI update that moves a model to 1M does not
+// undo it.
 
 // cvWinPresets are the windows offered; 0 is Auto (no override).
 var cvWinPresets = []int{0, 200_000, 400_000, 1_000_000}
@@ -23,6 +26,8 @@ var cvWinPresets = []int{0, 200_000, 400_000, 1_000_000}
 // cvWin is the card's view of the open model's override.
 type cvWin struct {
 	key      string // providerID:modelID it was read for
+	thread   string // the chat the card was last drawn for
+	stale    bool   // the card was opened: read the override again
 	loaded   bool   // a DB provider's model: the row shows
 	override int
 	busy     bool
@@ -129,13 +134,21 @@ func cvFindProv(list []api.ProvConfig, id string) *api.ProvConfig {
 	return nil
 }
 
-// cvWinLoad reads the open model's override once per model.
+// cvWinLoad reads the open model's override: once per model, and again each
+// time the card opens, as another device may have changed it.
 func (a *App) cvWinLoad(key string) {
 	w := &a.cv.win
-	if w.key == key || a.client == nil {
+	if w.thread != a.current {
+		w.thread, w.editing = a.current, false
+	}
+	if a.client == nil || w.key == key && (!w.stale || w.busy) {
 		return
 	}
-	*w = cvWin{key: key, seq: w.seq + 1}
+	if w.key != key {
+		*w = cvWin{key: key, thread: w.thread, seq: w.seq}
+	}
+	w.stale = false
+	w.seq++
 	pid, mid, ok := cvSplitModel(key)
 	if !ok {
 		return
@@ -151,7 +164,7 @@ func (a *App) cvWinLoad(key string) {
 			if prov == nil || prov.PluginID != "" {
 				return
 			}
-			a.cv.win.loaded = true
+			a.cv.win.loaded, a.cv.win.override = true, 0
 			for _, m := range prov.AvailableModels {
 				if provMID(m) == mid {
 					a.cv.win.override = cvModelOverride(m)
@@ -161,7 +174,8 @@ func (a *App) cvWinLoad(key string) {
 	}()
 }
 
-// cvWinSave stores n as the open model's override and refetches the gauge.
+// cvWinSave stores n as the open model's override, which the open chat then
+// follows, and refetches the gauge.
 func (a *App) cvWinSave(n int) {
 	w := &a.cv.win
 	pid, mid, ok := cvSplitModel(w.key)
@@ -194,7 +208,11 @@ func (a *App) cvWinSave(n int) {
 				}
 			}
 			if err == nil {
-				a.fetchContextUsage(thread, key)
+				if _, own := a.cvChatWindow(thread, key); own && a.cv.win.seq == seq {
+					a.cvChatWindowPut(thread, key, 0, false)
+				} else {
+					a.fetchContextUsage(thread, key)
+				}
 				a.provModelsChanged()
 			}
 		})
@@ -228,24 +246,24 @@ func (a *App) cvWinRow(c *ui.Context, p *theme.Palette) {
 	if !w.loaded {
 		return
 	}
+	picked, own := a.cvWindows()
 	opts := cvWinPresets
-	custom := w.override != 0
-	for _, n := range cvWinPresets {
-		if n == w.override {
-			custom = false
-		}
-	}
-	if custom {
-		opts = append(append([]int{}, cvWinPresets...), w.override)
+	if !slices.Contains(opts, picked) {
+		opts = append(slices.Clone(opts), picked)
 	}
 	ui.Column(c).Gap(3.25).Children(func() {
-		ui.Text(c, i18n.T("chat.contextUsage.window", "Context window")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			ui.Text(c, i18n.T("chat.contextUsage.window", "Context window")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			if own {
+				a.cvWinAll(c, p)
+			}
+		})
 		// The chips wrap inside the card: a stored custom window adds a
 		// chip, and Custom opens as a field, which would otherwise run
 		// past the card's edge (Discord: fan).
 		ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(3.25).Children(func() {
 			for _, n := range opts {
-				sel := n == w.override
+				sel := n == picked
 				b := ui.ButtonBase(c.Key("cv-win-"+strconv.Itoa(n))).Height(20).Padding(0, 6.5, 0, 6.5).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
 					Label(cvWinLabel(n)).Disabled(w.busy)
 				switch {
@@ -263,12 +281,28 @@ func (a *App) cvWinRow(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, cvWinLabel(n)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(fg)
 				})
 				if b.Clicked() && !sel {
-					a.cvWinSave(n)
+					a.cvWinPick(n)
 				}
 			}
 			a.cvWinCustom(c, p)
 		})
 	})
+}
+
+// cvWinAll is the row's quiet action while the chat's window is its own.
+func (a *App) cvWinAll(c *ui.Context, p *theme.Palette) {
+	label := i18n.T("chat.contextUsage.windowForAll", "Use for all chats")
+	b := ui.ButtonBase(c.Key("cv-win-all")).Label(label).Disabled(a.cv.win.busy)
+	fg := p.MutedForeground
+	if b.Hovered() && !a.cv.win.busy {
+		fg = p.PopoverForeground
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).NoWrap().TextColor(fg)
+	})
+	if b.Clicked() {
+		a.cvWinForAll()
+	}
 }
 
 // cvWinCustom is the last chip, Custom: it opens as a field that takes any
@@ -289,8 +323,8 @@ func (a *App) cvWinCustom(c *ui.Context, p *theme.Palette) {
 		})
 		if b.Clicked() {
 			w.editing, w.draft, w.focused = true, "", false
-			if w.override != 0 {
-				w.draft = cvWinLabel(w.override)
+			if n, _ := a.cvWindows(); n != 0 {
+				w.draft = cvWinLabel(n)
 			}
 		}
 		return
@@ -311,8 +345,8 @@ func (a *App) cvWinField(c *ui.Context, p *theme.Palette) {
 		OnSubmit(func() {
 			if n, ok := cvParseWindow(w.draft); ok {
 				w.editing = false
-				if n != w.override {
-					a.cvWinSave(n)
+				if was, _ := a.cvWindows(); n != was {
+					a.cvWinPick(n)
 				}
 			}
 		})

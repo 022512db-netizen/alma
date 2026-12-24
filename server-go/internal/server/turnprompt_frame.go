@@ -335,7 +335,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	}
 	mcp := turnprep.MCPDirectLimits(os.Getenv)
 	native, nativeWhy := s.turnNativeInputs(ctx, db, threadID, str("modelId"), h)
-	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))             // G7 step 4.2d
+	compact := s.turnCompactInputs(ctx, db, threadID, str("providerId"), str("modelId"))   // G7 step 4.2d
 	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId"))    // G7 step 4.2f
 	vision, visionWhy := s.turnVisionInputs(ctx, db, str("providerId"), str("modelId"))    // G7 (d) step 1
 	attempt, attemptWhy := s.turnAttemptInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2g

@@ -1378,6 +1378,12 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 			o.Set("botId", botID)
 			meta.Set("botChat", o)
 		}
+		// A context window set for the chat is this one's too.
+		if srcMeta, ok := jsonx.AsObject(src.Val("metadata")); ok && srcMeta != nil {
+			if own, ok := jsonx.AsObject(srcMeta.Val("contextWindows")); ok && own != nil {
+				meta.Set("contextWindows", own.Clone())
+			}
+		}
 		if firstUser == 0 {
 			meta.Set("chronology", chron)
 		}
