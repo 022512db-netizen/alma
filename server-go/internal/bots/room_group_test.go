@@ -16,8 +16,12 @@ import (
 func fastRoomTiming(t *testing.T, o *Orchestrator) {
 	t.Helper()
 	d, bw, pw, tt, rt := roomWakeDebounce, roomLaneBusyWait, roomPreemptWait, roomTriageTimeout, roomRouteTimeout
+	hb, sy, sj, ss, sm, sp, sl := roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter, roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll, roomSpokenYieldLimit
 	roomWakeDebounce, roomLaneBusyWait, roomPreemptWait = 5*time.Millisecond, time.Second, time.Second
 	roomTriageTimeout, roomRouteTimeout = time.Second, time.Second
+	roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter = time.Millisecond, 2*time.Millisecond, 2*time.Millisecond
+	roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll = time.Millisecond, 8*time.Millisecond, time.Millisecond
+	roomSpokenYieldLimit = time.Second
 	t.Cleanup(func() {
 		// The bots still running read these: stop them and wait until they
 		// are gone before putting the timing back.
@@ -34,6 +38,8 @@ func fastRoomTiming(t *testing.T, o *Orchestrator) {
 			t.Errorf("room bots still running after the test")
 		}
 		roomWakeDebounce, roomLaneBusyWait, roomPreemptWait, roomTriageTimeout, roomRouteTimeout = d, bw, pw, tt, rt
+		roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter, roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll = hb, sy, sj, ss, sm, sp
+		roomSpokenYieldLimit = sl
 	})
 	o.pacer = newAdaptivePacer(time.Millisecond, 8*time.Millisecond)
 }
@@ -633,7 +639,7 @@ func TestRoomHeldBudgetConverges(t *testing.T) {
 		if !strings.HasPrefix(s, "[Room] HELD — your reply was NOT posted.") {
 			t.Fatalf("follow-up %d is not a HOLD:\n%s", held, s)
 		}
-		if esc := strings.Contains(s, "STOP RE-DECIDING"); esc != (held >= roomHeldEscalateAt) {
+		if esc := strings.Contains(s, "This is HELD #"); esc != (held >= roomHeldEscalateAt) {
 			t.Fatalf("HOLD #%d escalation = %v:\n%s", held, esc, s)
 		}
 	}
@@ -1067,14 +1073,35 @@ func TestRoomGateTriageFallsBackToTurnModel(t *testing.T) {
 
 func TestRoomHeldEnvelopesEscalate(t *testing.T) {
 	newer := []RoomLine{{Kind: "bot", Slug: "designer", Name: "Designer", Text: "3"}}
-	if s := roomHeldFresh(newer, 2); !strings.Contains(s, "[Designer (@designer)]: 3") || strings.Contains(s, "STOP RE-DECIDING") {
+	posted := []string{"1. Alma (@alma) — you: 1", "2. Developer (@developer): 2", "3. Designer (@designer): 3"}
+	s := roomHeldFresh(newer, posted, 2)
+	if !strings.Contains(s, "[Designer (@designer)]: 3") || strings.Contains(s, "This is HELD #") {
 		t.Fatalf("HOLD #2:\n%s", s)
 	}
-	if s := roomHeldFresh(newer, roomHeldEscalateAt); !strings.Contains(s, "STOP RE-DECIDING") {
-		t.Fatalf("HOLD #%d does not escalate:\n%s", roomHeldEscalateAt, s)
+	// The whole run since the owner, numbered, so the next item is read
+	// off the list instead of pieced together from the newest lines.
+	if !strings.Contains(s, "Posted since the owner's newest message, in order:\n1. Alma (@alma) — you: 1\n2. Developer (@developer): 2\n3. Designer (@designer): 3") {
+		t.Fatalf("HOLD without the posted list:\n%s", s)
 	}
-	if s := roomHeldRepeat(newer[0], roomHeldEscalateAt); !strings.Contains(s, "can never pass") {
+	esc := roomHeldFresh(newer, posted, roomHeldEscalateAt)
+	if !strings.Contains(esc, fmt.Sprintf("This is HELD #%d", roomHeldEscalateAt)) || !strings.Contains(esc, `reply "(no output)" and let a teammate take it`) {
+		t.Fatalf("HOLD #%d does not escalate:\n%s", roomHeldEscalateAt, esc)
+	}
+	// No pressure to post something, anything: ccc skipped 笑 right after
+	// "STOP RE-DECIDING … Pick ONE and act" (yetone's 8-member relay).
+	if strings.Contains(esc, "STOP RE-DECIDING") || strings.Contains(esc, "Pick ONE and act") {
+		t.Fatalf("escalation still pushes to act:\n%s", esc)
+	}
+	rep := roomHeldRepeat(newer[0], nil, posted, 1)
+	if strings.Contains(rep, "different angle") || !strings.Contains(rep, `Reply "(no output)"`) || !strings.Contains(rep, "3. Designer (@designer): 3") {
+		t.Fatalf("repeat HOLD should default to silence and show the list:\n%s", rep)
+	}
+	if s := roomHeldRepeat(newer[0], nil, posted, roomHeldEscalateAt); !strings.Contains(s, "can never pass") || strings.Contains(s, "different angle") {
 		t.Fatalf("repeat HOLD escalation:\n%s", s)
+	}
+	// No owner message in the window: no list.
+	if s := roomHeldFresh(newer, nil, 1); strings.Contains(s, "Posted since the owner") {
+		t.Fatalf("list without an owner message:\n%s", s)
 	}
 }
 

@@ -839,6 +839,7 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 	o.mu.Lock()
 	st := o.roomStateLocked(threadID)
 	st.botTurns = 0
+	st.spoke = nil
 	st.humanAt = time.Now()
 	for _, r := range st.runners {
 		r.held = 0

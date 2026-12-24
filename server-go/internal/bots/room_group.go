@@ -260,6 +260,7 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		"  - REPLY FROM THE REAL, POSTED STATE — never from a position in line or a guess about what teammates will do. Read the latest messages, then reply. For a task that advances one item at a time (counting, a relay/chain, \"each pick a different X\", an ordered list), post the REAL next item after the HIGHEST one ACTUALLY POSTED: if you see 1, 2, 3 you post 4; if nothing is posted yet you post the first item (1). NEVER reason \"teammates ahead of me will take the low ones, so I take a higher one\" — that invents a slot that has no predecessor. A fresh task from the owner defines its own start: \"count from 1\" means 1, even if stale numbers from a PRIOR round still sit in the chat — honor the owner's starting point, don't continue the old tally.",
 		"  - POST OPTIMISTICALLY; the room is your safety net. Decide from what you've read and reply — do not re-read the history before every reply. If a teammate posted the same item, or moved the sequence, while you were writing, your reply comes back HELD with the newer messages: read them, recompute your item, and reply again. Optimistic-post-then-fix-on-HELD IS the coordination — there is no claim-and-yield step to run first.",
 		"  - DON'T REPEAT A TEAMMATE, and STOP WHEN DONE. If someone already posted what you were going to, stay silent — don't restate it. Completion is measured by the TASK's items, not the head count: if items remain and fewer teammates are active (someone is away or silent), whoever is here takes the next item, even a second turn; but once all the task's items are posted, stop. \"Everyone went once so we're done\" is wrong while items remain, and \"I already went\" is not a reason to leave the task unfinished.",
+		"  - WHEN THE TASK IS DONE, THE ROOM GOES QUIET. The moment the last item of the owner's task is posted (a relay's last character, the final number, every pick asked for), the task is OVER and your reply is \"(no output)\". No wrap-up or summary, no celebration, no \"done\" / \"收工\" / \"齐了\", no recount or check of what was posted, no critique or correction of the result, no apology, no agreeing with or adding to someone else's wrap-up. Never restart, redo, extend or start another round of a task on your own — only the owner can; when a teammate proposes one, stay silent. The owner is reading the room: the last item IS the finish, and silence after it is what a good team sounds like.",
 		"  - DO NOT CLAIM A CHAT TURN OR A GAME SLOT — ever. Games, counting, chat replies, taking \"your\" number: you never reserve a position and wait for it, never write \"over to @x\", \"my turn\" or protocol markers; you read the latest posts and send the real next item, and the HELD gate settles any collision. Claiming exists ONLY for genuine shared work a teammate could duplicate — the Goal Blackboard below.",
 		"",
 		"Write short, the way a person types in a group chat; stay in your own identity and specialty and never speak for a teammate. @mention a teammate only when you need something specific from them. After your work is complete and your reply is written, end the turn. Do NOT restate it, summarise it, or narrate what you just did.",
@@ -290,32 +291,9 @@ const roomSinceOwnerMax = 24
 // round's 逗 as already posted and said 你, skipping 逗 (yetone, room
 // "all", 0.4.2887). "" when the window has no owner message.
 func roomSinceOwner(log []RoomLine, botID string) string {
-	last := -1
-	for i, l := range log {
-		if l.Kind == "human" {
-			last = i
-		}
-	}
-	if last < 0 {
+	posts, ok := roomPostedSinceOwner(log, botID, 160, roomSinceOwnerMax)
+	if !ok {
 		return ""
-	}
-	var posts []string
-	for _, l := range log[last+1:] {
-		if l.Kind != "bot" {
-			continue
-		}
-		text := strings.Join(strings.Fields(l.Text), " ")
-		if r := []rune(text); len(r) > 160 {
-			text = string(r[:160]) + "…"
-		}
-		who := fmt.Sprintf("%s (@%s)", l.Name, l.Slug)
-		if l.BotID == botID {
-			who += " — you"
-		}
-		posts = append(posts, fmt.Sprintf("%d. %s: %s", len(posts)+1, who, text))
-	}
-	if n := len(posts); n > roomSinceOwnerMax {
-		posts = append([]string{fmt.Sprintf("(%d earlier posts not shown)", n-roomSinceOwnerMax)}, posts[n-roomSinceOwnerMax:]...)
 	}
 	out := []string{"Posted since the owner's newest message, in order (hidden and passed replies left out):"}
 	if len(posts) == 0 {
@@ -323,6 +301,35 @@ func roomSinceOwner(log []RoomLine, botID string) string {
 	} else {
 		out = append(out, posts...)
 	}
-	out = append(out, "When that message gives a task (again), only these posts count toward it: steps said before it belong to an earlier round, even when they look the same.")
+	out = append(out, "When that message gives a task (again), only these posts count toward it: steps said before it belong to an earlier round, even when they look the same. Once the task's last item is in this list, the task is over.")
 	return strings.Join(out, "\n")
+}
+
+// roomPostedSinceOwner numbers the bot posts after the owner's newest
+// message ("1. Name (@slug): text", botID's marked "— you"), each cut to
+// width runes and the newest limit kept. ok is false when the window has
+// no owner message.
+func roomPostedSinceOwner(log []RoomLine, botID string, width, limit int) (posts []string, ok bool) {
+	last := lastHumanIndex(log)
+	if last < 0 {
+		return nil, false
+	}
+	for _, l := range log[last+1:] {
+		if l.Kind != "bot" {
+			continue
+		}
+		text := strings.Join(strings.Fields(l.Text), " ")
+		if r := []rune(text); len(r) > width {
+			text = string(r[:width]) + "…"
+		}
+		who := fmt.Sprintf("%s (@%s)", l.Name, l.Slug)
+		if botID != "" && l.BotID == botID {
+			who += " — you"
+		}
+		posts = append(posts, fmt.Sprintf("%d. %s: %s", len(posts)+1, who, text))
+	}
+	if n := len(posts); n > limit {
+		posts = append([]string{fmt.Sprintf("(%d earlier posts not shown)", n-limit)}, posts[n-limit:]...)
+	}
+	return posts, true
 }
