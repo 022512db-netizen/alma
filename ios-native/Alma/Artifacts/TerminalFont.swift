@@ -38,7 +38,7 @@ enum TerminalFont: String, CaseIterable, Identifiable, Sendable {
     static let sample = "\u{E711} \u{E0A0} main  ~/alma \u{276F} ls"
 
     static var current: TerminalFont {
-        get { UserDefaults.standard.string(forKey: defaultsKey).flatMap(TerminalFont.init) ?? .jetbrains }
+        get { Stored.string(defaultsKey).flatMap(TerminalFont.init) ?? .jetbrains }
         set {
             guard newValue != current else { return }
             UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey)

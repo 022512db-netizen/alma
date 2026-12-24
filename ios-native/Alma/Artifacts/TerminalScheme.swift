@@ -65,7 +65,7 @@ struct TerminalScheme: Identifiable, Equatable, Sendable {
     static let changed = Notification.Name("TerminalScheme.changed")
 
     static var choice: Choice {
-        get { Choice(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "mac") }
+        get { Choice(rawValue: Stored.string(defaultsKey) ?? "mac") }
         set {
             guard newValue != choice else { return }
             UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey)
@@ -76,8 +76,8 @@ struct TerminalScheme: Identifiable, Equatable, Sendable {
     /// The Mac's configured theme names, refreshed whenever settings load.
     private static let macDarkKey = "terminal.macDarkTheme"
     private static let macLightKey = "terminal.macLightTheme"
-    static var macDarkTheme: String? { UserDefaults.standard.string(forKey: macDarkKey) }
-    static var macLightTheme: String? { UserDefaults.standard.string(forKey: macLightKey) }
+    static var macDarkTheme: String? { Stored.string(macDarkKey) }
+    static var macLightTheme: String? { Stored.string(macLightKey) }
 
     static func noteMacThemes(dark: String?, light: String?) {
         guard dark != macDarkTheme || light != macLightTheme else { return }

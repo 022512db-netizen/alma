@@ -4357,6 +4357,20 @@ enum AgentComposerDrafts {
     static func hasDraft(forScopedPane scopedID: String) -> Bool {
         let (scope, local) = HerdrScope.split(scopedID)
         let mac = scope ?? MacScope.current
+        DraftPens.read(pen(local, mac))
+        return holdsDraft(local, mac: mac)
+    }
+
+    private static func pen(_ pane: String, _ mac: String?) -> String { "agent." + MacScope.key(pane, mac) }
+
+    /// Runs `change`, and tells the pane's row if its pen comes or goes.
+    private static func watchingPen(_ pane: String, _ mac: String?, _ change: () -> Void) {
+        let had = holdsDraft(pane, mac: mac)
+        change()
+        if holdsDraft(pane, mac: mac) != had { DraftPens.change(pen(pane, mac)) }
+    }
+
+    private static func holdsDraft(_ local: String, mac: String?) -> Bool {
         if let draft = kept[MacScope.key(local, mac)] {
             return !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty
         }
@@ -4373,11 +4387,17 @@ enum AgentComposerDrafts {
     }
 
     fileprivate static func save(_ pane: String, text: String, attachments: [AgentComposer.Attachment], mac: String?) {
-        kept[MacScope.key(pane, mac)] = text.isEmpty && attachments.isEmpty ? nil : (text, attachments)
-        saveText(pane, text, mac: mac)
+        watchingPen(pane, mac) {
+            kept[MacScope.key(pane, mac)] = text.isEmpty && attachments.isEmpty ? nil : (text, attachments)
+            keepText(pane, text, mac: mac)
+        }
     }
 
     static func saveText(_ pane: String, _ text: String, mac: String?) {
+        watchingPen(pane, mac) { keepText(pane, text, mac: mac) }
+    }
+
+    private static func keepText(_ pane: String, _ text: String, mac: String?) {
         let key = MacScope.key(base, mac)
         var all = cachedDict(forKey: key)
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -4416,7 +4436,7 @@ enum AgentComposerDrafts {
         let k = MacScope.key(pane, mac)
         guard var draft = kept[k] else { return }
         change(&draft.attachments)
-        kept[k] = draft.text.isEmpty && draft.attachments.isEmpty ? nil : draft
+        watchingPen(pane, mac) { kept[k] = draft.text.isEmpty && draft.attachments.isEmpty ? nil : draft }
     }
 }
 

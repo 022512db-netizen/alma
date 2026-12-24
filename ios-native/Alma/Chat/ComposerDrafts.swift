@@ -39,6 +39,7 @@ enum ComposerDrafts {
     /// Whether `threadId` currently holds a non-empty unsent draft (information
     /// scent on thread list rows, matching Desktop's `sbDraftPen`).
     static func hasDraft(_ threadId: String, mac: String?, defaults: UserDefaults = .standard) -> Bool {
+        if defaults === UserDefaults.standard { DraftPens.read(MacScope.key(threadId, mac)) }
         guard let raw = load(threadId, mac: mac, defaults: defaults) else { return false }
         return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -65,9 +66,10 @@ enum ComposerDrafts {
                 var all = state.dicts[key] ?? ((UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:])
                 if trimmed.isEmpty {
                     guard all.removeValue(forKey: threadId) != nil else { return nil }
+                    DraftPens.change(MacScope.key(threadId, mac))
                 } else {
                     guard all[threadId] != text else { return nil }
-                    all[threadId] = text
+                    if all.updateValue(text, forKey: threadId) == nil { DraftPens.change(MacScope.key(threadId, mac)) }
                 }
                 state.dicts[key] = all
                 state.dirtyKeys.insert(key)

@@ -2861,7 +2861,7 @@ extension ThreadsView {
         let rowWaiting = waiting ?? app.waitingKind(for: t.id)
         pickOrLink(t.id) {
             HStack(spacing: 8) {
-                ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t), waiting: rowWaiting)
+                ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, drafts: true, working: app.isThreadWorking(t), waiting: rowWaiting)
                 if kids > 0 && picking == nil {
                     LeadFoldToggle(kids: kids, folded: leadFolded(t.id)) {
                         withAnimation(Motion.snappy) { leadFlips[t.id] = !leadFolded(t.id) }
@@ -3426,14 +3426,17 @@ struct ThreadRow: View {
     var laterUntil: Date? = nil
     /// Under New Replies: the title set bold, a dot on the right.
     var unread = false
-    /// Unsent composer text saved for this chat (information scent).
-    var hasDraft = false
+    /// Show a pen while this chat holds an unsent message (information scent).
+    var drafts = false
     /// Working state override (includes active subagents or working Lead children).
     var working: Bool? = nil
     /// Pending tool approval or user question waiting on the user.
     var waiting: ThreadWaitingKind? = nil
 
     private var isWorking: Bool { working ?? thread.isGenerating }
+    /// Read here, not handed in: a draft then builds its own row again, not
+    /// the list.
+    private var hasDraft: Bool { drafts && ComposerDrafts.hasDraft(thread.id, mac: MacScope.current) }
     private var hasSecondaryLine: Bool { project != nil || waiting != nil || hasDraft }
 
     var body: some View {

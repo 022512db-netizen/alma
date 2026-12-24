@@ -13,7 +13,7 @@ struct SettingsView: View {
     /// What the phone shows of the computer on screen (ThreadsView.shown).
     private var shownNow: PhoneUse {
         if phoneUse != .computer || app.settingsKnown, let s = phoneUse.shown(app.settings, herdrAvailable: app.agents?.available) { return s }
-        return UserDefaults.standard.string(forKey: MacScope.active(PhoneUse.shownKey)).flatMap(PhoneUse.init(rawValue:)) ?? .both
+        return Stored.string(MacScope.active(PhoneUse.shownKey)).flatMap(PhoneUse.init(rawValue:)) ?? .both
     }
     @AppStorage(GamesHint.offKey) private var gamesHintOff = false
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue

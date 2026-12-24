@@ -43,7 +43,7 @@ extension AppModel {
     /// The list's own order with nothing searched: newest first, without
     /// the chats Alma ran in the background or put off until later.
     var recentChats: [ChatThread] {
-        let later = ThreadLater.decode(UserDefaults.standard.string(forKey: MacScope.active("threads.later")) ?? "").filter { $0.value > .now }
+        let later = ThreadLater.decode(Stored.string(MacScope.active("threads.later")) ?? "").filter { $0.value > .now }
         let personal = PersonalThread.stored(for: pairing?.id)
         return threads.filter { t in
             t.id != personal && later[t.id] == nil && !(t.isBackgroundRun && !isFavorited(t) && t.sidebarPinSlot == nil)

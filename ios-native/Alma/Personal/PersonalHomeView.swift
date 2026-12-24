@@ -34,7 +34,7 @@ enum PersonalTab: Hashable {
 /// Which thread is "the" conversation, per paired Mac.
 enum PersonalThread {
     private static func key(_ pairingId: String?) -> String { "personal.thread.\(pairingId ?? "none")" }
-    static func stored(for pairingId: String?) -> String? { UserDefaults.standard.string(forKey: key(pairingId)) }
+    static func stored(for pairingId: String?) -> String? { Stored.string(key(pairingId)) }
     static func store(_ id: String, for pairingId: String?) { UserDefaults.standard.set(id, forKey: key(pairingId)) }
 
     /// The first time, home opens a draft: the Mac gets the conversation
