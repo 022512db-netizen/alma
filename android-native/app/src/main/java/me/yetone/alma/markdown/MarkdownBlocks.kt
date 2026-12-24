@@ -529,6 +529,18 @@ internal object MdCache {
  */
 val LocalMarkdownSelectable = androidx.compose.runtime.staticCompositionLocalOf { true }
 
+/**
+ * Set where only the top of a message shows (the preview a long press lifts):
+ * [MarkdownText] then composes and lays out its blocks one after another only
+ * until this much is filled, instead of a whole long reply for the 380 dp
+ * that can be seen of it (postmortem 440).
+ */
+val LocalMarkdownHead = androidx.compose.runtime.staticCompositionLocalOf<Dp?> { null }
+
+/** The most lines of code and list items a head can show: each is over 13 dp
+ *  tall at the smallest text size. */
+private const val HEAD_LINES = 60
+
 @Composable
 fun MarkdownText(text: String, streaming: Boolean = false) {
     // A reply of tens of thousands of characters shows its head here and
@@ -550,6 +562,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
         }
     }
     val selectable = LocalMarkdownSelectable.current
+    val head = if (streaming) null else LocalMarkdownHead.current
     // A finished reply's split and parses outlive its row (a long chat's rows
     // are dropped and rebuilt as they scroll); a streaming one changes on
     // every delta and is only remembered.
@@ -557,33 +570,77 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
     // MarkdownUI draws with its own default `.primary` (UIKit label: pure black /
     // white), not the app's foregroundStyle — measured (0,0,0) light, (255,255,255) dark.
     CompositionLocalProvider(LocalContentColor provides Sys.label, LocalBeingWritten provides streaming) {
-    BlockColumn(layered = true, spacing = 10.dp) {
+    if (head != null) {
+        // What is inside a block is laid out whole: some of it is measured
+        // by its intrinsic size, which a [HeadColumn] has none of.
+        CompositionLocalProvider(LocalMarkdownHead provides null) {
+            HeadColumn(blocks.size, head, { if (it == 0) 0.dp else 10.dp }) { TopBlock(blocks[it], false, false, false, head) }
+        }
+    } else BlockColumn(layered = true, spacing = 10.dp) {
         blocks.forEach { block ->
-            androidx.compose.runtime.key(block.id) {
-                val live = streaming && block.id == blocks.size - 1
-                when (val kind = block.kind) {
-                    MdKind.Code -> CodeBlockView(block.text, live)
-                    MdKind.Math -> MathBlockView(block.text)
-                    is MdKind.Alert -> AlertBlockView(kind.kind, block.text, live)
-                    is MdKind.Details -> DetailsBlockView(kind.summary, block.text, live)
-                    MdKind.Footnotes -> FootnotesView(block.text)
-                    MdKind.Prose -> {
-                        // chat/LiveTranslate.kt: its translation under it or
-                        // in its place, in the chats that ask for it.
-                        me.yetone.alma.chat.LiveProse(block.text, live, render = { md, muted -> LiveTranslationText(md, muted, selectable) }) {
-                            // While it is written, what stands keeps its nodes from step to
-                            // step, and the last step's parse is the finished block's too:
-                            // the end of a reply lays nothing out again.
-                            val written = remember { StreamedDoc() }
-                            val doc = if (streaming) written.next(block.text) else MdCache.written(block.text, written.finish(block.text))
-                            // Per block, not on the stack: one selection host per block keeps long replies cheap.
-                            if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
-                        }
-                    }
-                }
+            androidx.compose.runtime.key(block.id) { TopBlock(block, streaming, streaming && block.id == blocks.size - 1, selectable, null) }
+        }
+    }
+    }
+}
+
+/** One block of a [MarkdownText]; [live] while it is the one being written,
+ *  [head] when only the top of the message shows. */
+@Composable
+private fun TopBlock(block: MarkdownBlock, streaming: Boolean, live: Boolean, selectable: Boolean, head: Dp?) {
+    when (val kind = block.kind) {
+        MdKind.Code -> CodeBlockView(block.text, live, head = head != null)
+        MdKind.Math -> MathBlockView(block.text)
+        is MdKind.Alert -> AlertBlockView(kind.kind, block.text, live)
+        is MdKind.Details -> DetailsBlockView(kind.summary, block.text, live)
+        MdKind.Footnotes -> FootnotesView(block.text)
+        MdKind.Prose -> {
+            // chat/LiveTranslate.kt: its translation under it or
+            // in its place, in the chats that ask for it.
+            me.yetone.alma.chat.LiveProse(block.text, live, render = { md, muted -> LiveTranslationText(md, muted, selectable) }) {
+                // While it is written, what stands keeps its nodes from step to
+                // step, and the last step's parse is the finished block's too:
+                // the end of a reply lays nothing out again.
+                val written = remember { StreamedDoc() }
+                val doc = if (streaming) written.next(block.text) else MdCache.written(block.text, written.finish(block.text))
+                // Per block, not on the stack: one selection host per block keeps long replies cheap.
+                if (head != null) MdHead(doc, head)
+                else if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
             }
         }
     }
+}
+
+/** [MdChildren] of a whole prose block, as far down as [room] shows. */
+@Composable
+private fun MdHead(doc: Node, room: Dp) {
+    val rows = remember(doc) { topRows(doc, 0.dp) }
+    HeadColumn(rows.size, room, { rows[it].gap }) { MdBlock(rows[it].node, MdCtx(depth = 0, head = true)) }
+}
+
+/** A Column of [count] items, each composed only once those above it are laid
+ *  out and leave some of [room] over. It has no intrinsic size. */
+@Composable
+private fun HeadColumn(count: Int, room: Dp, gap: (Int) -> Dp, item: @Composable (Int) -> Unit) {
+    androidx.compose.ui.layout.SubcomposeLayout { c ->
+        val full = room.roundToPx()
+        val inner = androidx.compose.ui.unit.Constraints(maxWidth = c.maxWidth)
+        val placed = ArrayList<Pair<Int, androidx.compose.ui.layout.Placeable>>()
+        var width = 0
+        var y = 0
+        var i = 0
+        while (i < count && y <= full) {
+            y += gap(i).roundToPx()
+            val at = i
+            subcompose(at) { item(at) }.forEach { m ->
+                val p = m.measure(inner)
+                placed += y to p
+                width = maxOf(width, p.width)
+                y += p.height
+            }
+            i++
+        }
+        layout(c.constrainWidth(width), c.constrainHeight(y)) { placed.forEach { (top, p) -> p.placeRelative(0, top) } }
     }
 }
 
@@ -609,17 +666,24 @@ private fun mdRows(text: String): List<MdRow> {
     MarkdownSplitter.split(text).forEachIndexed { i, block ->
         val between = if (i == 0) 0.dp else 10.dp
         if (block.kind != MdKind.Prose) { rows += MdRow.Block(block, between); return@forEachIndexed }
-        var prev: Node? = null
-        var n = MarkdownParse.parse(block.text).firstChild
-        while (n != null) {
-            if (n !is TaskListItemMarker) {
-                val gap = if (prev != null) blockGap(prev, n)
-                    else between + if (n is Heading) when (n.level) { 1 -> 4.dp; 2 -> 2.dp; else -> 0.dp } else 0.dp
-                rows += MdRow.Top(n, gap)
-                prev = n
-            }
-            n = n.next
+        rows += topRows(MarkdownParse.parse(block.text), between)
+    }
+    return rows
+}
+
+/** The top-level nodes of [doc] with the gap above each; [first] stands over the first. */
+private fun topRows(doc: Node, first: Dp): List<MdRow.Top> {
+    val rows = ArrayList<MdRow.Top>()
+    var prev: Node? = null
+    var n = doc.firstChild
+    while (n != null) {
+        if (n !is TaskListItemMarker) {
+            val gap = if (prev != null) blockGap(prev, n)
+                else first + if (n is Heading) when (n.level) { 1 -> 4.dp; 2 -> 2.dp; else -> 0.dp } else 0.dp
+            rows += MdRow.Top(n, gap)
+            prev = n
         }
+        n = n.next
     }
     return rows
 }
@@ -719,7 +783,8 @@ internal fun headingStyle(level: Int): TextStyle = when (level) {
 }
 private fun sizeStyle(size: Float) = sysFont(17).copy(fontSize = size.sp, lineHeight = (size * 1.193f).sp)
 
-private data class MdCtx(val depth: Int)
+/** [head]: only the top of the message shows ([LocalMarkdownHead]). */
+private data class MdCtx(val depth: Int, val head: Boolean = false)
 
 /**
  * Gap between two sibling blocks as MarkdownUI lays out the `.alma` theme on
@@ -838,7 +903,7 @@ private fun MdBlock(node: Node, ctx: MdCtx) {
         }
         is BulletList -> MdList(node, ordered = false, start = 1, ctx)
         is OrderedList -> MdList(node, ordered = true, start = node.markerStartNumber ?: 1, ctx)
-        is FencedCodeBlock -> CodeBlockView(fenceText(node))
+        is FencedCodeBlock -> CodeBlockView(fenceText(node), head = ctx.head)
         is IndentedCodeBlock -> CodeBlockView("```\n${node.literal.removeSuffix("\n")}\n```")
         is ThematicBreak -> Hairline(Modifier.padding(vertical = 6.dp))
         is HtmlBlock -> MdHtmlBlock(node, ctx)
@@ -1069,7 +1134,7 @@ private fun MdList(list: Node, ordered: Boolean, start: Int, ctx: MdCtx) {
     BlockColumn(layered = ctx.depth == 0) {
         var item = list.firstChild
         var i = 0
-        while (item != null) {
+        while (item != null && !(ctx.head && i >= HEAD_LINES)) {
             if (item is ListItem) {
                 // `.listItem { $0.label.markdownMargin(top: .em(0.25)) }`
                 // `.markdownMargin(top: .em(0.25))`; measured 4.1pt top-to-top.
@@ -1111,7 +1176,7 @@ private fun MdTable(table: TableBlock) = MarkdownTableCard(table)
 // MARK: - Code
 
 @Composable
-fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean = true) {
+fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean = true, head: Boolean = false) {
     // A finished mermaid fence is drawn as its diagram (MermaidBlock.kt).
     if (diagram && !streaming && isMermaidFence(source)) {
         MermaidBlockView(source, remember(source) { parseFence(source) }.second)
@@ -1176,7 +1241,7 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
         }
         Hairline()
         Box(Modifier.fillMaxWidth().copySweep(copySeq, dark).horizontalScroll(rememberScrollState())) {
-            Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming) }
+            Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming, head) }
         }
     }
 }
@@ -1192,7 +1257,21 @@ internal fun parseFence(source: String): Pair<String, String> {
 }
 
 @Composable
-fun HighlightedCode(code: String, language: String, streaming: Boolean) {
+fun HighlightedCode(code: String, language: String, streaming: Boolean, head: Boolean = false) {
+    // Only its top shows: lay out no more lines than that can hold, coloured
+    // as in the chat (all of it at once there, so mostly in the cache).
+    val end = if (head) remember(code) { headEnd(code) } else code.length
+    if (end < code.length) {
+        val dark = LocalDark.current
+        val shown = remember(code, language, dark) {
+            if (code.length > 20_000) androidx.compose.ui.text.AnnotatedString(expandTabs(code.substring(0, end)))
+            else MdCache.peekHighlighted(code, language, dark)?.let { it.subSequence(0, headEnd(it.text)) }
+                ?: MdCache.highlighted(code.substring(0, end), language, dark)
+        }
+        val lines = remember { FitText() }
+        Text(shown, Modifier.fitLines(IosFont.code.lineHeight, text = lines), style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = { lines.layout = it })
+        return
+    }
     val lines = remember { FitText() }
     val fit = Modifier.fitLines(IosFont.code.lineHeight, text = lines)
     val laidOut = { l: androidx.compose.ui.text.TextLayoutResult -> lines.layout = l }
@@ -1221,6 +1300,13 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean) {
             }
         }
     }
+}
+
+/** Where the first [HEAD_LINES] lines of [code] end. */
+private fun headEnd(code: String): Int {
+    var at = -1
+    repeat(HEAD_LINES) { at = code.indexOf('\n', at + 1); if (at < 0) return code.length }
+    return at
 }
 
 /**

@@ -3,6 +3,7 @@ package me.yetone.alma.chat
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -362,13 +363,10 @@ fun HoldToTalkPanel(
     onSkipPolish: () -> Unit,
 ) {
     var mounted by remember { mutableStateOf(false) }
-    var shown by remember { mutableStateOf(false) }
+    // Up in the frame the hold is recognised, not one an effect asks for.
+    if (active && !mounted) mounted = true
     LaunchedEffect(active) {
-        if (active) {
-            mounted = true
-            shown = true
-        } else if (mounted) {
-            shown = false
+        if (!active && mounted) {
             targets.clear()
             delay(PANEL_EXIT_MS.toLong())
             mounted = false
@@ -386,18 +384,14 @@ fun HoldToTalkPanel(
         val view = LocalView.current
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         val density = LocalDensity.current
-        var appeared by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { appeared = true }
-        val visible = shown && appeared
+        val arriving = me.yetone.alma.design.rememberArriving()
+        arriving.targetState = active
+        val up = androidx.compose.animation.core.rememberTransition(arriving, label = "hold")
         val reduce = LocalReduceMotion.current
-        val progress by animateFloatAsState(
-            if (visible) 1f else 0f,
-            tween(if (visible) PANEL_ENTER_MS else PANEL_EXIT_MS, easing = PanelOut),
-            label = "hold-panel",
-        )
+        val progress by panelRise(up, 0, "hold-panel")
         // Each button and the words a little after the semicircle; all go at once.
-        val buttonRise = RISE_DELAYS_MS.mapIndexed { i, d -> panelRise(visible, d, "hold-button-$i") }
-        val wordsRise by panelRise(visible, WORDS_DELAY_MS, "hold-words")
+        val buttonRise = RISE_DELAYS_MS.mapIndexed { i, d -> panelRise(up, d, "hold-button-$i") }
+        val wordsRise by panelRise(up, WORDS_DELAY_MS, "hold-words")
         var panelBottom by remember { mutableStateOf(0f) }
         SideEffect {
             val w = window ?: return@SideEffect
@@ -565,11 +559,10 @@ internal data class HoldLook(val dome: Color, val domeOff: Color, val domeInk: C
 
 /** 0 to 1 as the panel comes up, [delayMs] after the semicircle starts; back at once as it goes. */
 @Composable
-private fun panelRise(visible: Boolean, delayMs: Int, label: String) = animateFloatAsState(
-    if (visible) 1f else 0f,
-    if (visible) tween(PANEL_ENTER_MS, delayMillis = delayMs, easing = PanelOut) else tween(PANEL_EXIT_MS, easing = PanelOut),
+private fun panelRise(up: androidx.compose.animation.core.Transition<Boolean>, delayMs: Int, label: String) = up.animateFloat(
+    { if (targetState) tween(PANEL_ENTER_MS, delayMillis = delayMs, easing = PanelOut) else tween(PANEL_EXIT_MS, easing = PanelOut) },
     label = label,
-)
+) { if (it) 1f else 0f }
 
 /** Cancel, Edit or Polish: a round button with its name under it, lit
  *  (white, a size up) while the holding finger is on it. */

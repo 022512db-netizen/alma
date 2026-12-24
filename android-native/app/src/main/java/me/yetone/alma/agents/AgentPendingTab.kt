@@ -664,10 +664,8 @@ private fun WorktreeTimeline(lines: List<WorktreeLogLine>, failed: Boolean, modi
         lines.forEachIndexed { idx, line ->
             key(line.index) {
                 val last = idx == lines.lastIndex
-                var visible by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { visible = true }
                 AnimatedVisibility(
-                    visible = visible,
+                    visibleState = me.yetone.alma.design.rememberArriving(),
                     enter = fadeIn(tween(220, easing = WtStepEase)) + slideInVertically(tween(220, easing = WtStepEase)) { it / 6 },
                     exit = fadeOut(tween(120)),
                 ) {
@@ -1031,10 +1029,8 @@ private fun WorktreeStepLog(
         shown.forEachIndexed { idx, line ->
             key(line.index) {
                 val last = idx == shown.lastIndex
-                var visible by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { visible = true }
                 AnimatedVisibility(
-                    visible = visible,
+                    visibleState = me.yetone.alma.design.rememberArriving(),
                     enter = fadeIn(tween(220, easing = WtStepEase)) + slideInVertically(tween(220, easing = WtStepEase)) { it / 3 },
                     exit = fadeOut(tween(120)),
                 ) {

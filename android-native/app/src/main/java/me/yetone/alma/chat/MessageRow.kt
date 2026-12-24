@@ -2004,14 +2004,27 @@ fun MessagePreview(text: String, user: Boolean) {
             // A short message keeps its bubble width; a long one wraps.
             // What the user typed, never looked up as a UI string: through `T`,
             // "Message 18 …" came out as 「给 18 … 发消息」 in Chinese.
-            androidx.compose.material3.Text(text, Modifier.widthIn(max = width).padding(horizontal = 14.dp, vertical = 9.dp), color = Theme.Bubble.userText, style = IosFont.message)
+            // A long paste is laid out only as far as can show.
+            androidx.compose.material3.Text(PreviewHead.of(text), Modifier.widthIn(max = width).padding(horizontal = 14.dp, vertical = 9.dp), color = Theme.Bubble.userText, style = IosFont.message, maxLines = PreviewHead.LINES)
         } else {
             Box(Modifier.width(width).padding(16.dp)) {
-                CompositionLocalProvider(LocalMarkdownSelectable provides false) {
-                    MarkdownText(MessageText.stripToolPlaceholderLines(text))
+                CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.markdown.LocalMarkdownHead provides maxHeight) {
+                    MarkdownText(remember(text) { MessageText.stripToolPlaceholderLines(text) })
                 }
             }
         }
+    }
+}
+
+/** What a preview can show of a plain text: more of it than 380 dp ever holds. */
+internal object PreviewHead {
+    /** Lines are over 13 dp tall at the smallest text size. */
+    const val LINES = 60
+    private const val CHARS = 8_000
+
+    fun of(text: String): String {
+        if (text.length <= CHARS) return text
+        return text.substring(0, if (Character.isHighSurrogate(text[CHARS - 1])) CHARS - 1 else CHARS)
     }
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableFloatStateOf
@@ -179,10 +180,9 @@ fun IosAlert(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DialogDim(0.2f)
-        var appeared by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { appeared = true }
+        val arriving = rememberArriving()
         AnimatedVisibility(
-            appeared,
+            arriving,
             enter = fadeIn(tween(160, easing = Motion.enter)) + scaleIn(iosSpring(0.3, 0.75), initialScale = 1.12f),
             exit = fadeOut(tween(120, easing = Motion.enter)) + scaleOut(tween(120, easing = Motion.enter), targetScale = 0.95f),
         ) {
@@ -244,11 +244,10 @@ fun IosConfirmationDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DialogDim(0f)
-        var appeared by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { appeared = true }
+        val arriving = rememberArriving()
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.TopCenter) {
             AnimatedVisibility(
-                appeared,
+                arriving,
                 enter = fadeIn(tween(160, easing = Motion.enter)) + scaleIn(iosSpring(0.32, 0.8), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
                 exit = fadeOut(tween(120, easing = Motion.enter)) + scaleOut(tween(120, easing = Motion.enter), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
             ) {
@@ -334,6 +333,14 @@ private fun Path.tailPath(size: Size, d: Float) {
     }
     op(body, tail, androidx.compose.ui.graphics.PathOperation.Union)
 }
+
+/** For what comes in as soon as it is composed, a window's content above
+ *  all: there in the first composition, its entrance already under way.
+ *  A flag that a LaunchedEffect turns on opened an empty window, filled it
+ *  a frame later and made the system size it twice (postmortem 440). */
+@Composable
+internal fun rememberArriving(): androidx.compose.animation.core.MutableTransitionState<Boolean> =
+    remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
 
 /** A window of its own runs as fast as the page under it only if it asks
  *  (HighRefresh). First thing in every Dialog, sheet and focusable Popup;
@@ -850,8 +857,7 @@ fun IosMenu(
         properties = PopupProperties(focusable = focusable, clippingEnabled = false),
     ) {
         FullRateWindow()
-        var shown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { shown = true }
+        val arriving = rememberArriving()
         // The shadow margin is part of the popup's window, so a tap there
         // reached nothing: just beside the menu, nothing answered (Discord:
         // tangcuyu). There it is a tap outside, and closes the menu.
@@ -864,7 +870,7 @@ fun IosMenu(
             }.padding(bleed),
         ) {
         AnimatedVisibility(
-            shown,
+            arriving,
             enter = fadeIn(tween(120, easing = Motion.enter)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.9f,
                 transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
             exit = fadeOut(tween(100, easing = Motion.enter)),
@@ -1052,10 +1058,9 @@ fun IosContextMenu(
         DialogDim(0f)
         val dark = LocalDark.current
         DialogBarGlyphs(dark)
-        var shown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { shown = true }
-        val dimState = animateFloatAsState(if (shown) 1f else 0f, tween(200, easing = Motion.enter), label = "context-dim")
-        val liftState = animateFloatAsState(if (shown) 1f else 0.97f, iosSpring(0.35, 0.8), label = "context-lift")
+        val arriving = androidx.compose.animation.core.rememberTransition(rememberArriving(), label = "context")
+        val dimState = arriving.animateFloat({ tween(200, easing = Motion.enter) }, label = "context-dim") { if (it) 1f else 0f }
+        val liftState = arriving.animateFloat({ iosSpring(0.35, 0.8) }, label = "context-lift") { if (it) 1f else 0.97f }
         val scrimBase = if (dark) Color(0xFF070725) else Color(0xFF0A0A1E)
         val scrimMaxAlpha = if (dark) 0.12f else 0.19f
         val density = LocalDensity.current
@@ -1073,8 +1078,8 @@ fun IosContextMenu(
                 // Always laid out at its full size, so the layout below
                 // splits the room between preview and menu on the first
                 // frame too; only its look animates in.
-                val menuAlphaState = animateFloatAsState(if (shown) 1f else 0f, tween(120, easing = Motion.enter), label = "context-menu-alpha")
-                val menuScaleState = animateFloatAsState(if (shown) 1f else 0.9f, iosSpring(0.35, 0.8), label = "context-menu-scale")
+                val menuAlphaState = arriving.animateFloat({ tween(120, easing = Motion.enter) }, label = "context-menu-alpha") { if (it) 1f else 0f }
+                val menuScaleState = arriving.animateFloat({ iosSpring(0.35, 0.8) }, label = "context-menu-scale") { if (it) 1f else 0.9f }
                 Box(
                     Modifier.graphicsLayer {
                         val ms = menuScaleState.value
