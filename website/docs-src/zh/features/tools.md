@@ -12,10 +12,10 @@
 | 代理 | **Task** / **TaskOutput**（子代理）、**Skill**、**SlashCommand**、**ToolSearch**、**AskUserQuestion**、**AttemptCompletion** |
 | 图表与组件 | **pieChart**、**barChart**、**widgetRenderer**、**widgetReadme** |
 | 浏览器 | **BrowserOpen**、**BrowserClick**、**BrowserType**、**BrowserScreenshot**、**BrowserRead**、**BrowserReadDom**、**BrowserEval**、**BrowserBack**、**BrowserForward**、**BrowserReload**、**BrowserClose** |
-| Chrome 浏览器中继 | **ChromeRelayListTabs**、**ChromeRelayNavigate**、**ChromeRelayClick**、**ChromeRelayType**、**ChromeRelayScreenshot**、**ChromeRelayRead**、**ChromeRelayReadDom**、**ChromeRelayEval**、**ChromeRelayScroll**、**ChromeRelayBack**、**ChromeRelayForward**、**ChromeRelayUpload** |
+| 你的浏览器 | **ChromeRelayListTabs**、**ChromeRelayNavigate**、**ChromeRelayClick**、**ChromeRelayType**、**ChromeRelayScreenshot**、**ChromeRelayRead**、**ChromeRelayReadDom**、**ChromeRelayEval**、**ChromeRelayScroll**、**ChromeRelayBack**、**ChromeRelayForward**、**ChromeRelayUpload** |
 | 演示文稿 | **PresentationCreate**、**PresentationUpsertSlide**、**PresentationRender**、**PresentationReview** 及其辅助工具 |
 
-Browser 系列工具操作 Alma 打开的一个可见浏览器窗口。Chrome Relay 系列工具通过 [Chrome Relay 扩展](/zh/features/chrome-relay) 操作你自己的 Chrome，沿用已有的登录状态。它们的操作会返回一份回执（匹配到的元素、触发的跳转、新开的标签页），而不只是一个成功标志。
+Browser 系列工具操作 Alma 打开的一个可见浏览器窗口。ChromeRelay 系列工具通过[浏览器扩展](/zh/features/chrome-relay)使用你自己的浏览器，沿用已有的登录状态，只在自己的标签页组里操作。它们的操作会返回一份回执（匹配到的元素、触发的跳转、新开的标签页），而不只是一个成功标志。
 
 **ToolSearch** 让 AI 在回复中途找到并启用一开始没给它的工具。
 

@@ -192,7 +192,7 @@ export default defineConfig({
                 { text: 'Scheduled Tasks', link: '/features/scheduled-tasks' },
                 { text: 'Team', link: '/features/team' },
                 { text: 'Extended Thinking', link: '/features/reasoning' },
-                { text: 'Chrome Browser Relay', link: '/features/chrome-relay' },
+                { text: 'Browser Extension', link: '/features/chrome-relay' },
               ]
             }
           ],
@@ -328,7 +328,7 @@ export default defineConfig({
                 { text: '定时任务', link: '/zh/features/scheduled-tasks' },
                 { text: '团队', link: '/zh/features/team' },
                 { text: '深度思考', link: '/zh/features/reasoning' },
-                { text: 'Chrome 浏览器中继', link: '/zh/features/chrome-relay' },
+                { text: '浏览器扩展', link: '/zh/features/chrome-relay' },
               ]
             }
           ],

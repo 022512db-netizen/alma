@@ -27,7 +27,7 @@ Alma 通过设置面板提供广泛的自定义选项。
 | [定时任务](/zh/features/scheduled-tasks) | 周期任务和一次性任务、运行记录 |
 | [语音](/zh/settings/whisper) | 语音转文字和朗读声音 |
 | [网络搜索](/zh/settings/websearch) | 搜索引擎 |
-| Chrome 中继 | [让代理使用你自己的 Chrome](/zh/features/chrome-relay) |
+| 浏览器扩展 | [让 Alma 使用你自己的浏览器](/zh/features/chrome-relay) |
 | [远程访问](/zh/guide/mobile) | 配对 iPhone 或 Android 手机 |
 | 团队 | [共享代理和对话](/zh/features/team) |
 | [用户界面](/zh/settings/ui) | 外观、字体、布局 |

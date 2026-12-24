@@ -27,7 +27,7 @@ Alma offers extensive customization through its settings panel.
 | [Scheduled Tasks](/features/scheduled-tasks) | Recurring and one-off tasks, run history |
 | [Speech](/settings/whisper) | Speech-to-text and read-aloud voices |
 | [Web Search](/settings/websearch) | Search engine |
-| Chrome Relay | [Let the agent use your own Chrome](/features/chrome-relay) |
+| Browser Extension | [Let Alma use your own browser](/features/chrome-relay) |
 | [Remote Access](/guide/mobile) | Pair your iPhone or Android phone |
 | Team | [Shared agents and threads](/features/team) |
 | [User Interface](/settings/ui) | Appearance, fonts, layout |

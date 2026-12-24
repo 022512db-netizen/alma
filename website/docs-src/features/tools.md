@@ -12,10 +12,10 @@ Tools let the AI act: read and edit files, run commands, search the web, drive a
 | Agents | **Task** / **TaskOutput** (sub-agents), **Skill**, **SlashCommand**, **ToolSearch**, **AskUserQuestion**, **AttemptCompletion** |
 | Charts & widgets | **pieChart**, **barChart**, **widgetRenderer**, **widgetReadme** |
 | Browser | **BrowserOpen**, **BrowserClick**, **BrowserType**, **BrowserScreenshot**, **BrowserRead**, **BrowserReadDom**, **BrowserEval**, **BrowserBack**, **BrowserForward**, **BrowserReload**, **BrowserClose** |
-| Chrome Relay | **ChromeRelayListTabs**, **ChromeRelayNavigate**, **ChromeRelayClick**, **ChromeRelayType**, **ChromeRelayScreenshot**, **ChromeRelayRead**, **ChromeRelayReadDom**, **ChromeRelayEval**, **ChromeRelayScroll**, **ChromeRelayBack**, **ChromeRelayForward**, **ChromeRelayUpload** |
+| Your browser | **ChromeRelayListTabs**, **ChromeRelayNavigate**, **ChromeRelayClick**, **ChromeRelayType**, **ChromeRelayScreenshot**, **ChromeRelayRead**, **ChromeRelayReadDom**, **ChromeRelayEval**, **ChromeRelayScroll**, **ChromeRelayBack**, **ChromeRelayForward**, **ChromeRelayUpload** |
 | Presentations | **PresentationCreate**, **PresentationUpsertSlide**, **PresentationRender**, **PresentationReview** and their helpers |
 
-The Browser tools drive a visible browser window that Alma opens. The Chrome Relay tools drive your own Chrome, with your existing sign-ins, through the [Chrome Relay extension](/features/chrome-relay). Their actions return a receipt (the element they matched, any navigation, new tabs) instead of a bare success flag.
+The Browser tools drive a visible browser window that Alma opens. The ChromeRelay tools use your own browser, with your existing sign-ins and in a tab group of their own, through the [browser extension](/features/chrome-relay). Their actions return a receipt (the element they matched, any navigation, new tabs) instead of a bare success flag.
 
 **ToolSearch** lets the AI find and turn on a tool it wasn't given at the start of the reply.
 
