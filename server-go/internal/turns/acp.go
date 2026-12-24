@@ -39,6 +39,9 @@ type ACPHost interface {
 	ClearDenial(threadID string)
 	// SetTimerReset binds the thread's inactivity-timer reset (nil unbinds).
 	SetTimerReset(threadID string, reset func())
+	// EndCompaction closes the agent's own compaction when the turn ends
+	// with it still open: a stopped agent may never report its end.
+	EndCompaction(threadID string)
 }
 // acpSteerCanceller is an optional capability on ACPHost (*acphost.Host) to
 // send a soft session/cancel for an in-flight ACP prompt when a mid-turn

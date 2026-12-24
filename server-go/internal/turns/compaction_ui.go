@@ -953,6 +953,9 @@ func summarizeWithOneRetry(ctx context.Context, sum uiSummarizer, initial, small
 		}
 		lastErr = err
 		errMsg := summarizeErrorString(err)
+		if err != nil && ctx.Err() != nil {
+			return "", lastErr // stopped, or out of time: a retry ends the same
+		}
 
 		if !isTokenLimitErr(err) {
 			if attempt >= 2 {

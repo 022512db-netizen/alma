@@ -378,6 +378,9 @@ func (t *turn) localTokenLimit(orig *nodebridge.TurnError, technical js16, resp 
 		return
 	}
 	log.Printf("[TokenLimit] Compaction failed: %s", why)
+	if t.stoppedByUser() {
+		return // the stop wrote the end state: no error over it
+	}
 	if t.localTakenOver() {
 		return // the thread is a newer turn's: no error over it
 	}
@@ -454,12 +457,45 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 	started.Set("threadId", threadID)
 	started.Set("messageCount", len(msgs))
 	t.tokenLimitBroadcast(ctx, "context_compaction_started", started)
+	// Every way out from here closes it, or the clients keep
+	// "Compacting…" up (Discord: tangcuyu).
+	closed := false
+	closeCompaction := func(orig, comp float64, count int, success bool) {
+		closed = true
+		done := jsonx.NewObject()
+		done.Set("threadId", threadID)
+		done.Set("originalTokens", orig)
+		done.Set("compactedTokens", comp)
+		done.Set("compactedMessageCount", count)
+		done.Set("success", success)
+		bctx, cancel := pastStop(ctx)
+		defer cancel()
+		t.tokenLimitBroadcast(bctx, "context_compacted", done)
+	}
+	defer func() {
+		if !closed {
+			closeCompaction(0, 0, 0, false)
+		}
+	}()
 
 	effective := func(r *UICompactResult) bool {
 		return r != nil && r.Success && r.CompactedMessageCount > 0 &&
 			r.OriginalTokenCount-r.CompactedTokenCount > 0 && float64(r.CompactedTokenCount) <= target
 	}
-	res := plan.run(ctx, sum)
+	// ctx is not the turn's, so a stop ends the summary call by itself.
+	sumCtx, endSummary := context.WithCancel(ctx)
+	defer endSummary()
+	if t.ctx != nil {
+		defer context.AfterFunc(t.ctx, func() {
+			if t.stoppedByUser() {
+				endSummary()
+			}
+		})()
+	}
+	res := plan.run(sumCtx, sum)
+	if sumCtx.Err() != nil && t.stoppedByUser() && !effective(res) {
+		return &enabled, "stopped with its turn"
+	}
 	if !effective(res) {
 		saved, o, c := 0, 0, 0
 		if res != nil {
@@ -472,13 +508,7 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 		}
 	}
 	if res == nil {
-		done := jsonx.NewObject()
-		done.Set("threadId", threadID)
-		done.Set("originalTokens", 0)
-		done.Set("compactedTokens", 0)
-		done.Set("compactedMessageCount", 0)
-		done.Set("success", false)
-		t.tokenLimitBroadcast(ctx, "context_compacted", done)
+		closeCompaction(0, 0, 0, false)
 		log.Printf("[TokenLimit] Compaction did not reduce messages enough, cannot recover")
 		return &enabled, "the compaction did not reduce the messages enough"
 	}
@@ -495,13 +525,7 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 		return &enabled, err.Error()
 	}
 	comp := float64(res.CompactedTokenCount)
-	done := jsonx.NewObject()
-	done.Set("threadId", threadID)
-	done.Set("originalTokens", orig)
-	done.Set("compactedTokens", comp)
-	done.Set("compactedMessageCount", res.CompactedMessageCount)
-	done.Set("success", true)
-	t.tokenLimitBroadcast(ctx, "context_compacted", done)
+	closeCompaction(orig, comp, res.CompactedMessageCount, true)
 	usage := jsonx.NewObject()
 	usage.Set("threadId", threadID)
 	usage.Set("usagePercent", math.Round(comp/cw*100*10)/10)

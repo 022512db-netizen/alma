@@ -160,6 +160,7 @@ func (h *cancellableACP) StreamDeps(onError func(error)) acpsession.StreamDeps {
 func (h *cancellableACP) Denied(string, string) bool    { return false }
 func (h *cancellableACP) TakeDenial(string) bool        { return false }
 func (h *cancellableACP) ClearDenial(string)            {}
+func (h *cancellableACP) EndCompaction(string)          {}
 func (h *cancellableACP) SetTimerReset(string, func())  {}
 func (h *cancellableACP) CancelForSteer(_ string) bool {
 	if h.cancelCalls.Add(1) == 1 {

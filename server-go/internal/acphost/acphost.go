@@ -78,7 +78,10 @@ type Host struct {
 	deniedIDs     map[string]map[string]bool
 	resets        map[string]func()
 	sources       map[string]string
-	pins          map[*acp.Model]*acpsession.ModelPin
+	// compacting: threads whose agent reported a compaction's start and
+	// not its end yet.
+	compacting map[string]bool
+	pins       map[*acp.Model]*acpsession.ModelPin
 	// targets keep one ModelTarget per agent model, so the session
 	// response's config options stay as the agent last answered across turns
 	// (a fresh view would re-read session/new's and misjudge the current
@@ -417,6 +420,7 @@ func (h *Host) TakeDenial(threadID string) bool {
 
 // ClearDenial forgets the thread's denied state (the turn ended).
 func (h *Host) ClearDenial(threadID string) { h.TakeDenial(threadID) }
+
 // CancelForSteer sends a soft ACP session/cancel for the thread's in-flight
 // prompt so a mid-turn steering message can be folded without waiting for a
 // long agent run to finish.
@@ -464,12 +468,32 @@ func (h *Host) onCompaction(threadID string, s acpsession.CompactionStatus) {
 	if threadID == "" {
 		return
 	}
+	h.mu.Lock()
+	if s.Kind == acpsession.CompactionStarted {
+		if h.compacting == nil {
+			h.compacting = map[string]bool{}
+		}
+		h.compacting[threadID] = true
+	} else {
+		delete(h.compacting, threadID)
+	}
+	h.mu.Unlock()
 	if s.Kind == acpsession.CompactionStarted {
 		h.broadcast("context_compaction_started", jsjson.Obj("threadId", threadID, "messageCount", 0, "byAgent", true))
 		return
 	}
 	h.broadcast("context_compacted", jsjson.Obj("threadId", threadID, "originalTokens", 0, "compactedTokens", 0,
 		"compactedMessageCount", 0, "success", s.Kind == acpsession.CompactionCompleted, "byAgent", true))
+}
+
+// EndCompaction closes a compaction the agent left open when its turn ended.
+func (h *Host) EndCompaction(threadID string) {
+	h.mu.Lock()
+	open := h.compacting[threadID]
+	h.mu.Unlock()
+	if open {
+		h.onCompaction(threadID, acpsession.CompactionStatus{Kind: acpsession.CompactionFailed})
+	}
 }
 
 func (h *Host) requestApproval(ctx context.Context, r acpsession.ApprovalRequest) (acpsession.Approval, error) {

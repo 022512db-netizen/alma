@@ -421,7 +421,14 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	if pl.request == nil {
 		summary = pl.previousSummary
 	} else {
-		text, err := c.summarize(context.WithoutCancel(ctx), *pl.request)
+		// The call ends with the turn (Node's runs on): a stopped one kept
+		// "Compacting…" up for as long as the summary took, and the next
+		// message waited on the thread's compaction lock (Discord: tangcuyu).
+		text, err := c.summarize(ctx, *pl.request)
+		if err != nil && ctx.Err() != nil {
+			c.stopCompaction(a.threadID, pl.totalTokens)
+			return nil, nil, true
+		}
 		if err != nil {
 			log.Printf("[AutoCompact:prepareStep] go turn %s: summary call failed: %v", c.turnID, err)
 			failure = err.Error()
@@ -741,6 +748,17 @@ func (c *midTurnCompaction) abandonCompaction(threadID string, stepNumber int, t
 		c.onThrash("suspended", totalTokens)
 	}
 	log.Printf("[AutoCompact:prepareStep] Step %d: compaction failed or produced no reduction — suspending mid-turn auto-compaction for thread %s", stepNumber, threadID)
+	c.closeUnapplied(threadID, totalTokens)
+}
+
+// stopCompaction ends a compaction whose turn was stopped. Nothing failed,
+// so the thread's auto-compaction stays on for the next message.
+func (c *midTurnCompaction) stopCompaction(threadID string, totalTokens float64) {
+	log.Printf("[AutoCompact:prepareStep] go turn %s: compaction stopped with its turn", c.turnID)
+	c.closeUnapplied(threadID, totalTokens)
+}
+
+func (c *midTurnCompaction) closeUnapplied(threadID string, totalTokens float64) {
 	c.broadcast("context_compacted", jsjson.Obj("threadId", threadID, "compactedMessageCount", 0,
 		"originalTokens", totalTokens, "compactedTokens", totalTokens, "success", false, "duringMultiTurn", true))
 }

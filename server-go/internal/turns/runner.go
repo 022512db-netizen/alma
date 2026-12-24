@@ -1221,6 +1221,13 @@ func (t *turn) isAborted() bool {
 	return t.aborted
 }
 
+// stoppedByUser: aborted by a stop, not by the watchdog.
+func (t *turn) stoppedByUser() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.aborted && t.localAbortReason == ""
+}
+
 func (t *turn) setInjected(raw json.RawMessage) {
 	if len(raw) == 0 {
 		return
@@ -1481,6 +1488,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		defer func() {
 			acpHost.SetTimerReset(p.ThreadID, nil)
 			acpHost.ClearDenial(p.ThreadID)
+			acpHost.EndCompaction(p.ThreadID)
 		}()
 	}
 	tools := t.toolSet()

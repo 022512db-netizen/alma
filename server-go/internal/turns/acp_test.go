@@ -35,6 +35,9 @@ type fakeACP struct {
 	// fail, when set, is the prompt's error: the stream starts, then ends
 	// with it as the real model does (an error part, no finish).
 	fail error
+	// compactionEnds counts the turns that asked to close the agent's
+	// own compaction.
+	compactionEnds int
 }
 
 type acpModel struct{ h *fakeACP }
@@ -98,6 +101,11 @@ func (h *fakeACP) TakeDenial(string) bool {
 	return d
 }
 func (h *fakeACP) ClearDenial(string) {}
+func (h *fakeACP) EndCompaction(string) {
+	h.mu.Lock()
+	h.compactionEnds++
+	h.mu.Unlock()
+}
 func (h *fakeACP) SetTimerReset(_ string, f func()) {
 	h.mu.Lock()
 	h.resetFn = f
@@ -175,6 +183,9 @@ func TestACPTurnOneStep(t *testing.T) {
 	}
 	if h.resetFn != nil {
 		t.Fatal("timer reset left bound after the turn")
+	}
+	if h.compactionEnds != 1 {
+		t.Fatalf("an open agent compaction was closed %d times at the turn's end", h.compactionEnds)
 	}
 }
 

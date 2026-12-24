@@ -203,7 +203,35 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 		if err := t.r.Threads.Broadcast(ctx, "context_compaction_started", broadcastData(started), nil); err != nil {
 			return err
 		}
-		res := turnStartOutcome(plan.plan.run(ctx, plan.sum), plan.fallback)
+		// Every way out from here closes it, or the clients keep
+		// "Compacting…" up (Discord: tangcuyu).
+		closed := false
+		closeCompaction := func(orig, comp float64, count int, success bool) error {
+			closed = true
+			done := jsonx.NewObject()
+			done.Set("threadId", threadID)
+			done.Set("originalTokens", orig)
+			done.Set("compactedTokens", comp)
+			done.Set("compactedMessageCount", count)
+			done.Set("success", success)
+			bctx, cancel := pastStop(ctx)
+			defer cancel()
+			return t.r.Threads.Broadcast(bctx, "context_compacted", broadcastData(done), nil)
+		}
+		defer func() {
+			if !closed {
+				_ = closeCompaction(0, 0, 0, false)
+			}
+		}()
+		res := plan.plan.run(ctx, plan.sum)
+		if ctx.Err() != nil && !res.Success {
+			// Stopped: the summary failed because the user ended the turn,
+			// which says nothing about the next one. The thread's
+			// auto-compaction stays on.
+			log.Printf("[AutoCompact] Compaction stopped with its turn (thread %s)", threadID)
+			return ctx.Err()
+		}
+		res = turnStartOutcome(res, plan.fallback)
 		if res != nil && res.Success && res.CompactedMessageCount > 0 {
 			if compacted, err = rebuildCompacted(msgs, res); err != nil {
 				return err
@@ -218,7 +246,11 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 			rows, _ := in.Val("rows").([]any)
 			orig = presendOriginalTokens(float64(res.OriginalTokenCount), rows)
 			if orig-float64(res.CompactedTokenCount) > 0 {
-				if err := t.presendPersist(ctx, threadID, res, orig, rows); err != nil {
+				// A summary that made it before a stop is kept.
+				pctx, cancel := pastStop(ctx)
+				err := t.presendPersist(pctx, threadID, res, orig, rows)
+				cancel()
+				if err != nil {
 					return err
 				}
 				state.Set("signatures", uiThinkingSignatures(compacted))
@@ -252,13 +284,7 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 			} // else: the usage-anchored count persisted with it
 			comp, count, success = float64(res.CompactedTokenCount), res.CompactedMessageCount, res.Success
 		}
-		done := jsonx.NewObject()
-		done.Set("threadId", threadID)
-		done.Set("originalTokens", orig)
-		done.Set("compactedTokens", comp)
-		done.Set("compactedMessageCount", count)
-		done.Set("success", success)
-		if err := t.r.Threads.Broadcast(ctx, "context_compacted", broadcastData(done), nil); err != nil {
+		if err := closeCompaction(orig, comp, count, success); err != nil {
 			return err
 		}
 	}
@@ -281,6 +307,13 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 	turnprep.RecordPresendStateWithBaseline(threadID, d.WireRatio, d.RememberWireRatio, thrashAfter, thrashSuspendedAt)
 	log.Printf("[turns] go turn %s: pre-send compaction in Go (compact=%v)", p.TurnID, d.ShouldCompact)
 	return nil
+}
+
+// pastStop is ctx for what a compaction still owes once its turn was
+// stopped, which cancelled ctx: the write of a finished summary and the
+// context_compacted that closes it.
+func pastStop(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), bridgeCallTimeout)
 }
 
 // uiPlanRun is a planned compaction: the summary plan, its emergency
