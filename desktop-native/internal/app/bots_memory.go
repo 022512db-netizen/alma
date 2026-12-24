@@ -59,17 +59,17 @@ func (a *App) botMemLoad(m *botMemState) {
 	if m.loading || a.client == nil {
 		return
 	}
-	m.loading = true
+	m.loading, m.err = true, ""
 	client, ctx, id := a.client, a.ctx, m.botID
 	go func() {
 		data, err := client.BotMemory(ctx, id)
 		a.update(func() {
-			m.loading, m.loaded = false, true
+			m.loading = false
 			if err != nil {
 				m.err = err.Error()
 				return
 			}
-			m.err = ""
+			m.err, m.loaded = "", true
 			// An edit in progress stays; an untouched draft follows the file.
 			if m.draft == m.data.Memory {
 				m.draft = data.Memory
@@ -196,6 +196,13 @@ func (a *App) botsMemorySection(c *ui.Context, p *theme.Palette, st *botsSetting
 			ui.Text(c, m.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 		}
 		if !m.loaded {
+			// Not read is not empty: a Save would replace what is there.
+			if m.err != "" && !m.loading {
+				if d6SmButton(c.Key("mem-retry"), p, btnOutline, T("common.retry", "Retry"), false).Clicked() {
+					a.botMemLoad(m)
+				}
+				return
+			}
 			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
 			g4Spin(ic, ic)
 			return

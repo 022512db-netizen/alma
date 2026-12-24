@@ -32,6 +32,7 @@ type botsSettingsState struct {
 	editProactive bool
 	soulDraft     string
 	soulLoading   bool
+	soulOf        string // the bot whose SOUL.md soulDraft was read from
 	editPicker    botAvatarPickerState
 
 	// The selected bot's Routines and Memory (bots_routines.go,
@@ -104,43 +105,69 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 		return
 	}
 	st.loadedBotID = b.ID
-	st.editName = b.Name
+	st.fill(botEditOf(b))
+	st.soulDraft = b.Soul
+	a.botsLoadSoul(st, b.ID)
+}
+
+// botEdit is what the editor's fields hold, Save Profile's part of them.
+type botEdit struct {
+	name, avatar, color, desc, model, budget string
+	enabled, proactive                       bool
+}
+
+func botEditOf(b *api.BotProfile) botEdit {
+	e := botEdit{name: b.Name, color: b.Color, desc: b.Description, enabled: b.Enabled, proactive: b.Proactive}
 	if b.Avatar != nil {
-		st.editAvatar = *b.Avatar
-	} else {
-		st.editAvatar = ""
+		e.avatar = *b.Avatar
 	}
-	st.editColor = b.Color
-	st.editPicker.syncedFor = ""
-	st.editDesc = b.Description
 	if b.Model != nil {
-		st.editModel = *b.Model
-	} else {
-		st.editModel = ""
+		e.model = *b.Model
 	}
 	if b.DailyBudgetUsd != nil {
-		st.editBudget = d6BudgetString(b.DailyBudgetUsd)
-	} else {
-		st.editBudget = ""
+		e.budget = d6BudgetString(b.DailyBudgetUsd)
 	}
-	st.editEnabled = b.Enabled
-	st.editProactive = b.Proactive
-	st.soulDraft = b.Soul
-	if a.client != nil {
-		botID := b.ID
-		st.soulLoading = true
-		go func() {
-			soul, err := a.client.GetBotSoul(a.ctx, botID)
-			a.update(func() {
-				if st.selectedBotID == botID {
-					st.soulLoading = false
-					if err == nil {
-						st.soulDraft = soul
-					}
-				}
-			})
-		}()
+	return e
+}
+
+func (st *botsSettingsState) edit() botEdit {
+	return botEdit{name: st.editName, avatar: st.editAvatar, color: st.editColor, desc: st.editDesc,
+		model: st.editModel, budget: st.editBudget, enabled: st.editEnabled, proactive: st.editProactive}
+}
+
+func (st *botsSettingsState) fill(e botEdit) {
+	st.editName, st.editAvatar, st.editColor, st.editDesc = e.name, e.avatar, e.color, e.desc
+	st.editModel, st.editBudget = e.model, e.budget
+	st.editEnabled, st.editProactive = e.enabled, e.proactive
+	st.editPicker.syncedFor = ""
+}
+
+// soulReady is whether SOUL.md is the selected bot's, read: until then it
+// can't be typed in or saved, or an empty box would replace it.
+func (st *botsSettingsState) soulReady() bool {
+	return !st.soulLoading && st.soulOf != "" && st.soulOf == st.selectedBotID
+}
+
+func (a *App) botsLoadSoul(st *botsSettingsState, botID string) {
+	st.soulOf = ""
+	if a.client == nil {
+		return
 	}
+	st.soulLoading = true
+	go func() {
+		soul, err := a.client.GetBotSoul(a.ctx, botID)
+		a.update(func() {
+			if st.selectedBotID != botID {
+				return
+			}
+			st.soulLoading = false
+			if err != nil {
+				st.err = err.Error()
+				return
+			}
+			st.soulDraft, st.soulOf = soul, botID
+		})
+	}()
 }
 
 func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
@@ -411,10 +438,17 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 					ui.Box(c).FillWidth().Radius(radiusMd).Border(1, p.Border).Background(p.Background).Padding(6, 8).Children(func() {
 						ui.TextAreaBase(c.Key("ed-soul-"+selBot.ID), &st.soulDraft).Lines(5, 14).MinHeight(110).FillWidth().
-							FontSize(textXs).TextColor(p.Foreground).Placeholder(T("settings.bots.soulPlaceholder", "Define this bot's persona, role, strengths, and boundaries…"))
+							ReadOnly(!st.soulReady()).FontSize(textXs).TextColor(p.Foreground).Placeholder(T("settings.bots.soulPlaceholder", "Define this bot's persona, role, strengths, and boundaries…"))
 					})
 					ui.Row(c).Justify(ui.End).Children(func() {
-						if d6SmButton(c.Key("ed-soul-save"), p, btnPrimary, T("settings.bots.saveSoul", "Save SOUL.md"), st.busy || st.soulLoading).Clicked() {
+						if a.client != nil && !st.soulLoading && !st.soulReady() {
+							if d6SmButton(c.Key("ed-soul-retry"), p, btnOutline, T("common.retry", "Retry"), false).Clicked() {
+								st.err = ""
+								a.botsLoadSoul(st, selBot.ID)
+							}
+							return
+						}
+						if d6SmButton(c.Key("ed-soul-save"), p, btnPrimary, T("settings.bots.saveSoul", "Save SOUL.md"), st.busy || !st.soulReady()).Clicked() {
 							a.botsSaveSoul(st, selBot.ID)
 						}
 					})
@@ -585,7 +619,7 @@ func (a *App) botsBindChannel(st *botsSettingsState, botID, platform, chatID, na
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgBound", "Chat bound")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -604,7 +638,7 @@ func (a *App) botsUnbindChannel(st *botsSettingsState, botID, platform, chatID s
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgUnbound", "Chat unbound")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -805,10 +839,11 @@ func (a *App) botsCreateFromTemplate(st *botsSettingsState, templateID string) {
 				st.err = err.Error()
 				return
 			}
+			a.botPut(b)
 			st.selectedBotID = b.ID
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgCreated", "Created bot {{name}}", "name", b.Name)
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -840,10 +875,11 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
 			st.newPickerOpen = false
 			st.newPicker = botAvatarPickerState{}
+			a.botPut(b)
 			st.selectedBotID = b.ID
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgCreated", "Created bot {{name}}", "name", b.Name)
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -870,9 +906,10 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 	} else if v, err := strconv.ParseFloat(strings.TrimSpace(st.editBudget), 64); err == nil && v >= 0 {
 		patch["dailyBudgetUsd"] = v
 	}
+	sent := st.edit()
 	st.busy, st.err, st.msg = true, "", ""
 	go func() {
-		_, err := a.client.UpdateBot(a.ctx, botID, patch)
+		b, err := a.client.UpdateBot(a.ctx, botID, patch)
 		a.update(func() {
 			st.busy = false
 			if err != nil {
@@ -880,8 +917,19 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgSavedProfile", "Saved bot profile")
-			st.loadedBotID = ""
-			a.botsRefresh()
+			// The fields show what the server kept, unless they were changed
+			// again meanwhile. They never go back to the list: it is the old
+			// one until it is read again, and the next Save would write it
+			// back (Discord: Ringe).
+			untouched := st.edit() == sent
+			if old := a.botByID(botID); old != nil {
+				untouched = untouched || st.edit() == botEditOf(old) // left and picked again
+			}
+			a.botPut(b)
+			if st.selectedBotID == botID && st.loadedBotID == botID && untouched && b.ID == botID {
+				st.fill(botEditOf(b))
+			}
+			a.botsChanged()
 		})
 	}()
 }
@@ -901,7 +949,7 @@ func (a *App) botsSaveSoul(st *botsSettingsState, botID string) {
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgSavedSoul", "Saved SOUL.md")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -919,10 +967,11 @@ func (a *App) botsDelete(st *botsSettingsState, botID string) {
 				st.err = err.Error()
 				return
 			}
+			a.botDrop(botID)
 			st.selectedBotID = ""
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgDeleted", "Deleted bot")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -945,7 +994,7 @@ func (a *App) botsDecideProposal(st *botsSettingsState, proposalID, decision str
 			} else {
 				st.msg = i18n.T("settings.bots.msgProposalDismissed", "Proposal dismissed")
 			}
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -964,7 +1013,7 @@ func (a *App) botsJoinGroup(st *botsSettingsState, botID string, body map[string
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgJoinedGroup", "Bot joined group chat")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -983,7 +1032,7 @@ func (a *App) botsLeaveGroup(st *botsSettingsState, botID, membershipID string) 
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgLeftGroup", "Bot left group chat")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }
@@ -1020,7 +1069,7 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 			}
 			st.roomTitle = ""
 			a.fetchThreads()
-			a.botsRefresh()
+			a.botsChanged()
 			a.d6OpenThread(room.ThreadID)
 		})
 	}()
@@ -1040,7 +1089,7 @@ func (a *App) botsDeleteRoom(st *botsSettingsState, threadID string) {
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgDeletedRoom", "Deleted room")
-			a.botsRefresh()
+			a.botsChanged()
 		})
 	}()
 }

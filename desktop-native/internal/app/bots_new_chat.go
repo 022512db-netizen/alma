@@ -59,8 +59,7 @@ func (a *App) botNewChat(botID, draft string) {
 				a.draft[tid] = draft
 			}
 			a.fetchThreads()
-			a.bots.dirty = true // a list asked for before this still has the old chat
-			a.botsRefresh()
+			a.botsChanged() // a list asked for before this still has the old chat
 			a.navigate(tid)
 			a.menusShowWindow()
 		})

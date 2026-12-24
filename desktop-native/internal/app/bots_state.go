@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,10 @@ type botsState struct {
 	loading  bool
 	dirty    bool
 	loadedAt time.Time
-	newChat  bool // a new chat is being made (bots_new_chat.go)
+	// changedAt is when something here was last changed from this app: a
+	// list asked for before that is thrown away, not shown.
+	changedAt time.Time
+	newChat   bool // a new chat is being made (bots_new_chat.go)
 
 	speaking map[string]*api.BotAuthorMeta // threadId -> currently generating bot
 	// thinking is each room's members thinking now, as the newest
@@ -83,6 +87,10 @@ func (a *App) botsRefresh() {
 		groupsRes, _ := client.ListGroupTargets(a.ctx)
 		a.update(func() {
 			a.bots.loading = false
+			if started.Before(a.bots.changedAt) {
+				a.botsRefresh()
+				return
+			}
 			a.bots.loaded = true
 			a.bots.loadedAt = time.Now()
 			if botsErr == nil && botsRes != nil {
@@ -214,6 +222,46 @@ func (a *App) sbBotCardThread(threadID string) bool {
 	return false
 }
 
+// botsChanged reads the bots again after a change made here. A list already
+// on its way was asked for before the change, so another follows it.
+func (a *App) botsChanged() {
+	a.bots.dirty = true
+	a.bots.changedAt = time.Now()
+	a.botsRefresh()
+}
+
+// botPut shows a bot as the server answered it, without waiting for the list
+// to be read again: over a slow line that is seconds of the old one.
+func (a *App) botPut(b *api.BotProfile) {
+	if b == nil || b.ID == "" {
+		return
+	}
+	a.sbTouch()
+	old := a.botByID(b.ID)
+	if old == nil {
+		a.bots.bots = append(a.bots.bots, *b)
+		return
+	}
+	n := *b
+	// What only the list says.
+	if n.Channels == nil {
+		n.Channels = old.Channels
+	}
+	if n.Groups == nil {
+		n.Groups = old.Groups
+	}
+	if n.SpentTodayUsd == 0 {
+		n.SpentTodayUsd = old.SpentTodayUsd
+	}
+	*old = n
+}
+
+// botDrop takes a deleted bot off the list at once.
+func (a *App) botDrop(id string) {
+	a.sbTouch()
+	a.bots.bots = slices.DeleteFunc(slices.Clone(a.bots.bots), func(b api.BotProfile) bool { return b.ID == id })
+}
+
 func (a *App) botByID(id string) *api.BotProfile {
 	for i := range a.bots.bots {
 		if a.bots.bots[i].ID == id {
@@ -236,7 +284,7 @@ func (a *App) openBotDM(botID string) {
 				return
 			}
 			a.fetchThreads()
-			a.botsRefresh()
+			a.botsChanged()
 			a.closeSettings()
 			a.navigate(tid)
 			a.menusShowWindow()

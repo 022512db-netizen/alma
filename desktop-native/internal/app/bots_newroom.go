@@ -191,8 +191,7 @@ func (a *App) botsNewRoomCreate() {
 				a.sbBotsSetOpen("rooms", true)
 			}
 			a.fetchThreads()
-			a.bots.loading = false
-			a.botsRefresh()
+			a.botsChanged()
 			a.d6OpenThread(room.ThreadID)
 		})
 	}()

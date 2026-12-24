@@ -292,7 +292,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						go func() {
 							if a.client != nil {
 								_, _ = a.client.ResumeRoom(a.ctx, tid)
-								a.update(func() { a.botsRefresh() })
+								a.update(func() { a.botsChanged() })
 							}
 						}()
 					}
@@ -302,7 +302,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						go func() {
 							if a.client != nil {
 								_, _ = a.client.PauseRoom(a.ctx, tid, "Paused by user")
-								a.update(func() { a.botsRefresh() })
+								a.update(func() { a.botsChanged() })
 							}
 						}()
 					}
@@ -349,7 +349,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 								go func() {
 									if a.client != nil {
 										_, _ = a.client.RemoveRoomMember(a.ctx, tid, botID)
-										a.update(func() { a.botsRefresh() })
+										a.update(func() { a.botsChanged() })
 									}
 								}()
 							}
@@ -359,7 +359,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 							go func() {
 								if a.client != nil {
 									_, _ = a.client.AddRoomMember(a.ctx, tid, botID, "member")
-									a.update(func() { a.botsRefresh() })
+									a.update(func() { a.botsChanged() })
 								}
 							}()
 						}
@@ -393,7 +393,7 @@ func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoo
 						go func() {
 							if a.client != nil {
 								_ = a.client.StartRoomGoal(a.ctx, tid)
-								a.update(func() { a.botsRefresh() })
+								a.update(func() { a.botsChanged() })
 							}
 						}()
 					}
@@ -403,7 +403,7 @@ func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoo
 						go func() {
 							if a.client != nil {
 								_ = a.client.SetRoomGoalStatus(a.ctx, tid, "done")
-								a.update(func() { a.botsRefresh() })
+								a.update(func() { a.botsChanged() })
 							}
 						}()
 					}
@@ -729,7 +729,8 @@ func (a *App) botsSidebarDeleteDialog(c *ui.Context, p *theme.Palette) {
 					a.showError(err.Error())
 					return
 				}
-				a.botsRefresh()
+				a.botDrop(id)
+				a.botsChanged()
 				if st, ok := a.sw.pages["bots"].(*botsSettingsState); ok {
 					st.stale = true
 				}
