@@ -512,7 +512,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         cv.onWidthWillChange = { [weak self] oldW, newW in self?.handleWidthChange(from: oldW, to: newW) }
         view.addSubview(cv)
         collectionView = cv
-        ahead.attach(to: view, list: cv)
+        ahead.attach(to: view, list: cv) { [weak self, weak cv] in
+            guard let self, let cv, let source = self.dataSource else { return [] }
+            return Set(cv.indexPathsForVisibleItems.compactMap { source.itemIdentifier(for: $0) })
+        }
         ahead.step = { [weak self] moving in self?.buildAhead(moving: moving) ?? false }
         for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
@@ -1152,7 +1155,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let rippleBox = self.sendRippleBox
         return UIHostingConfiguration {
             ChatMessageCellHost(box: box, rippleBox: rippleBox)
-                .environment(\.pageRest, ahead.rest)
+                .environment(\.pageRest, ahead.rest.row(ChatListItem.message(box.payload.sendKey)))
         }
         .margins(.all, 0)
     }
@@ -1185,7 +1188,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         UIHostingConfiguration {
             row
                 .equatable()
-                .environment(\.pageRest, ahead.rest)
+                .environment(\.pageRest, ahead.rest.row(item))
                 .environment(\.rowSlices, slices)
                 .environment(\.personalChat, env.personalChat)
                 .environment(\.openOnComputer, env.openOnComputer)

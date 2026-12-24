@@ -40,6 +40,39 @@ final class PageRestTests: XCTestCase {
         XCTAssertTrue(rest.isEmpty, "one that is over waits again")
     }
 
+    /// What is on the screen first, and no row ahead of it before its time.
+    func testOnlyWhatIsShown() {
+        let rest = PageRest(), ahead = PageRest.Wait(), seen = PageRest.Wait()
+        rest.add(ahead, in: "ahead")
+        rest.add(seen, in: "seen")
+        XCTAssertTrue(rest.next { $0 == AnyHashable("seen") })
+        XCTAssertTrue(seen.over)
+        XCTAssertFalse(rest.next { $0 == AnyHashable("seen") })
+        XCTAssertFalse(ahead.over)
+        XCTAssertFalse(rest.isEmpty)
+        XCTAssertTrue(rest.next { $0 == AnyHashable("ahead") })
+        XCTAssertTrue(ahead.over)
+    }
+
+    private static let list = "- one **bold** and `code`\n- two is long enough to go on to a second line of its own\n  1. inner"
+
+    /// A list, as the table.
+    func testAListIsAsSelectableAsBefore() throws {
+        let text = MarkdownText(text: Self.list)
+        let always = try show(text)
+        let selectable = classes(always), looks = picture(always)
+        let rest = PageRest()
+        let view = try show(text.environment(\.pageRest, rest.row("row")))
+        XCTAssertFalse(rest.isEmpty)
+        XCTAssertNotEqual(classes(view), selectable, "selectable while the page may still move")
+        XCTAssertLessThanOrEqual(off(picture(view), looks), 16)
+        XCTAssertTrue(rest.next())
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(rest.isEmpty)
+        XCTAssertEqual(classes(view), selectable)
+        XCTAssertLessThanOrEqual(off(picture(view), looks), 2)
+    }
+
     private static let table = "| Step | Result |\n| --- | --- |\n| build | **passed** |\n| upload | `waiting` |"
 
     private func show(_ view: some View) throws -> UIView {
@@ -85,7 +118,7 @@ final class PageRestTests: XCTestCase {
         let always = try show(text)
         let selectable = classes(always), looks = picture(always)
         let rest = PageRest()
-        let view = try show(text.environment(\.pageRest, rest))
+        let view = try show(text.environment(\.pageRest, rest.row("row")))
         XCTAssertFalse(rest.isEmpty)
         XCTAssertNotEqual(classes(view), selectable, "selectable while the page may still move")
         // Selectable text is smoothed a little differently: some fifty pixels
@@ -101,7 +134,7 @@ final class PageRestTests: XCTestCase {
     /// A block with a link in it is not selectable, and waits for nothing.
     func testATableWithALinkDoesNotWait() throws {
         let rest = PageRest()
-        _ = try show(MarkdownText(text: "| a | b |\n| --- | --- |\n| [x](mailto:hi@alma.now) | c |").environment(\.pageRest, rest))
+        _ = try show(MarkdownText(text: "| a | b |\n| --- | --- |\n| [x](mailto:hi@alma.now) | c |").environment(\.pageRest, rest.row("row")))
         XCTAssertTrue(rest.isEmpty)
     }
 
@@ -139,11 +172,13 @@ final class PageRestTests: XCTestCase {
         XCTAssertTrue(done(), what)
     }
 
-    /// In a chat: none is waiting any more a moment after the page stopped,
-    /// on it or ahead of it, and one that moves keeps them waiting.
+    private func waits(_ vc: ChatCollectionViewController) -> Bool { vc.ahead.restIsWaiting }
+
+    /// In a chat: none is waiting any more on the screen a moment after the
+    /// page stopped, and one that moves keeps them waiting.
     func testAPageAtRestLeavesNoTableWaiting() async throws {
         let vc = try await open()
-        try await wait(for: "still waiting after the chat opened") { vc.ahead.rest.isEmpty && !vc.ahead.rows.isEmpty }
+        try await wait(for: "still waiting after the chat opened") { !waits(vc) && !vc.ahead.rows.isEmpty }
         let cv = vc.collectionView!
         var waited = false, waiting = false
         for _ in 0..<40 {
@@ -153,11 +188,11 @@ final class PageRestTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(16))
             // A busy Mac may leave the page still for as long as a rest.
             guard CACurrentMediaTime() - moved < RowsAhead.still * 0.8 else { waiting = false; continue }
-            if waiting { XCTAssertFalse(vc.ahead.rest.isEmpty, "a table was made again under a moving page") }
-            waiting = !vc.ahead.rest.isEmpty
+            if waiting { XCTAssertTrue(waits(vc), "a table was made again under a moving page") }
+            waiting = waits(vc)
             waited = waited || waiting
         }
         XCTAssertTrue(waited, "no table came in without its selection")
-        try await wait(for: "still waiting after the page stopped") { vc.ahead.rest.isEmpty }
+        try await wait(for: "still waiting after the page stopped") { !waits(vc) }
     }
 }

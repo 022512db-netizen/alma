@@ -275,14 +275,16 @@ struct LongReplyEnd: View {
     let personal: Bool
 
     var body: some View {
-        EndResourceCards(resources: message.endResources)
-            .padding(.leading, personal ? 4 : 0)
-        SkillExtractionCard(message: message)
-            .padding(.leading, personal ? 4 : 0)
-        ReactionChips(message: message, alignment: .leading)
-        if !personal, !message.isOptimistic, !(PersonalNotice(message.metadata.raw["personal"])?.isRoutineReply ?? false) {
-            ReplyTime(date: message.createdAt)
-                .padding(.top, -4)
+        BuiltLast {
+            EndResourceCards(resources: message.endResources)
+                .padding(.leading, personal ? 4 : 0)
+            SkillExtractionCard(message: message)
+                .padding(.leading, personal ? 4 : 0)
+            ReactionChips(message: message, alignment: .leading)
+            if !personal, !message.isOptimistic, !(PersonalNotice(message.metadata.raw["personal"])?.isRoutineReply ?? false) {
+                ReplyTime(date: message.createdAt)
+                    .padding(.top, -4)
+            }
         }
     }
 }

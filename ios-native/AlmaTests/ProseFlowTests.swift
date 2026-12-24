@@ -33,6 +33,24 @@ final class ProseFlowTests: XCTestCase {
         XCTAssertTrue(f.rows.allSatisfy { $0.show == .done })
     }
 
+    /// Every finished reply scrolled in has one of these: it does nothing.
+    func testAReplyThatStandsHasNoFlowUntilItGoesOn() {
+        let f = ProseFlow()
+        f.start(para, streaming: false, whole: true, native: true, typeSize: .large)
+        XCTAssertFalse(f.started)
+        XCTAssertTrue(f.rows.isEmpty)
+        // It goes on after all: what stood stands, and nothing comes in twice.
+        f.start(para, streaming: true, whole: true, native: true, typeSize: .large)
+        XCTAssertTrue(f.started)
+        XCTAssertEqual(f.out, para.count)
+        XCTAssertEqual(f.rows.map(\.block.text), [para])
+        // One that just arrived whole still flows in.
+        let g = ProseFlow()
+        g.start(para, streaming: false, whole: false, native: true, typeSize: .large)
+        XCTAssertTrue(g.started)
+        XCTAssertFalse(g.settled)
+    }
+
     func testTheFrontNeverGoesBackNorJumps() {
         var last = 0, biggest = 0
         _ = play(String(repeating: para, count: 6), chars: 12, every: 0.1) { f, _ in

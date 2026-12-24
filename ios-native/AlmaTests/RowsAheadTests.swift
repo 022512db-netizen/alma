@@ -304,10 +304,10 @@ final class RowsAheadTests: XCTestCase {
             for row in partial { cut[id(row)] = row }
             for cell in cv.visibleCells {
                 guard let row = row(cell), let ahead = cut[id(row)] else { continue }
-                XCTAssertTrue(isLong(row))
                 XCTAssertTrue(row.isWhole, "shown cut short")
                 if row !== ahead { again.insert(id(row)) }
-                met[id(row)] = cell.bounds.height
+                // A short one is cut too: what is under it comes last.
+                if isLong(row) { met[id(row)] = cell.bounds.height }
             }
         }
         let seen = "cut \(cut.keys.sorted()) met \(met.keys.sorted()) again \(again.sorted()) moved \(from - cv.contentOffset.y)"
@@ -329,11 +329,11 @@ final class RowsAheadTests: XCTestCase {
         scroll(cv, by: -300)
         var found = 0
         for _ in 0..<60 where found < 3 {
-            for _ in 0..<40 where !waiting(vc).contains(where: { !$0.isWhole }) {
+            for _ in 0..<40 where !waiting(vc).contains(where: { !$0.isWhole && isLong($0) }) {
                 scroll(cv, by: -10)
                 try await Task.sleep(for: .milliseconds(4))
             }
-            guard let early = waiting(vc).first(where: { !$0.isWhole }) else { continue }
+            guard let early = waiting(vc).first(where: { !$0.isWhole && isLong($0) }) else { continue }
             func cell() -> UICollectionViewCell? { cv.visibleCells.first { row($0) === early } }
             for _ in 0..<20 where cell() == nil && !early.spent { scroll(cv, by: -200) }
             let shown = try XCTUnwrap(cell(), "built again")
@@ -343,6 +343,89 @@ final class RowsAheadTests: XCTestCase {
             found += 1
         }
         XCTAssertEqual(found, 3)
+    }
+
+    /// What builds the rows asks the page which are on the screen, and does
+    /// not keep it for that.
+    func testAPageThatIsLeftIsLetGo() async throws {
+        weak var page: ChatCollectionViewController?
+        weak var list: ChatListCollectionView?
+        func visit() async throws {
+            let (_, vc, cv) = try await open(count: 40, wait: 1.5)
+            XCTAssertFalse(vc.ahead.rows.isEmpty)
+            page = vc
+            list = cv
+        }
+        try await visit()
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        for _ in 0..<50 where page != nil || list != nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNil(page)
+        XCTAssertNil(list)
+    }
+
+    /// The buttons under a reply are a slice of their own, after all of its
+    /// blocks, and there at once in a row its cell builds by itself.
+    func testWhatIsUnderAReplyIsItsLastSlice() throws {
+        // In a window, as rows built ahead are: out of one a hosting view
+        // does not hear that what it read has changed.
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.isHidden = false
+        self.window = window
+        func under(_ slices: RowSlices?) -> UIHostingController<some View> {
+            let host = UIHostingController(rootView: BuiltLast { Color.red.frame(width: 40, height: 40) }.environment(\.rowSlices, slices))
+            host.safeAreaRegions = []
+            host.view.frame = CGRect(x: 0, y: 0, width: 300, height: 1000)
+            window.addSubview(host.view)
+            return host
+        }
+        func height(_ host: UIHostingController<some View>) -> CGFloat {
+            // As RowsAhead draws a row that has grown.
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            return host.sizeThatFits(in: CGSize(width: 300, height: 1000)).height
+        }
+        XCTAssertEqual(height(under(nil)), 40)
+
+        let blocks = MarkdownSplitter.split("# One\n\nTwo\n\n- Three")
+        XCTAssertEqual(blocks.count, 3)
+        let slices = RowSlices(), host = under(slices)
+        XCTAssertEqual(slices.head(blocks).count, 0)
+        XCTAssertEqual(height(host), 0)
+        for n in 1...3 {
+            slices.grow()
+            XCTAssertEqual(slices.head(blocks).count, n)
+            XCTAssertEqual(height(host), 0, "after \(n)")
+            XCTAssertFalse(slices.isWhole, "after \(n)")
+        }
+        slices.grow()
+        XCTAssertTrue(slices.isWhole)
+        XCTAssertEqual(height(host), 40)
+
+        // A reply of one block is there from the first, what is under it not.
+        let short = RowSlices(), shortHost = under(short)
+        XCTAssertEqual(short.head(Array(blocks.prefix(1))).count, 1)
+        XCTAssertEqual(height(shortHost), 0)
+        XCTAssertFalse(short.isWhole)
+        short.grow()
+        XCTAssertTrue(short.isWhole)
+        XCTAssertEqual(height(shortHost), 40)
+
+        // The page got there first.
+        let early = RowSlices(), earlyHost = under(early)
+        XCTAssertEqual(early.head(blocks).count, 0)
+        XCTAssertEqual(height(earlyHost), 0)
+        early.finish()
+        XCTAssertTrue(early.isWhole)
+        XCTAssertEqual(early.head(blocks).count, 3)
+        XCTAssertEqual(height(earlyHost), 40)
+
+        // Nothing under it: whole with its last block.
+        let bare = RowSlices()
+        _ = bare.head(blocks)
+        for _ in 1...3 { bare.grow() }
+        XCTAssertTrue(bare.isWhole)
     }
 
     /// A row goes with the cell it was in: a scroll through the whole chat
@@ -429,6 +512,13 @@ final class RowsAheadTests: XCTestCase {
     /// once it is shown: its cell is as high as it is by then.
     func testACellIsAsHighAsItsRowHasBecome() async throws {
         let (_, vc, cv) = try await open()
+        // All of them, on a busy machine too.
+        var there = -1
+        for _ in 0..<40 where waiting(vc).count != there || waiting(vc).contains(where: { !$0.isReady }) {
+            there = waiting(vc).count
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        XCTAssertGreaterThan(there, 1)
         // The farthest: the list may have a cell for the nearest already.
         let i = try XCTUnwrap(vc.appliedItems.firstIndex { vc.ahead.rows[$0]?.content.superview === vc.ahead.room })
         let old = try XCTUnwrap(vc.ahead.rows[vc.appliedItems[i]])

@@ -43,8 +43,12 @@ final class RowsAhead {
     /// Where the page was when there was nothing left to build.
     private var doneAt: CGFloat?
 
-    func attach(to page: UIView, list: UIScrollView) {
+    /// The rows on the screen.
+    private var shown: () -> Set<AnyHashable> = { [] }
+
+    func attach(to page: UIView, list: UIScrollView, shown: @escaping () -> Set<AnyHashable>) {
         room.list = list
+        self.shown = shown
         page.addSubview(room)
         // Not `wake`: a row made with a table in it would put off the next.
         rest.asked = { [weak self] in self?.comeBy(after: Self.still) }
@@ -103,15 +107,23 @@ final class RowsAhead {
         if wait > 0.001 { return fire(after: wait) }
         // A frame between two rows, for whatever else is waiting.
         // Between two slices of one row, less: there are several to it.
-        if step?(false) == true { return fire(after: rows.values.contains { !$0.isWhole } ? 1.0 / 120 : 1.0 / 40) }
+        if step?(false) == true { return fire(after: rows.values.contains { !$0.isReady } ? 1.0 / 120 : 1.0 / 40) }
         // The rows come first: the page may move on any moment. Not under a
         // finger, which may be about to move it.
         if !rest.isEmpty {
             if room.list?.isTracking == true { return fire(after: 0.1) }
-            rest.next()
-            return fire(after: 1.0 / 40)
+            // Only on the screen. A row that waits here, or in a cell that
+            // has left, may never be seen.
+            let shown = shown()
+            if rest.next(shown: shown.contains) { return fire(after: 1.0 / 40) }
         }
         due = false
+    }
+
+    /// Whether something on the screen still waits for the page to be still.
+    var restIsWaiting: Bool {
+        let shown = shown()
+        return rest.waits(shown: shown.contains)
     }
 
     /// Opens at the end again.
@@ -136,7 +148,12 @@ final class RowsAhead {
         list(row)
         row.content.translatesAutoresizingMaskIntoConstraints = true
         room.addSubview(row.content)
-        measure(row, width: width)
+        row.isMeasured = false
+        guard row.slices != nil else { return measure(row, width: width) }
+        // Built and measured at once it takes as long as two slices do: laid
+        // out as high as the page now, measured by a later step.
+        row.content.frame = CGRect(x: 0, y: 0, width: width, height: room.list?.bounds.height ?? 0)
+        row.content.layoutIfNeeded()
     }
 
     private func measure(_ row: BuiltRow, width: CGFloat) {
@@ -144,6 +161,7 @@ final class RowsAhead {
             CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
         row.content.frame = CGRect(x: 0, y: 0, width: width, height: size.height)
         row.content.layoutIfNeeded()
+        row.isMeasured = true
     }
 
     private func draw(_ row: BuiltRow) {
@@ -197,7 +215,7 @@ final class RowsAhead {
             }
             guard let row = row(at) else { continue }
             keep.insert(row.item)
-            if row.content.superview !== room || !row.isWhole {
+            if row.content.superview !== room || !row.isReady {
                 // New, or in a cell the page does not show: one the list
                 // made ahead, one it has left. Out of the window it would
                 // be drawn when it is shown.
@@ -209,12 +227,16 @@ final class RowsAhead {
         self.keep(only: keep)
         guard let next else { return false }
         if next.content.superview === room {
-            next.slices?.grow()
-            // How high it is, only once it is all there: the row's own
-            // layout does not go by the height it is given. Drawn first: a
-            // view asked before says how high it was.
-            draw(next)
-            if next.isWhole { measure(next, width: width) }
+            if next.isWhole {
+                // How high it is, only once it is all there: the row's own
+                // layout does not go by the height it is given. A step after
+                // it was drawn: a view asked before says how high it was,
+                // and the two do not fit in what one frame leaves over.
+                measure(next, width: width)
+            } else {
+                next.slices?.grow()
+                draw(next)
+            }
         } else {
             add(next, width: width)
         }
@@ -228,13 +250,15 @@ final class RowsAhead {
     /// showed until now, as cells do, which is quicker than a new view.
     func rowToShow(_ item: AnyHashable, in cell: UICollectionViewCell, isCurrent: (BuiltRow) -> Bool, make: (BuiltRow?) -> BuiltRow?) -> BuiltRow? {
         if let row = rows[item], isCurrent(row) {
-            let whole = row.isWhole
+            let ready = row.isReady
             row.slices?.finish()
             // The page got here first: the rest of it now.
-            if !whole, row.content.superview === room {
+            if !ready, row.content.superview === room {
                 draw(row)
                 measure(row, width: row.content.bounds.width)
             }
+            // What it left until it is seen.
+            if !rest.isEmpty { comeBy(after: Self.still) }
             return row
         }
         letGo(item)
@@ -292,11 +316,16 @@ final class RowSlices {
     @ObservationIgnored private var there = 0
     /// The longest reply in the row, in blocks, once it is laid out.
     @ObservationIgnored private var most = 0
+    /// Something comes under the replies (BuiltLast).
+    @ObservationIgnored private var hasEnd = false
     /// Read by a reply that is cut short, and by no other: a row that is
     /// whole is not drawn again to hear so.
     private var grown = 0
 
-    var isWhole: Bool { most < 2 || there >= most }
+    /// How many slices the replies are: one that is a single block is there
+    /// from the first.
+    private var blocks: Int { most < 2 ? 0 : most }
+    var isWhole: Bool { there >= blocks + (hasEnd ? 1 : 0) }
 
     /// What is there of a reply's blocks.
     func head(_ all: [MarkdownBlock]) -> [MarkdownBlock] {
@@ -305,6 +334,15 @@ final class RowSlices {
         guard all.count > max(there, 1) else { return all }
         _ = grown
         return Array(all.prefix(there))
+    }
+
+    /// Whether what comes under the replies is there: a slice of its own,
+    /// after all of them.
+    func end() -> Bool {
+        hasEnd = true
+        if there > blocks { return true }
+        _ = grown
+        return false
     }
 
     func grow() {
@@ -324,6 +362,17 @@ extension EnvironmentValues {
     @Entry var rowSlices: RowSlices?
 }
 
+/// What comes under a row's replies. Its buttons take as long to build as a
+/// block of a reply does: in a row built ahead they are a slice of their own.
+struct BuiltLast<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.rowSlices) private var slices
+
+    var body: some View {
+        if slices?.end() ?? true { content }
+    }
+}
+
 /// A row of the conversation, built.
 @MainActor
 final class BuiltRow {
@@ -337,10 +386,15 @@ final class BuiltRow {
     var cellLeft: ((BuiltRow) -> Void)?
     /// Its view shows another row by now.
     private(set) var spent = false
-    var height: CGFloat { content.bounds.height }
+    /// None until it is measured: how far ahead the page has rows goes by it.
+    var height: CGFloat { isMeasured ? content.bounds.height : 0 }
+    /// Laid out as high as it is. One a cell built by itself is by the list.
+    fileprivate(set) var isMeasured = true
     /// How much of its replies is there, for one built a slice at a time.
     let slices: RowSlices?
     var isWhole: Bool { slices?.isWhole ?? true }
+    /// Nothing is left to do before a cell shows it.
+    var isReady: Bool { isWhole && isMeasured }
 
     init(item: AnyHashable, box: AnyObject, content: UIView & UIContentView, slices: RowSlices? = nil) {
         self.item = item

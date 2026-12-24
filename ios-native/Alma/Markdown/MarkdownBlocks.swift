@@ -681,20 +681,32 @@ private struct MarkdownBlockRow: View, Equatable {
         case .prose:
             // Chat/LiveTranslate.swift: its translation under it or
             // in its place, in the chats that ask for it.
+            let linked = MarkdownCache.hasLink(block.text)
             LiveProse(text: block.text, live: live) {
                 if let prose {
                     ProseBlockView(live: prose)
                 } else {
-                    Markdown(MarkdownCache.content(block.text, store: !live))
-                        .markdownTheme(.alma(typeSize))
-                        .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
-                        .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
-                        // Per block, not on the stack: selection turns its
-                        // host into one backing layer, and a long reply is
-                        // taller than a layer can be (16384 px, ~5400 pt at
-                        // 3x), so everything past that drew as blank.
-                        .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(block.text)))
-                        .modifier(StreamTail(tail: tail))
+                    SwiftUI.Group {
+                        if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize) {
+                            if linked {
+                                PlainProseView(prose: prose).transition(.identity)
+                            } else {
+                                PlainProseView(prose: prose).modifier(SelectableOnceStill()).transition(.identity)
+                            }
+                        } else {
+                            Markdown(MarkdownCache.content(block.text, store: !live))
+                                .markdownTheme(.alma(typeSize))
+                                .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
+                                .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
+                                .modifier(StreamTail(tail: tail))
+                                .transition(.identity)
+                        }
+                    }
+                    // Per block, not on the stack: selection turns its
+                    // host into one backing layer, and a long reply is
+                    // taller than a layer can be (16384 px, ~5400 pt at
+                    // 3x), so everything past that drew as blank.
+                    .modifier(SelectableUnlessLinked(linked: linked))
                 }
             }
         }

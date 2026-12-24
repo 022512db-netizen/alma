@@ -54,12 +54,13 @@ final class PlainTable {
 
     @MainActor private static func make(_ markdown: String, typeSize: DynamicTypeSize) -> PlainTable? {
         guard let model = MarkdownTableModel.parse(markdown) else { return nil }
-        let look = Look(typeSize)
+        let size = typeSize.markdownBody * 15 / 17
         var rows: [[AttributedString]] = []
         for (r, row) in model.allRows.enumerated() {
+            let look = PlainLook(size: size, strong: r == 0)
             var cells: [AttributedString] = []
             for cell in row {
-                guard let text = look.text(cell, header: r == 0) else { return nil }
+                guard let text = text(cell, look: look) else { return nil }
                 cells.append(text)
             }
             rows.append(cells)
@@ -67,58 +68,17 @@ final class PlainTable {
         return PlainTable(alignments: model.alignments, rows: rows)
     }
 
-    /// The look of a cell's text: Theme.alma's `tableCell`, `code` and `link`.
-    @MainActor private struct Look {
-        private let size: CGFloat
-
-        init(_ typeSize: DynamicTypeSize) { size = typeSize.markdownBody }
-
-        /// Nil for a cell with more than text in it.
-        func text(_ cell: String, header: Bool) -> AttributedString? {
-            guard cell.contains(where: { "\\*_`[]<>&~!\n".contains($0) }) else {
-                var out = AttributedString(cell)
-                out.font = font(header: header, [])
-                return out
-            }
-            guard var out = try? AttributedString(markdown: cell, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return nil }
-            for run in out.runs {
-                var intent = run.inlinePresentationIntent ?? []
-                guard run.imageURL == nil, intent.isDisjoint(with: [.inlineHTML, .blockHTML, .lineBreak, .softBreak]) else { return nil }
-                // Foundation forgets the code in a link's words. An address
-                // Alma made a link from code is known by its words; any other
-                // link in a cell with code in it may be one: MarkdownUI's.
-                if let url = run.link, !intent.contains(.code) {
-                    let words = String(out[run.range].characters), address = url.absoluteString
-                    if CodeURL.isMade(url), words == address || "http://" + words == address {
-                        intent.insert(.code)
-                    } else if cell.contains("`") {
-                        return nil
-                    }
-                }
-                out[run.range].font = font(header: header, intent)
-                if intent.contains(.strikethrough) { out[run.range].strikethroughStyle = .single }
-                if let url = run.link {
-                    out[run.range].foregroundColor = Theme.accent
-                    if intent.contains(.code), CodeURL.isMade(url) {
-                        out[run.range].foregroundColor = Theme.Text.primary
-                        out[run.range].underlineStyle = Text.LineStyle(pattern: .solid, color: Theme.Text.secondary.opacity(0.5))
-                    }
-                }
-                if intent.contains(.code) { out[run.range].backgroundColor = Theme.Surface.inlineCode }
-                // Said in full above: read once more it would add to it.
-                out[run.range].inlinePresentationIntent = nil
-            }
+    /// A cell's text, as Theme.alma's `tableCell` has it. Nil for a cell with
+    /// more than text in it.
+    @MainActor private static func text(_ cell: String, look: PlainLook) -> AttributedString? {
+        guard cell.contains(where: { "\\*_`[]<>&~!\n".contains($0) }) else {
+            var out = AttributedString(cell)
+            out.font = look.font([])
             return out
         }
-
-        private func font(header: Bool, _ intent: InlinePresentationIntent) -> Font {
-            let code = intent.contains(.code)
-            var font = Font.system(size: round(size * (code ? 15.0 / 17 * 0.9 : 15.0 / 17)))
-            if code { font = font.monospaced() }
-            if header || intent.contains(.stronglyEmphasized) { font = font.weight(.semibold) }
-            if intent.contains(.emphasized) { font = font.italic() }
-            return font
-        }
+        guard var out = try? AttributedString(markdown: cell, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)),
+              look.style(&out, marksInLinks: PlainProse.hasMarkInLink(cell), breaks: false) else { return nil }
+        return out
     }
 }
 

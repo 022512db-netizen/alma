@@ -269,7 +269,7 @@ private struct AgentRowContent: View {
                     .equatable()
                     .background { impact }
                 if payload.stocking { ChristmasStocking() }
-                if let end { AgentTurnFooter(end: end) }
+                if let end { BuiltLast { AgentTurnFooter(end: end) } }
                 if let restarted { AgentRestartLine(at: restarted) }
             }
         case .sending(let item):
@@ -514,7 +514,10 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             cv.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
         }
 
-        ahead.attach(to: view, list: cv)
+        ahead.attach(to: view, list: cv) { [weak self, weak cv] in
+            guard let self, let cv, let source = self.dataSource else { return [] }
+            return Set(cv.indexPathsForVisibleItems.compactMap { source.itemIdentifier(for: $0) })
+        }
         ahead.step = { [weak self] moving in self?.buildAhead(moving: moving) ?? false }
         for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
@@ -729,7 +732,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private func configuration(of box: AgentRowBox) -> some UIContentConfiguration {
         UIHostingConfiguration {
             AgentRowHost(box: box, rippleBox: rippleBox, folds: folds) { [weak self] in self?.onLoadEarlier?() }
-                .environment(\.pageRest, ahead.rest)
+                .environment(\.pageRest, ahead.rest.row(box.payload.id))
         }
         .margins(.all, 0)
     }

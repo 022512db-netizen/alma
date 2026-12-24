@@ -88,7 +88,7 @@ final class PlainTableTests: XCTestCase {
     func testAndAtOtherTextSizes() { for size in [DynamicTypeSize.xSmall, .medium, .xLarge, .accessibility1] { same(size) } }
 
     func testTablesWithMoreThanTextAreLeftToMarkdownUI() {
-        for cell in ["![a](https://alma.now/a.png)", "$x^2$", "https://alma.now", "[docs](https://alma.now/docs)", "see [`Row.swift`](https://alma.now/r)"] {
+        for cell in ["![a](https://alma.now/a.png)", "$x^2$", "https://alma.now", "[docs](https://alma.now/docs)", "see [`Row.swift`](https://alma.now/r)", "see [**all** of it](mailto:hi@alma.now)"] {
             let rendered = MarkdownCache.content("| a |\n| --- |\n| \(cell) |", store: false).renderMarkdown()
             XCTAssertNil(PlainTable.read(rendered, typeSize: .large).table, rendered)
         }

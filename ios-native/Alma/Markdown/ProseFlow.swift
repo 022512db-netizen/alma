@@ -134,6 +134,8 @@ final class ProseFlow {
         var prose: ProseLive? { if case .live(let live) = show { live } else { nil } }
     }
 
+    /// It has had a text.
+    var started: Bool { text != nil }
     /// The blocks out so far.
     private(set) var rows: [Row] = []
     /// All of it is out and nothing more comes.
@@ -426,8 +428,10 @@ struct FlowingMarkdown: View {
         let native = find == nil && !(translatable && LiveTranslator.shared.active)
         let given = Given(text: text, streaming: streaming, native: native, typeSize: typeSize)
         let _ = flow.start(text, streaming: streaming, whole: !fromStart, native: native, typeSize: typeSize)
-        MarkdownText(text: text, streaming: !flow.settled, flow: flow.settled ? nil : flow)
+        let flows = flow.started && !flow.settled
+        MarkdownText(text: text, streaming: flows, flow: flows ? flow : nil)
             .onChange(of: given) { _, g in
+                guard flow.started else { return }
                 flow.set(g.text, streaming: g.streaming, whole: false, native: g.native, typeSize: g.typeSize)
             }
             .onAppear { flow.appear(true) }
@@ -437,9 +441,10 @@ struct FlowingMarkdown: View {
 
 extension ProseFlow {
     /// The first text, given while the view is first drawn so that frame
-    /// has it.
+    /// has it. A reply that stands is not split and read here for nothing,
+    /// in the frame it scrolls in: it has a flow once more of it comes.
     func start(_ text: String, streaming: Bool, whole: Bool, native: Bool, typeSize: DynamicTypeSize) {
-        guard self.text == nil else { return }
+        guard !started, streaming || !whole else { return }
         set(text, streaming: streaming, whole: whole, native: native, typeSize: typeSize)
     }
 }
