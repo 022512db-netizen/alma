@@ -12,6 +12,9 @@ import Foundation
 enum StreamPacer {
     /// The usual pace of a streaming reply's redraws.
     static let normal: TimeInterval = 0.033
+    /// The pace when the text is let out between redraws (ProseFlow): they
+    /// need not come as often as it moves.
+    static let flowing: TimeInterval = 0.1
     /// The pace while the user types or the main thread is loaded.
     static let held: TimeInterval = 0.25
 
@@ -26,7 +29,7 @@ enum StreamPacer {
     }
 
     /// How long a streaming reply waits between redraws now.
-    static var interval: TimeInterval { holding ? held : normal }
+    static var interval: TimeInterval { holding ? held : ProseFlow.enabled && !PlainEffects.now ? flowing : normal }
 
     /// Redraw sparingly and show the reply as it is, without the fade-in.
     static var holding: Bool {

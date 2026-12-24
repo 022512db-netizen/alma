@@ -22,6 +22,10 @@ packages:
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     from: "2.4.1"
+  # MarkdownUI's own parser, for the reply being written (ProseDoc).
+  swift-cmark:
+    url: https://github.com/swiftlang/swift-cmark
+    from: "0.4.0"
   Highlightr:
     url: https://github.com/raspu/Highlightr
     from: "2.2.1"
@@ -76,6 +80,10 @@ targets:
       - target: AlmaWidgets
       - target: AlmaShare
       - package: MarkdownUI
+      - package: swift-cmark
+        product: cmark-gfm
+      - package: swift-cmark
+        product: cmark-gfm-extensions
       - package: Highlightr
       - package: SwiftMath
       - package: WebRTC

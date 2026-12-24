@@ -29,6 +29,9 @@ struct PlainEffects: DynamicProperty {
     init() {}
 
     @MainActor var wrappedValue: Bool { reduceMotion || !EffectsPrefs.shared.visualEffects }
+
+    /// The same outside a view.
+    @MainActor static var now: Bool { UIAccessibility.isReduceMotionEnabled || !EffectsPrefs.shared.visualEffects }
 }
 
 /// Settings → Appearance → Chat water: the chat's water alone (the send

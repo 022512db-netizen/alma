@@ -19,9 +19,15 @@ struct RevealMarkdown: View {
         self.fromStart = fromStart
     }
 
+    @PlainEffects private var plain
+
     var body: some View {
-        Reveal(text: text, streaming: streaming, fromStart: fromStart) { shown, live, tail in
-            MarkdownText(text: shown, streaming: live, tail: tail)
+        if ProseFlow.enabled, !plain {
+            FlowingMarkdown(text: text, streaming: streaming, fromStart: fromStart)
+        } else {
+            Reveal(text: text, streaming: streaming, fromStart: fromStart) { shown, live, tail in
+                MarkdownText(text: shown, streaming: live, tail: tail)
+            }
         }
     }
 }
@@ -96,6 +102,9 @@ struct Reveal<Content: View>: View {
                         cachedUTF8: utf8Count
                     )
                 }
+                #if DEBUG
+                let _ = DevPerf.reveal(settled ? charCount : shown.count)
+                #endif
                 content(shown, streaming || !settled,
                         settled || hold ? 0 : RevealMarkdown.tail(pace, streaming: streaming, at: ctx.date))
             }

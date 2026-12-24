@@ -565,13 +565,17 @@ enum MarkdownCache {
         return value
     }
 
+    /// A prose block's text as the parser gets it.
+    static func rewritten(_ block: String) -> String {
+        WebLinks.decorate(CodeURL.linkCode(CJKStrong.rescue(WinPaths.protect(InlineHTML.rewrite(block)))))
+    }
+
     /// One prose block, rewritten and parsed. `store: false` for the block
     /// still being streamed into, which will not be asked for again.
     static func content(_ block: String, store: Bool = true) -> MarkdownContent {
         let key = block as NSString
         if let hit = contents.object(forKey: key) { return hit.value }
-        let rewritten = WebLinks.decorate(CodeURL.linkCode(CJKStrong.rescue(WinPaths.protect(InlineHTML.rewrite(block)))))
-        let value = MarkdownInlineImages.content(rewritten)
+        let value = MarkdownInlineImages.content(rewritten(block))
         if store { contents.setObject(Content(value), forKey: key) }
         return value
     }
@@ -585,11 +589,13 @@ struct MarkdownText: View, Equatable {
     /// How many characters at the end of the block being written are still
     /// fading in (RevealMarkdown); none is plain.
     var tail: Double = 0
+    /// Lets the text out a block and a character at a time (ProseFlow).
+    var flow: ProseFlow?
     @Environment(\.longReplyRows) private var continued
     @Environment(\.rowSlices) private var slices
 
     // The text size comes in by the environment, which redraws it anyway.
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.streaming == b.streaming && a.tail == b.tail }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.streaming == b.streaming && a.tail == b.tail && a.flow === b.flow }
 
     var body: some View {
         // A reply of tens of thousands of characters shows its head here and
@@ -616,16 +622,25 @@ struct MarkdownText: View, Equatable {
     }
 
     private var blocksView: some View {
-        let all = MarkdownCache.blocks(text, streaming: streaming)
-        // Built ahead of the page, a block at a time (RowsAhead).
-        let blocks = slices?.head(all) ?? all
-        return VStack(alignment: .leading, spacing: 10) {
-            ForEach(blocks) { block in
-                let live = streaming && block.id == all.count - 1
-                MarkdownBlockRow(block: block, live: live, tail: live ? tail : 0).equatable()
+        VStack(alignment: .leading, spacing: 10) {
+            // One view for a row however it shows, so it keeps its state
+            // from being written to written.
+            ForEach(rows) { row in
+                MarkdownBlockRow(block: row.shown, live: !row.written, tail: row.tail, prose: row.prose).equatable()
             }
         }
         .modifier(LoopbackOpensOnComputer())
+    }
+
+    private var rows: [ProseFlow.Row] {
+        if let flow { return flow.rows }
+        let all = MarkdownCache.blocks(text, streaming: streaming)
+        // Built ahead of the page, a block at a time (RowsAhead).
+        let blocks = slices?.head(all) ?? all
+        return blocks.map {
+            let live = streaming && $0.id == all.count - 1
+            return ProseFlow.Row(block: $0, show: live ? .cut($0.text, tail: tail) : .done, written: !live)
+        }
     }
 }
 
@@ -638,9 +653,14 @@ private struct MarkdownBlockRow: View, Equatable {
     let block: MarkdownBlock
     let live: Bool
     let tail: Double
+    /// Drawn by us while it is written (ProseFlow).
+    var prose: ProseLive?
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.block == b.block && a.live == b.live && a.tail == b.tail }
+    // A live block follows its own text (ProseLive.version).
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.prose === b.prose && a.live == b.live && a.tail == b.tail && (a.prose != nil || a.block == b.block)
+    }
 
     var body: some View {
         switch block.kind {
@@ -662,16 +682,20 @@ private struct MarkdownBlockRow: View, Equatable {
             // Chat/LiveTranslate.swift: its translation under it or
             // in its place, in the chats that ask for it.
             LiveProse(text: block.text, live: live) {
-                Markdown(MarkdownCache.content(block.text, store: !live))
-                    .markdownTheme(.alma(typeSize))
-                    .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
-                    .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
-                    // Per block, not on the stack: selection turns its
-                    // host into one backing layer, and a long reply is
-                    // taller than a layer can be (16384 px, ~5400 pt at
-                    // 3x), so everything past that drew as blank.
-                    .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(block.text)))
-                    .modifier(StreamTail(tail: tail))
+                if let prose {
+                    ProseBlockView(live: prose)
+                } else {
+                    Markdown(MarkdownCache.content(block.text, store: !live))
+                        .markdownTheme(.alma(typeSize))
+                        .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
+                        .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
+                        // Per block, not on the stack: selection turns its
+                        // host into one backing layer, and a long reply is
+                        // taller than a layer can be (16384 px, ~5400 pt at
+                        // 3x), so everything past that drew as blank.
+                        .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(block.text)))
+                        .modifier(StreamTail(tail: tail))
+                }
             }
         }
     }
