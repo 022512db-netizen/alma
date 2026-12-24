@@ -694,6 +694,12 @@ struct AgentPickerState: Equatable {
         }
     }
 
+    /// Whether `/model` by itself opens Alma's list: Codex and agy show
+    /// theirs on the terminal only, and Alma's own holds the same models.
+    static func opensPicker(_ message: String, agent: String?) -> Bool {
+        (agent == "codex" || agent == "agy") && message.trimmingCharacters(in: .whitespacesAndNewlines) == "/model"
+    }
+
     /// The mid-chat slash command to switch models for `agent`.
     static func modelCommand(agent: String, id: String?, custom: Bool) -> String? {
         let a = agent.lowercased()

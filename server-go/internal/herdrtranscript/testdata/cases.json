@@ -925,6 +925,18 @@
    "format": "codex"
   },
   {
+   "name": "codex-settings-switched/settings",
+   "op": "settings",
+   "file": "codex-settings-switched.jsonl",
+   "format": "codex"
+  },
+  {
+   "name": "codex-settings-switched-turn/settings",
+   "op": "settings",
+   "file": "codex-settings-switched-turn.jsonl",
+   "format": "codex"
+  },
+  {
    "name": "omp/from-0",
    "op": "from",
    "file": "omp.jsonl",

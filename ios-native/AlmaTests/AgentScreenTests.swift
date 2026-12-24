@@ -894,6 +894,110 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(pane(#","agent":"codex""#)?.commandOpensScreen("/model"), true)
     }
 
+    /// Alma's picker sends Codex the model by name, and Codex switches at
+    /// once: the chat flipped to the terminal for it (X: @Tomyu_2034).
+    func testCodexModelSwitchStaysInChat() throws {
+        let codex = try XCTUnwrap(pane(#","agent":"codex","agent_session":{"agent":"codex","kind":"id","value":"s1"}"#))
+        let picked = try XCTUnwrap(AgentPickerState.modelCommand(agent: "codex", id: "gpt-5.5", custom: false))
+        let level = try XCTUnwrap(AgentPickerState.effortCommand(agent: "codex", level: "high", currentModel: "gpt-5.5"))
+        let bareLevel = try XCTUnwrap(AgentPickerState.effortCommand(agent: "codex", level: "low", currentModel: nil))
+        for m in [picked, level, bareLevel, " /model gpt-5.5"] {
+            XCTAssertTrue(codex.commandShowsOnScreen(m), m)
+            XCTAssertFalse(codex.commandOpensScreen(m), m)
+        }
+        for m in ["/model", "/model ", "/models x", "/review", "/status"] { XCTAssertTrue(codex.commandOpensScreen(m), m) }
+        // By itself it opens Alma's list, as agy's does; elsewhere it is the agent's own.
+        for a in ["codex", "agy"] { XCTAssertTrue(AgentPickerState.opensPicker(" /model ", agent: a), a) }
+        XCTAssertFalse(AgentPickerState.opensPicker("/model gpt-5.5", agent: "codex"))
+        for a in ["claude", "pi", "omp", "grok", nil] { XCTAssertFalse(AgentPickerState.opensPicker("/model", agent: a), a ?? "nil") }
+    }
+
+    /// Codex 0.180's own screen, 60 columns wide, after each of the
+    /// commands: its answer is read there, a wrapped one whole.
+    func testCodexAnswersToModelSwitch() {
+        let fresh = """
+          /model - choose what model and reasoning effort to use
+          /review - review any changes and find issues
+
+        › Ask Codex to do anything
+
+          GPT-6 Sol medium · ~/proj
+        """
+        let changed = """
+        • Model changed to gpt-5.5 medium for this session only
+
+        › Ask Codex to do anything
+        """
+        let unknown = """
+        • Model changed to gpt-5.5 medium for this session only
+
+        ■ Model 'no-such-model' is unavailable. Use /model to see
+        available models.
+
+        › Ask Codex to do anything
+        """
+        let argument = """
+        ■ Model 'no-such-model' is unavailable. Use /model to see
+        available models.
+
+        ■ Unexpected argument 'high'. Use '--reasoning=<level>' or
+        '--speed=<tier>'.
+
+        › Ask Codex to do anything
+        """
+        let interrupted = changed + "\n■ Conversation interrupted - use /feedback if something went\nwrong\n"
+        XCTAssertEqual(CodexModelSwitch.answers(on: fresh), [])
+        XCTAssertEqual(CodexModelSwitch.answer(before: fresh, after: changed), .changed("Model changed to gpt-5.5 medium for this session only"))
+        XCTAssertEqual(CodexModelSwitch.answer(before: changed, after: unknown),
+                       .refused("Model 'no-such-model' is unavailable. Use /model to see available models."))
+        // The first notice has scrolled away by now.
+        XCTAssertEqual(CodexModelSwitch.answer(before: unknown, after: argument),
+                       .refused("Unexpected argument 'high'. Use '--reasoning=<level>' or '--speed=<tier>'."))
+        XCTAssertNil(CodexModelSwitch.answer(before: unknown, after: unknown))
+        XCTAssertNil(CodexModelSwitch.answer(before: changed, after: interrupted))
+        // The same refusal once more is a new one.
+        let twice = unknown.replacingOccurrences(of: "› Ask", with: "■ Model 'no-such-model' is unavailable. Use /model to see\navailable models.\n\n› Ask")
+        XCTAssertEqual(CodexModelSwitch.answer(before: unknown, after: twice),
+                       .refused("Model 'no-such-model' is unavailable. Use /model to see available models."))
+    }
+
+    @MainActor func testCodexRefusalWaitsForItsWords() async {
+        let before = "› Ask Codex to do anything"
+        let refused = "■ Unexpected argument 'high'. Use '--reasoning=<level>'.\n\n" + before
+        let changed = "• Model changed to gpt-5.5 high\n\n" + before
+        func ask(_ screens: [String?]) async -> (String?, Int) {
+            var looks = 0
+            let words = await CodexModelSwitch.refusal(before: before, every: .milliseconds(1), looks: 4) {
+                defer { looks += 1 }
+                return screens[min(looks, screens.count - 1)]
+            }
+            return (words, looks)
+        }
+        var got = await ask([before, nil, refused])
+        XCTAssertEqual(got.0, "Unexpected argument 'high'. Use '--reasoning=<level>'.")
+        XCTAssertEqual(got.1, 3)
+        got = await ask([changed, refused])
+        XCTAssertNil(got.0)
+        XCTAssertEqual(got.1, 1)
+        got = await ask([before])
+        XCTAssertNil(got.0)
+        XCTAssertEqual(got.1, 4)
+    }
+
+    /// A refused switch leaves the model as it was, and only what was
+    /// assumed: a newer reading stays.
+    @MainActor func testRefusedSwitchIsTakenBack() {
+        let chat = AgentChatModel(paneID: "w1:p1")
+        chat.assume(model: "gpt-6-sol", effort: "medium")
+        let before = chat.settings
+        chat.assume(model: "gpt-5.5")
+        let assumed = chat.settings
+        chat.assume(effort: "high")
+        chat.takeBack(assumed, to: before)
+        XCTAssertEqual(chat.settings.model, "gpt-6-sol")
+        XCTAssertEqual(chat.settings.effort, "high")
+    }
+
     /// Devin's CLI is in the new-tab menu with its mark, and opens as its
     /// terminal: Alma reads no transcript of it (X: @deyun_ma).
     func testDevinIsKnownByName() {

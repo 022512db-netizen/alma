@@ -3027,7 +3027,10 @@ private struct AgentSnoozeRecoveryBar: View {
         Task {
             defer { busy = false }
             do {
+                let screen = await agents.screenBeforeSwitch(pane, cmd)
                 _ = try await agents.prompt(pane, cmd)
+                // Refused: on the same model it would only hit the limit again.
+                if await agents.codexRefusal(pane, since: screen) != nil { return }
                 if let id, !custom {
                     chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:]))
                 }
@@ -4449,6 +4452,8 @@ private struct AgentComposer: View, Equatable {
 
     @State private var text = ""
     @State private var draftFocus = 0
+    /// Bumped to open the model list (a bare `/model` was sent).
+    @State private var modelRequest = 0
     /// Where the field's words are, for the send's flight (SendFlight).
     @State private var wordsOrigin = SendFlightOrigin()
     @State private var picks: [PhotosPickerItem] = []
@@ -4719,7 +4724,7 @@ private struct AgentComposer: View, Equatable {
                 if !moreItems.isEmpty { AgentMoreButton { moreItems } }
                 if let picker = modelPicker {
                     if !picker.efforts.isEmpty { AgentEffortButton(state: picker) { switchEffort($0) } }
-                    AgentModelButton(state: picker, onModel: switchModel)
+                    AgentModelButton(state: picker, onModel: switchModel, request: modelRequest)
                 } else if chat?.settings.model != nil || quickCommands.contains("model") {
                     AgentOwnModelButton(model: chat?.settings.model,
                                         onSwitch: quickCommands.contains("model") ? { pick("/model") } : nil)
@@ -4950,9 +4955,10 @@ private struct AgentComposer: View, Equatable {
     private func switchModel(_ id: String?, custom: Bool) {
         let agent = pane.agent ?? "claude"
         guard let cmd = AgentPickerState.modelCommand(agent: agent, id: id, custom: custom) else { return }
-        pick(cmd)
-        if !custom, let id, id != "default" {
-            chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:]))
+        pick(cmd) {
+            if !custom, let id, id != "default" {
+                $0.assume(model: AgentPickerState.assumed(id, aliases: $0.settings.aliases))
+            }
         }
     }
 
@@ -4961,8 +4967,7 @@ private struct AgentComposer: View, Equatable {
         let agent = pane.agent ?? "claude"
         let cur = chat?.settings.current ?? launch?.current?.model
         guard let cmd = AgentPickerState.effortCommand(agent: agent, level: level, currentModel: cur) else { return }
-        pick(cmd)
-        chat?.assume(effort: level ?? "auto")
+        pick(cmd) { $0.assume(effort: level ?? "auto") }
     }
 
     private var shipButton: some View {
@@ -5262,6 +5267,14 @@ private struct AgentComposer: View, Equatable {
             calls.rewind()
             return
         }
+        if attachments.isEmpty, quotes.wrappedValue.isEmpty, modelPicker?.showsModel == true,
+           AgentPickerState.opensPicker(text, agent: pane.agent) {
+            // Alma's own list, not the picker on the agent's terminal.
+            text = ""
+            Haptics.selection()
+            modelRequest += 1
+            return
+        }
         // A path with a space in it is quoted, so it stays one path.
         let paths = attachments.compactMap(\.path).map { $0.contains(" ") ? "\"\($0)\"" : $0 }
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5364,14 +5377,23 @@ private struct AgentComposer: View, Equatable {
         return rows
     }
 
-    /// Sends a command without touching what is being typed.
-    private func pick(_ command: String) {
+    /// Sends a command without touching what is being typed. `assume` shows
+    /// at once what it will make of the chat's settings; a command that
+    /// never got there, or that Codex refused, takes that back.
+    private func pick(_ command: String, assume: (AgentChatModel) -> Void = { _ in }) {
         Haptics.selection()
         error = nil
         notice = nil
         let shown = pane.commandShowsOnScreen(command) ? nil : chat?.send(command)
         calls.sent(command)
+        let before = chat?.settings
+        if let chat { assume(chat) }
+        let assumed = chat?.settings
+        func takeBack() {
+            if let before, let assumed { chat?.takeBack(assumed, to: before) }
+        }
         Task {
+            let screen = await agents.screenBeforeSwitch(pane, command)
             let outcome: HerdrSendOutcome
             do {
                 outcome = .of(try await agents.prompt(pane, command))
@@ -5382,8 +5404,14 @@ private struct AgentComposer: View, Equatable {
             case .sent, .sentAfterDrop, .maybeSent:
                 if let shown { chat?.sent(shown) }
                 notice = outcome.notice
+                if let refused = await agents.codexRefusal(pane, since: screen) {
+                    takeBack()
+                    Haptics.notify(.error)
+                    self.error = refused
+                }
             case .notSent(let reason):
                 if let shown { chat?.unsend(shown) }
+                takeBack()
                 Haptics.notify(.error)
                 self.error = reason
             }
@@ -5433,6 +5461,7 @@ private struct AgentComposer: View, Equatable {
         calls.sent(message)
         Task {
             defer { sending = false }
+            let screen = await agents.screenBeforeSwitch(pane, message)
             let outcome: HerdrSendOutcome
             do {
                 outcome = .of(try await agents.prompt(pane, message))
@@ -5451,6 +5480,14 @@ private struct AgentComposer: View, Equatable {
                 if let shown { chat?.sent(shown) }
                 ComposerHistory.herdr.add(typed, box: pane.id)
                 notice = outcome.notice
+                // Codex answers a typed `/model <id>` on its terminal only.
+                if let screen {
+                    Task {
+                        guard let refused = await agents.codexRefusal(pane, since: screen) else { return }
+                        Haptics.notify(.error)
+                        self.error = refused
+                    }
+                }
             case .notSent(let reason):
                 if let shown { chat?.unsend(shown) }
                 // Whatever was typed since stays; the message comes back

@@ -136,7 +136,7 @@ class HerdrAgentSettingsTest {
     @Test fun aSessionPickSendsAndAssumes() {
         val chat = AgentChatModel("p1")
         val sent = mutableListOf<String>()
-        val pick = AgentSessionPick({ claude }, chat) { sent += it }
+        val pick = AgentSessionPick({ claude }, chat) { command, _ -> sent += command }
         pick.devSet(claude)
         assertTrue(pick.available)
         assertEquals("Opus", pick.modelLabel)
@@ -171,7 +171,7 @@ class HerdrAgentSettingsTest {
 
     @Test fun anAliasPickAssumesWhatItRuns() {
         val chat = AgentChatModel("p1")
-        val pick = AgentSessionPick({ null }, chat) {}
+        val pick = AgentSessionPick({ null }, chat) { _, _ -> }
         // An older computer: Claude's aliases, there before any answer.
         assertTrue(pick.available)
         assertEquals(listOf("fable", "opus", "sonnet", "haiku"), pick.catalog.models.map { it.id })

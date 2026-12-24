@@ -388,6 +388,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         if agent == "omp", m.firstMatch(of: /^\/(?:switch|effort)(\s|$)/) != nil { return false }
         if agent == "grok", m.firstMatch(of: /^\/(?:model|effort)(\s|$)/) != nil { return false }
         if agent == "agy", m.firstMatch(of: /^\/(?:model|effort)\s+\S/) != nil { return false }
+        // Codex switches at once with the model named, as Alma's own picker
+        // names it: the chat flipped to the terminal (X: @Tomyu_2034).
+        if agent == "codex", CodexModelSwitch.isSwitch(message) { return false }
         return true
     }
 

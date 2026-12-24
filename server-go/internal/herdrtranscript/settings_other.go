@@ -205,7 +205,7 @@ func readCodexSettings(buf, head []byte) *Settings {
 		} else {
 			end = 0
 		}
-		wanted := (!turnKnown && bytes.Contains([]byte(line), []byte(`"turn_context"`))) ||
+		wanted := (!turnKnown && (bytes.Contains([]byte(line), []byte(`"turn_context"`)) || bytes.Contains([]byte(line), []byte(`"thread_settings_applied"`)))) ||
 			(!contextKnown && (bytes.Contains([]byte(line), []byte(`"token_count"`)) || bytes.Contains([]byte(line), []byte(`"compacted"`))))
 		if !wanted {
 			continue
@@ -224,6 +224,16 @@ func readCodexSettings(buf, head []byte) *Settings {
 				out.Effort = ptr(jsLower(*ef))
 			}
 			out.Cwd = str(get(p, "cwd"))
+			turnKnown = true
+		case typ == "event_msg" && is(p, "type", "thread_settings_applied") && !turnKnown && str(get(get(p, "thread_settings"), "model")) != nil:
+			// `/model` writes this at once; the next turn's context follows.
+			ts := get(p, "thread_settings")
+			out.Model = str(get(ts, "model"))
+			out.Effort = nil
+			if ef := str(get(ts, "reasoning_effort")); ef != nil {
+				out.Effort = ptr(jsLower(*ef))
+			}
+			out.Cwd = str(get(ts, "cwd"))
 			turnKnown = true
 		case typ == "compacted":
 			contextKnown = true

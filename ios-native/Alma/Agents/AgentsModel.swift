@@ -1098,6 +1098,19 @@ final class AgentsModel {
         return res["read"]?["text"]?.string ?? ""
     }
 
+    /// Codex's screen ahead of a `/model` that switches at once, for
+    /// `codexRefusal`; nil for any other message.
+    func screenBeforeSwitch(_ pane: HerdrPane, _ message: String) async -> String? {
+        guard pane.agent == "codex", CodexModelSwitch.isSwitch(message) else { return nil }
+        return try? await screen(pane, ansi: false)
+    }
+
+    /// Why Codex didn't switch, in its words; nil when it did, or nothing says.
+    func codexRefusal(_ pane: HerdrPane, since before: String?) async -> String? {
+        guard let before else { return nil }
+        return await CodexModelSwitch.refusal(before: before) { try? await self.screen(pane, ansi: false) }
+    }
+
     private func createTab(in workspace: HerdrWorkspace, cwd: String?, worktree: Bool?, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
@@ -3049,6 +3062,13 @@ final class AgentChatModel {
     func assume(model: String? = nil, effort: String? = nil) {
         if let model { settings.model = model }
         if let effort { settings.effort = effort }
+    }
+
+    /// The agent never took it: what was assumed for it goes back to how
+    /// it was, unless something newer has been read since.
+    func takeBack(_ assumed: HerdrAgentSettings, to before: HerdrAgentSettings) {
+        if settings.model == assumed.model { settings.model = before.model }
+        if settings.effort == assumed.effort { settings.effort = before.effort }
     }
 
     /// Shows `text` as sent. Returns its id for `sent` or `unsend`.

@@ -809,7 +809,9 @@ class AgentSessionPick(
     /** agy's list (AgentAgyModels), else [agent]'s list. */
     private val agy: Boolean = false,
     private val agent: String = if (agy) "agy" else "claude",
-    private val send: (String) -> Unit,
+    /** Sends the command; the second is called should the agent never take
+     *  it, and what the chat assumed goes back. */
+    private val send: (String, () -> Unit) -> Unit,
 ) : AgentModelPicking {
     private var server by mutableStateOf<AgentLaunchCatalog?>(null)
     private var loading = false
@@ -854,17 +856,25 @@ class AgentSessionPick(
 
     override fun chooseModel(id: String?, custom: Boolean) {
         val command = modelCommand(resolvedAgent, id, custom) ?: return
-        send(command)
-        // A typed id Claude Code checks with the provider before it
-        // switches: nothing is assumed.
-        if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: if (resolvedAgent == "agy") AgentAgyModels.base(it) else it } ?: "default")
+        sendAssuming(command) {
+            // A typed id Claude Code checks with the provider before it
+            // switches: nothing is assumed.
+            if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: if (resolvedAgent == "agy") AgentAgyModels.base(it) else it } ?: "default")
+        }
     }
 
     override fun chooseEffort(level: String?) {
         val cur = now.checkedModel ?: chat.settings.model
         val command = effortCommand(resolvedAgent, level, cur) ?: return
-        send(command)
-        chat.assume(effort = level ?: "auto")
+        sendAssuming(command) { chat.assume(effort = level ?: "auto") }
+    }
+
+    private fun sendAssuming(command: String, assume: () -> Unit) {
+        val before = chat.settings
+        var assumed: HerdrAgentSettings? = null
+        send(command) { assumed?.let { chat.takeBack(it, before) } }
+        assume()
+        assumed = chat.settings
     }
 
     override var devOpen: String? = null
@@ -885,6 +895,11 @@ class AgentSessionPick(
             "grok" -> AgentKind.Grok
             else -> null
         }
+
+        /** Whether `/model` by itself opens Alma's list: Codex and agy show
+         *  theirs on the terminal only, and Alma's own holds the same models. */
+        fun opensPicker(message: String, agent: String?): Boolean =
+            (agent == "codex" || agent == "agy") && message.trim() == "/model"
 
         fun supportsMidChatSwitch(agent: String?): Boolean = kindFor(agent) != null
 

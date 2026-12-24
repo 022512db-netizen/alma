@@ -1129,6 +1129,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// hang for 20s, as behind a link that drops).
     private var askStage = 0
     private var askFirstRead: Date?
+    /// ALMA_DEV_HERDR_CODEX=1: p5, Codex at work, takes `/model` as Codex
+    /// 0.180 does and answers on its screen; it knows no `gpt-gone`.
+    private static let codex = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CODEX"] == "1"
+    private var codexNotes: [String] = []
+    private var codexModel = "gpt-6-sol"
     /// The agent dock's git (AgentDockSheet): what is staged, by path, and
     /// the shells opened under the chat.
     private var gitStaged: Set<String> = ["ios-native/project.yml"]
@@ -1441,6 +1446,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var map = (ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_GOAL"] ?? "").isEmpty ? [:] : DevHerdrFixture.ongoing.object ?? [:]
             if let pane { map = map.filter { $0.key == pane } }
             json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
+        } else if Self.codex, path.hasPrefix("/api/herdr/models"), path.contains("agent=codex") {
+            json = ["models": [["id": "gpt-6-sol", "label": "GPT-6 Sol"], ["id": "gpt-5.5", "label": "GPT-5.5"], ["id": "gpt-gone", "label": "GPT Gone"]],
+                    "efforts": ["low", "medium", "high"],
+                    "launch": ["model": ["--model", "{model}"], "effort": ["-c", "model_reasoning_effort={effort}"]],
+                    "current": ["model": "gpt-6-sol", "effort": "medium"]]
         } else if path.hasPrefix("/api/herdr/models") {
             // A new chat's model and level (AgentModelButton), as a current
             // Mac lists Claude Code's, starting on Opus at high with no
@@ -1531,6 +1541,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 out["settings"] = ["model": "claude-opus-5-5", "effort": "high", "models": ["aliases": [:], "configured": [], "start": "opus", "effort": "high"],
                                    "contextTokens": 48200]
             }
+            if Self.codex, pane == "p5" { out["settings"] = ["model": .string(lock.withLock { codexModel }), "effort": "medium", "contextTokens": 48200] }
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }
@@ -1598,6 +1609,18 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // ALMA_DEV_HERDR_READ_MS=<ms>: each screen read takes that long, as over the relay.
             if method == "pane.read", let ms = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_READ_MS"].flatMap(Int.init) {
                 try? await Task.sleep(for: .milliseconds(ms))
+            }
+            if Self.codex, method == "agent.prompt", params?["target"]?.string == "p5", let text = params?["text"]?.string, text.hasPrefix("/model ") {
+                let id = text.split(separator: " ")[1]
+                lock.withLock {
+                    if id != "gpt-gone" { codexModel = String(id) }
+                    codexNotes.append(id == "gpt-gone" ? "■ Model '\(id)' is unavailable. Use /model to see available\nmodels." : "• Model changed to \(id) medium for this session only")
+                }
+            }
+            if Self.codex, method == "pane.read", paneID == "p5" {
+                let notes = lock.withLock { codexNotes }
+                json = ["result": ["read": ["text": .string((notes + ["› Ask Codex to do anything"]).joined(separator: "\n\n"))]]]
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
             }
             if Self.echo, method == "agent.prompt", let pane = params?["target"]?.string, let text = params?["text"]?.string {
                 echo(text, pane: pane)

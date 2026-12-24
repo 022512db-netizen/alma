@@ -953,6 +953,23 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return res["read"]?.get("text")?.string ?: ""
     }
 
+    private suspend fun plainScreen(pane: HerdrPane): String? = try {
+        screen(pane, ansi = false)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Codex's screen ahead of a `/model` that switches at once, for
+     *  [codexRefusal]; null for any other message. */
+    suspend fun screenBeforeSwitch(pane: HerdrPane, message: String): String? =
+        if (pane.agent == "codex" && CodexModelSwitch.isSwitch(message)) plainScreen(pane) else null
+
+    /** Why Codex didn't switch, in its words; null when it did, or nothing says. */
+    suspend fun codexRefusal(pane: HerdrPane, before: String?): String? =
+        before?.let { CodexModelSwitch.refusal(it) { plainScreen(pane) } }
+
     private suspend fun createTab(workspace: HerdrWorkspace, cwd: String?, worktree: Boolean?, onStep: ((WorktreeStep) -> Unit)?): String? {
         val wantWorktree = worktree ?: (snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn)
         val progressID = if (wantWorktree && onStep != null) worktreeProgressId() else null
@@ -2882,6 +2899,16 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  transcript says so itself. */
     fun assume(model: String? = null, effort: String? = null) {
         settings = settings.copy(model = model ?: settings.model, effort = effort ?: settings.effort)
+    }
+
+    /** The agent never took it: what was assumed for it goes back to how it
+     *  was, unless something newer has been read since. */
+    fun takeBack(assumed: HerdrAgentSettings, before: HerdrAgentSettings) {
+        val now = settings
+        settings = now.copy(
+            model = if (now.model == assumed.model) before.model else now.model,
+            effort = if (now.effort == assumed.effort) before.effort else now.effort,
+        )
     }
 
     /** Shows `text` as sent. Returns its id for `sent` or `unsend`. */

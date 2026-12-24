@@ -1835,7 +1835,9 @@ export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): Her
 
 /**
  * What Codex's status line shows, from a Codex rollout: the model, effort
- * and folder of the newest `turn_context`, the branch the session started
+ * and folder of the newest `turn_context`, or of the newest
+ * `thread_settings_applied` where that came later (`/model` writes one at
+ * once, the next turn's context only follows), the branch the session started
  * on, and the input the latest `token_count` reported (Codex counts cached
  * input in it), null after a compaction it hasn't counted since. `head` is
  * the file's first line, the `session_meta`.
@@ -1849,7 +1851,8 @@ export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): 
         const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
-        const wanted = (!turnKnown && line.includes('"turn_context"')) || (!contextKnown && (line.includes('"token_count"') || line.includes('"compacted"')));
+        const turn = !turnKnown && (line.includes('"turn_context"') || line.includes('"thread_settings_applied"'));
+        const wanted = turn || (!contextKnown && (line.includes('"token_count"') || line.includes('"compacted"')));
         if (!wanted) continue;
         const e = parseLine(line);
         const p = e?.payload;
@@ -1858,6 +1861,11 @@ export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): 
             out.model = str(p.model);
             out.effort = str(p.effort)?.toLowerCase() ?? null;
             out.cwd = str(p.cwd);
+            turnKnown = true;
+        } else if (e!.type === 'event_msg' && p.type === 'thread_settings_applied' && !turnKnown && str(p.thread_settings?.model)) {
+            out.model = str(p.thread_settings.model);
+            out.effort = str(p.thread_settings.reasoning_effort)?.toLowerCase() ?? null;
+            out.cwd = str(p.thread_settings.cwd);
             turnKnown = true;
         } else if (e!.type === 'compacted') {
             contextKnown = true;

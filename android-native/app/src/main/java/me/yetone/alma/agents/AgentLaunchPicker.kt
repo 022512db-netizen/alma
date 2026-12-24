@@ -45,12 +45,18 @@ internal fun AgentLaunchCatalog.fitsInMenu(): Boolean = models.size <= 10 && sec
 /** The model in use, in the composer's tools row as Alma's own chat has it.
  *  A short list opens as a menu over it, a long one the sheet. */
 @Composable
-fun AgentModelButton(launch: AgentModelPicking, modifier: Modifier = Modifier) {
+fun AgentModelButton(launch: AgentModelPicking, modifier: Modifier = Modifier, request: Int = 0) {
     val catalog = launch.catalog
     if (!launch.canPickModel || catalog == null) return
     val menu = rememberMenuToggle()
     var showSheet by remember { mutableStateOf(launch.devOpen == "sheet") }
     LaunchedEffect(launch) { if (launch.devOpen == "menu") menu.toggle() }
+    // Bumped to open the list from elsewhere (a bare `/model`).
+    var answered by remember { mutableStateOf(request) }
+    LaunchedEffect(request) {
+        if (request != answered) showSheet = true
+        answered = request
+    }
     var typing by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
     val chooseModel: (String?, Boolean) -> Unit = { id, custom ->
@@ -107,9 +113,9 @@ fun AgentModelButton(launch: AgentModelPicking, modifier: Modifier = Modifier) {
  *  as a command, else its name, with the agent's own `/model` ([onSwitch])
  *  a tap further, so a slip never sends a command. */
 @Composable
-fun AgentChatModelButton(pick: AgentSessionPick?, chat: AgentChatModel?, onSwitch: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun AgentChatModelButton(pick: AgentSessionPick?, chat: AgentChatModel?, onSwitch: (() -> Unit)?, modifier: Modifier = Modifier, request: Int = 0) {
     if (pick != null && pick.canPickModel && pick.catalog != null) {
-        AgentModelButton(pick, modifier)
+        AgentModelButton(pick, modifier, request)
         return
     }
     val model = chat?.settings?.model

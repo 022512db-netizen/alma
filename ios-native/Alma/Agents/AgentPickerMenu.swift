@@ -9,6 +9,8 @@ import SwiftUI
 struct AgentModelButton: View {
     let state: AgentPickerState
     var onModel: (_ model: String?, _ custom: Bool) -> Void
+    /// Bumped to open the list from elsewhere (a bare `/model`).
+    var request = 0
     @State private var choosingModel = false
     @State private var typing = false
     @State private var typed = ""
@@ -25,6 +27,7 @@ struct AgentModelButton: View {
     var body: some View {
         if state.showsModel {
             button
+                .onChange(of: request) { choosingModel = true }
                 .sheet(isPresented: $choosingModel) {
                     AgentModelSheet(state: state, onModel: onModel)
                 }

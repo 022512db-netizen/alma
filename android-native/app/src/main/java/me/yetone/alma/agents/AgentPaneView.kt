@@ -2325,12 +2325,18 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel, chat: A
     val switchPick = if (ul != null && switchKind != null && chat != null) {
         val agentName = pane.agent ?: switchKind.raw
         remember(pane.id, chat, agentName) {
-            AgentSessionPick({ agents.launchCatalog(switchKind, pane.cwd) }, chat, agy = agentName == "agy", agent = agentName) { cmd ->
+            AgentSessionPick({ agents.launchCatalog(switchKind, pane.cwd) }, chat, agy = agentName == "agy", agent = agentName) { cmd, takeBack ->
                 if (busy) return@AgentSessionPick
                 busy = true
                 scope.launch {
                     try {
+                        val screen = agents.screenBeforeSwitch(pane, cmd)
                         agents.prompt(pane, cmd)
+                        // Refused: on the same model it would only hit the limit again.
+                        if (agents.codexRefusal(pane, screen) != null) {
+                            takeBack()
+                            return@launch
+                        }
                         kotlinx.coroutines.delay(600)
                         runCatching { agents.resumeNow(pane, L10n.tr("Continue"), sendPrompt = true) }
                     } catch (_: Throwable) {
@@ -3632,6 +3638,7 @@ private fun AgentComposer(
         onSent(message)
         sendScope.launch {
             try {
+                val screen = agents.screenBeforeSwitch(pane, message)
                 val outcome = try {
                     HerdrSendOutcome.of(agents.prompt(pane, message))
                 } catch (e: CancellationException) {
@@ -3669,6 +3676,12 @@ private fun AgentComposer(
                     // A swipe up on the field brings it back (as typed).
                     ComposerHistory.agents.add("${agents.pairingId.orEmpty()}/${pane.id}", typed)
                     notice = outcome.notice
+                    // Codex answers a typed `/model <id>` on its terminal only.
+                    if (screen != null) sendScope.launch {
+                        val refused = agents.codexRefusal(pane, screen) ?: return@launch
+                        Haptics.notify(Haptics.Notify.Error)
+                        error = refused
+                    }
                 }
             } finally {
                 sending = false
@@ -3676,14 +3689,16 @@ private fun AgentComposer(
         }
     }
 
-    /** Sends a command without touching what is being typed. */
-    fun pick(command: String) {
+    /** Sends a command without touching what is being typed. [takeBack] is
+     *  called when it never got there, or Codex refused it. */
+    fun pick(command: String, takeBack: () -> Unit = {}) {
         Haptics.selection()
         error = null
         notice = null
         val shown = if (pane.commandShowsOnScreen(command)) null else chat?.send(command)
         onSent(command)
         sendScope.launch {
+            val screen = agents.screenBeforeSwitch(pane, command)
             val outcome = try {
                 HerdrSendOutcome.of(agents.prompt(pane, command))
             } catch (e: CancellationException) {
@@ -3693,23 +3708,30 @@ private fun AgentComposer(
             }
             if (outcome is HerdrSendOutcome.NotSent) {
                 if (shown != null) chat?.unsend(shown)
+                takeBack()
                 Haptics.notify(Haptics.Notify.Error)
                 error = outcome.reason
             } else {
                 if (shown != null) chat?.sent(shown, sendScope)
                 notice = outcome.notice
+                val refused = agents.codexRefusal(pane, screen) ?: return@launch
+                takeBack()
+                Haptics.notify(Haptics.Notify.Error)
+                error = refused
             }
         }
     }
 
     // A running chat's model and level for every agent with direct mid-chat
     // switch commands (Claude Code, Codex, agy, pi, omp, grok).
-    val latestPick = rememberUpdatedState<(String) -> Unit> { pick(it) }
+    val latestPick = rememberUpdatedState<(String, () -> Unit) -> Unit> { command, takeBack -> pick(command, takeBack) }
+    // Bumped to open the model list (a bare `/model` was sent).
+    var modelRequest by remember(pane.id) { mutableStateOf(0) }
     val switchKind = AgentSessionPick.kindFor(pane.agent)
     val sessionPick = if (chat != null && switchKind != null) {
         val agentName = pane.agent ?: switchKind.raw
         remember(pane.id, chat, agentName) {
-            AgentSessionPick({ agents.launchCatalog(switchKind, pane.cwd) }, chat, agy = agentName == "agy", agent = agentName) { latestPick.value(it) }
+            AgentSessionPick({ agents.launchCatalog(switchKind, pane.cwd) }, chat, agy = agentName == "agy", agent = agentName) { command, takeBack -> latestPick.value(command, takeBack) }
                 .also { it.devOpen = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_PICK") }
         }
     } else null
@@ -3721,6 +3743,15 @@ private fun AgentComposer(
         if (onRewind != null && attachments.isEmpty() && HerdrRewind.isCommand(text)) {
             text = ""
             onRewind()
+            return
+        }
+        // Alma's own list, not the picker on the agent's terminal.
+        if (attachments.isEmpty() && quotes.isEmpty() && editing == null && sessionPick?.catalog != null &&
+            AgentSessionPick.opensPicker(text, pane.agent)
+        ) {
+            text = ""
+            Haptics.selection()
+            modelRequest += 1
             return
         }
         // A path with a space in it is quoted, so it stays one path.
@@ -4105,6 +4136,7 @@ private fun AgentComposer(
                 sessionPick, chat,
                 if ("model" in quick) ({ pick("/model") }) else null,
                 Modifier.layoutId(ComposerBarLayout.FLEXIBLE),
+                request = modelRequest,
             )
             if (chat != null) AgentContextButton(chat, compact)
             // The microphone and send share one slot, so nothing beside

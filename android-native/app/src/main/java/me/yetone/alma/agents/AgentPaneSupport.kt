@@ -68,6 +68,9 @@ fun HerdrPane.commandOpensScreen(message: String): Boolean {
     if (agent == "omp" && OMP_INCHAT_CMD_RE.containsMatchIn(m)) return false
     if (agent == "grok" && GROK_INCHAT_CMD_RE.containsMatchIn(m)) return false
     if (agent == "agy" && AGY_INCHAT_CMD_RE.containsMatchIn(m)) return false
+    // Codex switches at once with the model named, as Alma's own picker
+    // names it: the chat flipped to the terminal (X: @Tomyu_2034).
+    if (agent == "codex" && CodexModelSwitch.isSwitch(message)) return false
     return true
 }
 
