@@ -125,6 +125,32 @@ type CoreSessions struct {
 	piLaunched      map[string]*piLaunch
 	piWatchFrom     optNum
 	piHolders       map[string]string
+	// piRead is what each pi process reported, while a snapshot is read
+	// (BeginRead); nil outside one.
+	piRead map[piReadKey]*herdrtranscript.PiPidSession
+}
+
+// piReadKey is one question to piPidSession.
+type piReadKey struct {
+	address string
+	pid     float64
+	start   optNum
+}
+
+// BeginRead starts a snapshot read: until EndRead the file a pi process
+// wrote its session to is read once, not for each of the nine times a
+// snapshot asks whose session it is.
+func (s *CoreSessions) BeginRead() {
+	s.mu.Lock()
+	s.piRead = map[piReadKey]*herdrtranscript.PiPidSession{}
+	s.mu.Unlock()
+}
+
+// EndRead ends what BeginRead started.
+func (s *CoreSessions) EndRead() {
+	s.mu.Lock()
+	s.piRead = nil
+	s.mu.Unlock()
 }
 
 // NewCoreSessions is a CoreSessions reading through d.
@@ -331,7 +357,18 @@ func (s *CoreSessions) piPidSession(t *jsonx.Object, pid float64) *herdrtranscri
 	} else if v, ok := s.d.Claude.ProcessStart(int(pid)); ok && float64(int(pid)) == pid {
 		startedAt = &v
 	}
-	return herdrtranscript.ReadPiPidSession(pid, herdrtranscript.PiPidSessionOpts{Home: s.d.Home, TerminalID: addressOf(t), StartedAt: startedAt})
+	key := piReadKey{address: addressOf(t), pid: pid}
+	if startedAt != nil {
+		key.start = optNum{*startedAt, true}
+	}
+	if known, ok := s.piRead[key]; ok {
+		return known
+	}
+	session := herdrtranscript.ReadPiPidSession(pid, herdrtranscript.PiPidSessionOpts{Home: s.d.Home, TerminalID: key.address, StartedAt: startedAt})
+	if s.piRead != nil {
+		s.piRead[key] = session
+	}
+	return session
 }
 
 // piExtSession is piExtSession: the session alma-live.ts reported for a pi/omp

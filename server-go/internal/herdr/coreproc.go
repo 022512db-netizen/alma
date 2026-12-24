@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -28,6 +30,9 @@ type ProcessInfo struct {
 	Command string
 	// Argv is its words, where the command line quotes them (Windows).
 	Argv []string
+	// read: Command is known. Only Processes.At looks, for a list whose
+	// command lines are read as they are wanted.
+	read bool
 }
 
 // JSON is the info as Node's object.
@@ -50,6 +55,19 @@ func (p ProcessInfo) JSON() *jsonx.Object {
 type Processes struct {
 	Order []int
 	By    map[int]ProcessInfo
+	// command reads a process's command line (nil: By has them all).
+	command func(pid int) string
+}
+
+// At is process pid with its command line, read now if the list came
+// without it, and kept.
+func (p *Processes) At(pid int) (ProcessInfo, bool) {
+	info, ok := p.By[pid]
+	if ok && p.command != nil && !info.read {
+		info.Command, info.read = p.command(pid), true
+		p.By[pid] = info
+	}
+	return info, ok
 }
 
 func (p *Processes) set(pid int, info ProcessInfo) {
@@ -62,8 +80,6 @@ func (p *Processes) set(pid int, info ProcessInfo) {
 	p.By[pid] = info
 }
 
-var etimeRe = regexp.MustCompile(`^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$`)
-
 func num(s string) float64 {
 	if s == "" {
 		return 0
@@ -75,32 +91,107 @@ func num(s string) float64 {
 // ParseEtime is core-source.ts parseEtime: `ps -o etime=`'s
 // `[[dd-]hh:]mm:ss` in ms; ok false when it isn't that.
 func ParseEtime(raw string) (float64, bool) {
-	m := etimeRe.FindStringSubmatch(jsonx.TrimJS(raw))
-	if m == nil {
+	s := jsonx.TrimJS(raw)
+	d := ""
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		if d, s = s[:i], s[i+1:]; !allDigits(d) {
+			return 0, false
+		}
+	}
+	h, min, sec := "", "", ""
+	i := strings.IndexByte(s, ':')
+	if i < 0 {
 		return 0, false
 	}
-	d, h, min, sec := num(m[1]), num(m[2]), num(m[3]), num(m[4])
-	return (((d*24+h)*60+min)*60 + sec) * 1000, true
+	min, sec = s[:i], s[i+1:]
+	if j := strings.IndexByte(sec, ':'); j >= 0 {
+		if h, min, sec = min, sec[:j], sec[j+1:]; !allDigits(h) {
+			return 0, false
+		}
+	}
+	if !allDigits(min) || !allDigits(sec) {
+		return 0, false
+	}
+	return (((num(d)*24+num(h))*60+num(min))*60 + num(sec)) * 1000, true
 }
 
-// psLine is /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/ (JS's \s, and . without
-// line terminators).
-var psLine = regexp.MustCompile(`^[` + jsSpace + `]*(\d+)[` + jsSpace + `]+(\d+)[` + jsSpace + `]+([^` + jsSpace + `]+)[` + jsSpace + `]+([^\n\r\x{2028}\x{2029}]*)$`)
+// allDigits is /^\d+$/.
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// psFields is /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/ (JS's \s, and . without
+// line terminators) on one line of `ps -A`. By hand: the list is read again
+// every few seconds, a machine has well over a thousand processes, and the
+// regexp took 4 µs a line.
+func psFields(line string) (pid, ppid, age, command string, ok bool) {
+	word := func(from int) (string, int) {
+		end := from
+		for end < len(line) && !spaceAt(line, end) {
+			end++
+		}
+		return line[from:end], end
+	}
+	at := skipSpaces(line, 0)
+	pid, at = word(at)
+	next := skipSpaces(line, at)
+	if !allDigits(pid) || next == at {
+		return "", "", "", "", false
+	}
+	ppid, at = word(next)
+	if next = skipSpaces(line, at); !allDigits(ppid) || next == at {
+		return "", "", "", "", false
+	}
+	age, at = word(next)
+	if next = skipSpaces(line, at); age == "" || next == at {
+		return "", "", "", "", false
+	}
+	command = line[next:]
+	if strings.IndexByte(command, '\r') >= 0 || strings.IndexByte(command, '\n') >= 0 || strings.Contains(command, "\u2028") || strings.Contains(command, "\u2029") {
+		return "", "", "", "", false
+	}
+	return pid, ppid, age, command, true
+}
+
+// spaceAt reports whether JS's \s matches at s[i].
+func spaceAt(s string, i int) bool {
+	c := s[i]
+	if c < utf8.RuneSelf {
+		return c == ' ' || (c >= '\t' && c <= '\r')
+	}
+	r, _ := utf8.DecodeRuneInString(s[i:])
+	return jsonx.IsJSSpace(r)
+}
+
+// skipSpaces is where the run of JS spaces starting at s[i] ends.
+func skipSpaces(s string, i int) int {
+	for i < len(s) && spaceAt(s, i) {
+		_, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+	}
+	return i
+}
 
 // ParsePs is core-source.ts parsePs: `ps -A`'s pid, parent, age and
 // command line.
 func ParsePs(out string, now float64) *Processes {
-	procs := &Processes{By: map[int]ProcessInfo{}}
-	for _, line := range strings.Split(out, "\n") {
-		m := psLine.FindStringSubmatch(line)
-		if m == nil {
+	lines := strings.Count(out, "\n") + 1
+	procs := &Processes{By: make(map[int]ProcessInfo, lines), Order: make([]int, 0, lines)}
+	for line := range strings.SplitSeq(out, "\n") {
+		pid, ppid, age, command, ok := psFields(line)
+		if !ok {
 			continue
 		}
 		start := 0.0
-		if age, ok := ParseEtime(m[3]); ok {
-			start = now - age
+		if ms, ok := ParseEtime(age); ok {
+			start = now - ms
 		}
-		procs.set(int(num(m[1])), ProcessInfo{PPID: int(num(m[2])), Start: start, Command: m[4]})
+		procs.set(int(num(pid)), ProcessInfo{PPID: int(num(ppid)), Start: start, Command: command})
 	}
 	return procs
 }
@@ -191,26 +282,44 @@ var (
 // IsClaudeCommand is core-source.ts isClaudeCommand: whether a command line
 // is Claude Code's, run directly or by a runtime.
 func IsClaudeCommand(command string, argv []string) bool {
-	words := argv
-	if len(words) == 0 {
-		words = jsSpaces.Split(jsonx.TrimJS(command), -1)
-	}
 	first, second := "", ""
-	if len(words) > 0 {
-		first = words[0]
-	}
-	if len(words) > 1 {
-		second = words[1]
+	if len(argv) == 0 {
+		first, second = firstWords(jsonx.TrimJS(command))
+	} else if first = argv[0]; len(argv) > 1 {
+		second = argv[1]
 	}
 	looks := func(w string) bool { return claudeExe.MatchString(baseName(w)) || claudeScript.MatchString(w) }
 	return looks(first) || (scriptRuntime.MatchString(baseName(first)) && looks(second))
 }
 
+// firstWords is a command line's first two words.
+func firstWords(command string) (first, second string) {
+	end := func(from int) int {
+		for from < len(command) && !spaceAt(command, from) {
+			from++
+		}
+		return from
+	}
+	i := end(0)
+	j := skipSpaces(command, i)
+	return command[:i], command[j:end(j)]
+}
+
+// claudeArgRes holds ClaudeArg's pattern for each flag asked for: it is
+// asked of every Claude running, every poll.
+var claudeArgRes sync.Map // flag → *regexp.Regexp
+
 // ClaudeArg is core-source.ts claudeArg: the session id after flag in a
 // Claude command line, "" for none.
 func ClaudeArg(command, flag string) string {
-	re := regexp.MustCompile(`(?:^|[` + jsSpace + `])` + regexp.QuoteMeta(flag) + `(?:=|[` + jsSpace + `]+)([0-9a-fA-F-]{8,80})(?:[` + jsSpace + `]|$)`)
-	if m := re.FindStringSubmatch(command); m != nil {
+	if !strings.Contains(command, flag) {
+		return ""
+	}
+	re, ok := claudeArgRes.Load(flag)
+	if !ok {
+		re, _ = claudeArgRes.LoadOrStore(flag, regexp.MustCompile(`(?:^|[`+jsSpace+`])`+regexp.QuoteMeta(flag)+`(?:=|[`+jsSpace+`]+)([0-9a-fA-F-]{8,80})(?:[`+jsSpace+`]|$)`))
+	}
+	if m := re.(*regexp.Regexp).FindStringSubmatch(command); m != nil {
 		return m[1]
 	}
 	return ""

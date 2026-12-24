@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/macproc"
 )
 
 // CodexScan is what ScanCodexProcesses reads: the OS, the commands it runs
@@ -49,6 +51,11 @@ func runCodexScanCommand(name string, args ...string) string {
 	if name == "lsof" {
 		if text, ok := LsofOpenFiles(args); ok {
 			return capText(text, 16*1024*1024)
+		}
+	}
+	if name == "pgrep" {
+		if text, ok := macproc.Grep(args); ok {
+			return text
 		}
 	}
 	if name == "ps" {

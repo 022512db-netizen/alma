@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/macproc"
 )
 
 const (
@@ -699,9 +700,15 @@ func FindCodexTranscript(id string, homes []string) string {
 	if !ValidSessionID(id) {
 		return ""
 	}
-	// Folders listed once and kept while unchanged (dircache.go): the
-	// walk is a stat per folder.
-	list := readDirNames
+	// Folders listed once and kept while unchanged (dircache.go). Codex
+	// starts a rollout in today's folder: the newest year, month and two
+	// days are looked at every time, the ones before them now and then.
+	list := func(dir string, newest bool) *dirListing {
+		if newest {
+			return listing(dir)
+		}
+		return quietListing(dir)
+	}
 	dashed, under, underEnd := "-"+id+".jsonl", "-"+id+"_", "_"+id+".jsonl"
 	mine := func(f string) bool {
 		return strings.HasPrefix(f, "rollout-") && strings.HasSuffix(f, ".jsonl") &&
@@ -711,11 +718,20 @@ func FindCodexTranscript(id string, homes []string) string {
 	best, bestAt, found := "", 0.0, false
 	for _, h := range homes {
 		root := filepath.Join(h, "sessions")
-		for _, y := range list(root) {
-			for _, m := range list(filepath.Join(root, y)) {
-				for _, d := range list(filepath.Join(root, y, m)) {
+		years := list(root, true).all()
+		newestYear := newestDir(years)
+		for yi, y := range years {
+			thisYear := yi == newestYear
+			months := list(filepath.Join(root, y), thisYear).all()
+			newestMonth := newestDir(months)
+			for mi, m := range months {
+				thisMonth := thisYear && mi == newestMonth
+				days := list(filepath.Join(root, y, m), thisMonth).all()
+				newestDay := newestDir(days)
+				for di, d := range days {
 					dir := filepath.Join(root, y, m, d)
-					for _, f := range dirMatches(dir, key, mine) {
+					lately := thisMonth && di >= newestDay-1
+					for _, f := range list(dir, lately).matches(key, mine) {
 						file := filepath.Join(dir, f)
 						fi, err := os.Stat(file)
 						if err != nil {
@@ -779,6 +795,11 @@ func ClaudeProcessConfigDirs(ctx context.Context) []string {
 	}
 	var run func(name string, args ...string) string
 	run = func(name string, args ...string) string {
+		if name == "pgrep" {
+			if text, ok := macproc.Grep(args); ok {
+				return text
+			}
+		}
 		if name == "ps" {
 			if text, ok := psEachPid(args, func(a []string) string { return run(name, a...) }); ok {
 				if len(text) > 16*1024*1024 {

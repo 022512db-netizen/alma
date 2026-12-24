@@ -871,22 +871,20 @@ func etimeSeconds(s string) float64 {
 
 const jsSpaceClass = `[\t\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
 
-// sleepPsLine is /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/ with JS's \s and dot.
-var sleepPsLine = regexp.MustCompile(`^` + jsSpaceClass + `*([0-9]+)` + jsSpaceClass + `+([0-9]+)` + jsSpaceClass + `+([0-9:-]+)` + jsSpaceClass + `+([^\n\r\x{2028}\x{2029}]*)$`)
-
-// ParseSleepPs reads `ps -axo pid=,ppid=,etime=,command=`.
+// ParseSleepPs reads `ps -axo pid=,ppid=,etime=,command=`, by
+// /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/ with JS's \s and dot.
 func ParseSleepPs(out string) []SleepProc {
 	var procs []SleepProc
-	for _, line := range strings.Split(out, "\n") {
-		m := sleepPsLine.FindStringSubmatch(line)
-		if m == nil {
+	for line := range strings.SplitSeq(out, "\n") {
+		pid, ppid, etime, command, ok := psFields(line)
+		if !ok || strings.Trim(etime, "0123456789:-") != "" {
 			continue
 		}
-		age := etimeSeconds(m[3])
+		age := etimeSeconds(etime)
 		if math.IsNaN(age) || math.IsInf(age, 0) {
 			continue
 		}
-		procs = append(procs, SleepProc{Pid: jsonx.StringToNumber(m[1]), Ppid: jsonx.StringToNumber(m[2]), Age: age, Command: m[4]})
+		procs = append(procs, SleepProc{Pid: jsonx.StringToNumber(pid), Ppid: jsonx.StringToNumber(ppid), Age: age, Command: command})
 	}
 	return procs
 }

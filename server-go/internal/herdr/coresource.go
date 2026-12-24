@@ -274,11 +274,20 @@ func (s *CoreSource) readScreen(address string, answer func(address, text string
 const windowsPS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { \"{0}`t{1}`t{2}`t{3}\" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }), $_.CommandLine }"
 
 // ListProcesses is listProcesses: the processes running, from native Win32
-// APIs on Windows (proclist_windows.go) and ps elsewhere.
+// APIs on Windows (proclist_windows.go), the kernel on macOS
+// (proclist_native.go) and ps elsewhere.
 func ListProcesses(windows bool, now float64) (*Processes, error) {
 	if windows {
 		return listWindowsProcesses(nil)
 	}
+	if p, ok := nativeProcesses(); ok {
+		return p, nil
+	}
+	return psProcesses(now)
+}
+
+// psProcesses is the list from `ps -A`.
+func psProcesses(now float64) (*Processes, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ps", "-A", "-ww", "-o", "pid=,ppid=,etime=,command=")
@@ -546,6 +555,8 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	}
 	s.Claude.BeginRead()
 	defer s.Claude.EndRead()
+	s.Sessions.BeginRead()
+	defer s.Sessions.EndRead()
 	terminals := []*jsonx.Object{}
 	var raw []any
 	if l, ok := val(objOf(list), "terminals").([]any); ok {

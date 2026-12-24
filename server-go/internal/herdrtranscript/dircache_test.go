@@ -3,6 +3,7 @@ package herdrtranscript
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -94,5 +95,74 @@ func TestDirCacheSeesNewTranscripts(t *testing.T) {
 	age(old.Add(3*time.Minute), day)
 	if got := FindCodexTranscript(codexID, homes); got != rollout {
 		t.Fatalf("codex after remove = %q", got)
+	}
+}
+
+// Codex's older day folders are taken from their kept listings between
+// looks; the newest day and the one before it are looked at every time.
+func TestOldCodexDaysAreLookedAtNowAndThen(t *testing.T) {
+	home := t.TempDir()
+	homes := []string{filepath.Join(home, ".codex")}
+	dayOf := func(m, d string) string { return filepath.Join(home, ".codex", "sessions", "2026", m, d) }
+	quiet := time.Now().Add(-3 * dirQuiet)
+	days := []string{dayOf("11", "30"), dayOf("12", "09"), dayOf("12", "10"), dayOf("12", "11")}
+	for _, d := range days {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle := func() {
+		for _, d := range days {
+			for ; d != home; d = filepath.Dir(d) {
+				if err := os.Chtimes(d, quiet, quiet); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	settle()
+	id := func(n int) string { return "0193a1b2-c3d4-7e5f-8a9b-00000000000" + strconv.Itoa(n) }
+	rollout := func(n int) string { return filepath.Join(days[n], "rollout-2026-12-10T01-02-03-"+id(n)+".jsonl") }
+	for n := range days {
+		if got := FindCodexTranscript(id(n), homes); got != "" {
+			t.Fatalf("day %d before: %q", n, got)
+		}
+	}
+	for n := range days {
+		if err := os.WriteFile(rollout(n), []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The two newest days at once, the ones before them when they are due.
+	for n, want := range []string{"", "", rollout(2), rollout(3)} {
+		if got := FindCodexTranscript(id(n), homes); got != want {
+			t.Errorf("day %d: %q, want %q", n, got, want)
+		}
+	}
+	dirCache.mu.Lock()
+	for _, l := range dirCache.m {
+		l.seen = l.seen.Add(-2 * dirRecheck)
+	}
+	dirCache.mu.Unlock()
+	for n := range days {
+		if got := FindCodexTranscript(id(n), homes); got != rollout(n) {
+			t.Errorf("day %d, due: %q", n, got)
+		}
+	}
+	// A new day, month or year is the newest at once.
+	for _, d := range []string{dayOf("12", "12"), filepath.Join(home, ".codex", "sessions", "2027", "01", "01")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		nine := filepath.Join(d, "rollout-2027-01-01T01-02-03-"+id(9)+".jsonl")
+		if err := os.WriteFile(nine, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := FindCodexTranscript(id(9), homes); got != nine {
+			t.Errorf("new day: %q, want %q", got, nine)
+		}
+		if err := os.Remove(nine); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

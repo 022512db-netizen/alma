@@ -781,7 +781,7 @@ func (c *CoreClaude) agentUnderShell(t *jsonx.Object) *underShell {
 	for depth := 0; len(level) > 0 && depth < 32; depth++ {
 		var next []int
 		for _, pid := range level {
-			proc, ok := c.procs.By[pid]
+			proc, ok := c.procs.At(pid)
 			if !ok {
 				continue
 			}
@@ -833,7 +833,7 @@ func (c *CoreClaude) claudesUnder(t *jsonx.Object) []claudeUnder {
 	for depth := 0; len(level) > 0 && depth < 32; depth++ {
 		var next []int
 		for _, pid := range level {
-			if proc, ok := c.procs.By[pid]; ok && IsClaudeCommand(proc.Command, proc.Argv) {
+			if proc, ok := c.procs.At(pid); ok && IsClaudeCommand(proc.Command, proc.Argv) {
 				out = append(out, claudeUnder{pid: pid, depth: depth, start: proc.Start, command: proc.Command})
 			}
 			next = append(next, c.children[pid]...)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -131,4 +132,71 @@ func TestPaneReadersSessionTitleMissRetry(t *testing.T) {
 	if got := readers.SessionTitle("p-omp-new", pane, ompID); got != "⚡ FLASH: Add border flash" {
 		t.Fatalf("after 2.5s: got %q", got)
 	}
+}
+
+// A sleeping chat's title stands for half a minute without a look at its
+// file, and its file is read again at once when the chat wakes.
+func TestPaneReadersSleepingTitleStands(t *testing.T) {
+	home := t.TempDir()
+	now := 1_700_000_000_000.0
+	readers := &PaneReaders{
+		Home:   home,
+		Getenv: func(string) string { return "" },
+		Now:    func() float64 { return now },
+	}
+	id := "01a27e98-c193-7620-8fc2-98d93b970aeb"
+	pane := jsonx.NewObject()
+	pane.Set("pane_id", "p-sleeps")
+	pane.Set("agent", "omp")
+	sess := jsonx.NewObject()
+	sess.Set("agent", "pi")
+	sess.Set("kind", "id")
+	sess.Set("value", id)
+	pane.Set("agent_session", sess)
+	dir := filepath.Join(home, ".omp", "agent", "sessions", "--tmp-proj--")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "2026-12-16T11-24-29-971Z_"+id+".jsonl")
+	stamp := time.Now().Add(-time.Hour)
+	write := func(title string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte("{\"type\":\"title\",\"title\":\""+title+"\"}\n{\"type\":\"session\",\"id\":\""+id+"\"}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stamp = stamp.Add(time.Minute)
+		if err := os.Chtimes(file, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(when, title string) {
+		t.Helper()
+		if got := readers.SessionTitle("p-sleeps", pane, id); got != title {
+			t.Fatalf("%s: %q, want %q", when, got, title)
+		}
+	}
+	write("one")
+	want("awake", "one")
+	write("two")
+	want("awake, the next read", "two")
+
+	pane.Set("sleeping", true)
+	write("three")
+	want("as it goes to sleep", "three")
+	write("four")
+	now += 2_000
+	want("asleep, two seconds later", "three")
+	now += sleepingTitleMS - 4_000
+	want("asleep, not yet due", "three")
+	now += sleepingTitleMS
+	want("asleep, due", "four")
+
+	write("five")
+	now += 2_000
+	want("asleep again", "four")
+	pane.Set("sleeping", false)
+	want("woken", "five")
+	pane.Set("sleeping", true)
+	write("six")
+	want("asleep once more: read as it goes", "six")
 }

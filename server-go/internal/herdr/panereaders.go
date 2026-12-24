@@ -8,6 +8,7 @@ package herdr
 
 import (
 	"bytes"
+	"hash/fnv"
 	"io"
 	"math"
 	"os"
@@ -87,6 +88,10 @@ type piTitleFileSeen struct {
 	session string
 	file    string
 	at      float64
+	// While the chat sleeps: the title read when it was last looked at, and
+	// when that look stops standing (0: not looked at since it went to sleep).
+	title string
+	until float64
 }
 
 type paneHealthSeen struct {
@@ -814,6 +819,18 @@ func (r *PaneReaders) SubagentsRunning(id string, p *jsonx.Object, session any) 
 	return active
 }
 
+// sleepingTitleMS is how long a sleeping chat's title stands before its file
+// is looked at again; each chat's a little longer by its id (spreadOf), so
+// they don't all fall due on one read.
+const sleepingTitleMS = 30_000
+
+// spreadOf is a whole number of ms under within, the same for the same id.
+func spreadOf(id string, within uint32) float64 {
+	h := fnv.New32a()
+	h.Write([]byte(id))
+	return float64(h.Sum32() % within)
+}
+
 // SessionTitle is sessionTitle: the session's own title from its agent's
 // metadata on disk — agy's conversation_summaries.db / metadata cache, or
 // pi/omp's .jsonl session title — "" when unknown or remote (X: @Orz_C).
@@ -855,16 +872,39 @@ func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) stri
 	r.init()
 	now := r.now()
 	e := r.piTitleFiles[id]
+	// No pi runs in a sleeping chat, so nothing writes its file: it is read
+	// once as the chat goes to sleep and then now and then. Most chats of a
+	// long list sleep, and each cost a stat every two seconds.
+	sleeping := p.Val("sleeping") == true
+	if e != nil && e.session == value {
+		if !sleeping {
+			e.until = 0
+		} else if now < e.until && e.until-now <= 2*sleepingTitleMS {
+			title := e.title
+			r.mu.Unlock()
+			return title
+		}
+	}
 	if e == nil || e.session != value || (e.file == "" && now-e.at > 2_000) {
 		e = &piTitleFileSeen{session: value, file: herdrtranscript.FindPiTranscript(kind, value, r.home()), at: now}
 		r.piTitleFiles[id] = e
 	}
 	file := e.file
 	r.mu.Unlock()
+	title := ""
+	if file != "" {
+		title = herdrtranscript.PiSessionTitle(file)
+	}
+	if sleeping {
+		r.mu.Lock()
+		if r.piTitleFiles[id] == e {
+			e.title, e.until = title, now+sleepingTitleMS+spreadOf(id, sleepingTitleMS/2)
+		}
+		r.mu.Unlock()
+	}
 	if file == "" {
 		return ""
 	}
-	title := herdrtranscript.PiSessionTitle(file)
 	if title == "" {
 		if _, err := os.Stat(file); err != nil {
 			r.mu.Lock()

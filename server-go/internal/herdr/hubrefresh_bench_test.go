@@ -175,6 +175,7 @@ func piDirName(cwd string) string {
 // 80 pi/omp folders (~371).
 func (f *hqFixture) writeTranscripts(tb testing.TB) {
 	tb.Helper()
+	defer f.ageCodexDays()
 	const stamp = "hq-fixture-v1"
 	marker := filepath.Join(f.dir, ".done")
 	if b, err := os.ReadFile(marker); err == nil && string(b) == stamp {
@@ -260,6 +261,24 @@ func (f *hqFixture) writeTranscripts(tb testing.TB) {
 	raw, _ := json.Marshal(map[string]any{"panes": sleeping})
 	put(filepath.Join(HerdrSharedDir(f.home), "sleeping.json"), raw)
 	writeFile(tb, marker, []byte(stamp))
+}
+
+// ageCodexDays gives each of Codex's day folders the time of its day, as they
+// have where Codex was used every day.
+func (f *hqFixture) ageCodexDays() {
+	root := filepath.Join(f.home, ".codex", "sessions")
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		for _, layout := range []string{"2006/01/02", "2006/01", "2006"} {
+			if day, err := time.Parse(layout, filepath.ToSlash(rel)); err == nil {
+				_ = os.Chtimes(path, day, day)
+			}
+		}
+		return nil
+	})
 }
 
 var hqSpinner = []string{"⠋", "⠙", "⠹", "⠸"}

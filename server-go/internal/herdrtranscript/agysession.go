@@ -28,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/macproc"
 	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -612,6 +613,11 @@ func runAgyCommand(name string, args ...string) string {
 	if name == "lsof" {
 		if text, ok := LsofOpenFiles(args); ok {
 			return capText(text, 16*1024*1024)
+		}
+	}
+	if name == "pgrep" {
+		if text, ok := macproc.Grep(args); ok {
+			return text
 		}
 	}
 	if name == "ps" {
