@@ -1,5 +1,4 @@
 policy none bad mode -> 409 {"error":"Only the organizer sets the policy"}
-  access-control-allow-origin: *
   content-length: 46
   content-type: application/json; charset=utf-8
   etag: W/"2e-sY2LyCLI9X+pZKDHwbfOeJtw4Vo"
@@ -11,7 +10,6 @@ drafts {"threadId":"nope","text":"x"} -> 409 {"error":"Not a member of any team"
 drafts no body -> 400 {"error":"threadId required"}
 drafts text/plain -> 400 {"error":"threadId required"}
 drafts delete -> 200 {"draft":null}
-  access-control-allow-origin: *
   content-length: 14
   content-type: application/json; charset=utf-8
   etag: W/"e-dAiYN+ZSloqiY+pbj1N8zGLTAhg"
@@ -24,7 +22,6 @@ join {"hostUrl":"no link here"} -> 400 {"error":"hostUrl and code required"}
 join {"code":"c"} -> 400 {"error":"hostUrl and code required"}
 join {"name":5} -> 400 {"error":"hostUrl and code required"}
 leave -> 200 {"joined":false,"hostUrl":null,"memberId":null,"name":null,"email":null,"avatar":null,"teamName":null,"state":"idle","lastError":<E>}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 invites none -> 409 {"error":"Enable hosting first"}
@@ -73,7 +70,6 @@ unarchive -> 200 {"channel":{"threadId":"<CH>","name":"ct b38","kind":"channel",
 draft -> 200 {"draft":{"threadId":"<CH>","text":"hello","replyToSlotId":null,"createdAt":"<T>"}}
 draft clear -> 200 {"draft":null}
 unshare unknown -> 200 {"ok":true}
-  access-control-allow-origin: *
   content-length: 11
   content-type: application/json; charset=utf-8
   etag: W/"b-Ai2R8hgEarLmHKwesT1qcY913ys"

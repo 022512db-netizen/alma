@@ -3,26 +3,22 @@ genui {"html":null} -> 400 {"error":"html is required"}
 genui {"html":5} -> 400 {"error":"html is required"}
 genui [] -> 400 {"error":"html is required"}
 genui {"html":"\u003cp\u003elight\u003c/p\u003e"} -> 200 len=11468 sha256=a2eb32808c9f9df7a76fba4f0f468677c7eaf84b082f180c16ca19a1076c6c3f
-  access-control-allow-origin: *
   content-length: 11468
   content-type: application/json; charset=utf-8
   etag: W/"2ccc-sbLrc6hhl+c/fx92KMt+ux2OfOE"
   x-powered-by: Express
 genui {"html":"\u003cp\u003edark é \u2028\u003c/p\u003e","isDark":true} -> 200 len=11488 sha256=9d38461eaf1f9b30c4ab6492bf9ba38c94fe8b5eca8fa2f4385498ed560ffe83
-  access-control-allow-origin: *
   content-length: 11488
   content-type: application/json; charset=utf-8
   etag: W/"2ce0-efmHrV/8te6hJSgHHyQKP5RcN94"
   x-powered-by: Express
 genui {"html":"","isDark":"true"} -> 200 len=11456 sha256=c526ca36d228cc06eb0fb7a6fdbd96ce42969eea0437dedd10527ed954a864be
-  access-control-allow-origin: *
   content-length: 11456
   content-type: application/json; charset=utf-8
   etag: W/"2cc0-9GaCvuQq5Y4vDCyVePzHa3w7OBc"
   x-powered-by: Express
 gallery GET a.png -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cf500f00038601805a347d6b0000000049454e44ae426082>
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 70
   content-type: image/png
@@ -31,7 +27,6 @@ gallery GET a.png -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000
   x-powered-by: Express
 gallery GET a.png?v=1 -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cf500f00038601805a347d6b0000000049454e44ae426082>
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 70
   content-type: image/png
@@ -40,7 +35,6 @@ gallery GET a.png?v=1 -> 200 <70 bytes, 89504e470d0a1a0a0000000d4948445200000001
   x-powered-by: Express
 gallery GET b.webp -> 200 WEBP
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 4
   content-type: image/webp
@@ -49,7 +43,6 @@ gallery GET b.webp -> 200 WEBP
   x-powered-by: Express
 gallery GET c.JPG -> 200 J
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 1
   content-type: image/jpeg
@@ -58,7 +51,6 @@ gallery GET c.JPG -> 200 J
   x-powered-by: Express
 gallery GET d.txt -> 200 T
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 1
   content-type: text/plain; charset=utf-8
@@ -66,26 +58,22 @@ gallery GET d.txt -> 200 T
   last-modified: Fri, 02 Jan 2026 03:04:05 GMT
   x-powered-by: Express
 gallery GET .h.png -> 404 {"error":"Route not found","path":"/api/gallery/cache/ct-b32/.h.png"}
-  access-control-allow-origin: *
   content-length: 69
   content-type: application/json; charset=utf-8
   etag: W/"45-ddiE5RjTJWa/c0NzKh46FgHRZfw"
   x-powered-by: Express
 gallery GET e.png -> 404 {"error":"Route not found","path":"/api/gallery/cache/ct-b32/e.png/"}
-  access-control-allow-origin: *
   content-length: 69
   content-type: application/json; charset=utf-8
   etag: W/"45-aGfwcuyPX1nD0MXP9PVkPGpyx4g"
   x-powered-by: Express
 gallery GET missing.png -> 404 {"error":"Route not found","path":"/api/gallery/cache/ct-b32/missing.png"}
-  access-control-allow-origin: *
   content-length: 74
   content-type: application/json; charset=utf-8
   etag: W/"4a-ZPOHbNvSiFSuB+KotEgWoRp2rwc"
   x-powered-by: Express
 gallery GET a%2epng -> 200 <70 bytes, 89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6364f8cf500f00038601805a347d6b0000000049454e44ae426082>
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 70
   content-type: image/png
@@ -94,7 +82,6 @@ gallery GET a%2epng -> 200 <70 bytes, 89504e470d0a1a0a0000000d494844520000000100
   x-powered-by: Express
 gallery HEAD a.png -> 200 
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 70
   content-type: image/png
@@ -103,14 +90,12 @@ gallery HEAD a.png -> 200
   x-powered-by: Express
 gallery GET a.png If-None-Match -> 304 
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   etag: W/"46-19b7ca98f2e"
   last-modified: Fri, 02 Jan 2026 03:04:05 GMT
   x-powered-by: Express
 gallery GET a.png Range -> 206 <4 bytes, 89504e47>
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   content-length: 4
   content-range: bytes 0-3/70
@@ -120,7 +105,6 @@ gallery GET a.png Range -> 206 <4 bytes, 89504e47>
   x-powered-by: Express
 gallery GET a.png If-Modified-Since -> 304 
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=86400
   etag: W/"46-19b7ca98f2e"
   last-modified: Fri, 02 Jan 2026 03:04:05 GMT

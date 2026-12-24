@@ -147,6 +147,8 @@ Environment:
                          ask: ask the open web UI or the paired phone,
                          deny when neither is connected;
                          deny: refuse tools that need approval
+  ALMA_ALLOWED_ORIGINS   web pages that may use the API besides the server's
+                         own (https://alma.example.com, comma-separated)
 `;
 
 // ---------------------------------------------------------------------------

@@ -106,3 +106,11 @@ Set `ALMA_AUTO_UPDATE=download` to download only and install when you ask, or `A
 ::: danger Security
 Anyone who can reach the port controls the server, including running shell commands as its user. Keep it on `127.0.0.1` (the default) and use SSH forwarding or the relay. Don't put it behind a public reverse proxy without authentication.
 :::
+
+Web pages can't use the API: a request or WebSocket whose `Origin` or `Host` isn't the server's own address gets a 403. Programs such as `curl` and scripts aren't affected. If you do run it behind an authenticated reverse proxy, or have a page of your own that calls the API, list the address:
+
+```sh
+ALMA_ALLOWED_ORIGINS=https://alma.example.com alma-server
+```
+
+Separate several with commas. Every page listed can do anything the server can.

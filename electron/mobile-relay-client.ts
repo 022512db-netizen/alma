@@ -1084,6 +1084,9 @@ export class MobileRelayClient {
             for (const [key, value] of Object.entries(req.headers || {})) {
                 const k = key.toLowerCase();
                 if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding') continue;
+                // A page's origin is the relay's here, which the local API refuses
+                // (origin-guard.ts); the tunnel is what lets it in.
+                if (k === 'origin' || k === 'sec-fetch-site') continue;
                 if (typeof value === 'string') headers[k] = value;
             }
             // Identity keeps the backend's content-length valid end-to-end.

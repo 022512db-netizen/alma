@@ -1,6 +1,6 @@
 // Package httpx answers HTTP requests the way the Node server's Express app
 // does, so a route moved to Go is byte-compatible with the one it replaces:
-// cors() (Access-Control-Allow-Origin: *), X-Powered-By, res.json's
+// X-Powered-By, res.json's
 // Content-Type, the weak ETag and the 304 freshness check of res.send.
 package httpx
 
@@ -61,10 +61,10 @@ func Error(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	JSON(w, r, status, o)
 }
 
-// Common sets the headers every Express response carries.
+// Common sets the headers every Express response carries. No CORS header:
+// a page that may read an answer got its own from originguard.
 func Common(h http.Header) {
 	h.Set("X-Powered-By", "Express")
-	h.Set("Access-Control-Allow-Origin", "*")
 }
 
 // NoContent is res.status(204).send().

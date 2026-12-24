@@ -1,10 +1,8 @@
 status -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
-  access-control-allow-origin: *
   content-length: <len>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 extension-path -> 200 {"path":"<EXTDIR>","available":true}
-  access-control-allow-origin: *
   content-length: <len>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
@@ -14,12 +12,10 @@ config.json {
   "token": "<CFGTOKEN>"
 }
 token -> 200 {"token":"<TOKEN>"}
-  access-control-allow-origin: *
   content-length: 76
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 regenerate -> 200 {"token":"<TOKEN2>"}
-  access-control-allow-origin: *
   content-length: 76
   content-type: application/json; charset=utf-8
   x-powered-by: Express
@@ -29,9 +25,9 @@ tabs form -> 500 {"error":"Chrome extension is not connected"}
 tabs bad json -> 400 <html error> SyntaxError: Expected property name or &#39;}&#39; in JSON at position 1 (line 1 column 2)
 config origins [] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
 config origins ["chrome-extension://ct"] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
-config origins ["https://ct.example"] -> 403 {"error":"forbidden"}
-config origins ["chrome-extension://ct" "https://ct.example"] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
-config origins ["https://ct.example" "chrome-extension://ct"] -> 403 {"error":"forbidden"}
+config origins ["https://ct.example"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
+config origins ["chrome-extension://ct" "https://ct.example"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
+config origins ["https://ct.example" "chrome-extension://ct"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
 config origins [""] -> 200 {"port":"<PORT>","token":"<TOKEN2>"}
 status connected -> 200 {"connected":true,"attachedTabs":[1,"x",null],"extensionPath":"<EXTDIR>"}
 tabs -> 200 {"tabs":[{"active":true,"id":1,"title":"One","url":"https://ct.example/one"},{"active":false,"id":13,"title":"Bad","url":"https://ct.example/bad"},{"active":false,"id":7,"title":"Created","url":"https://ct.example/new"}]}
@@ -65,24 +61,20 @@ navigate -> 200 {"title":"Navigated","url":"https://ct.example/n"}
 navigate no url -> 200 {"title":"Navigated","url":null}
   > tabs.navigate {"tabId":"1"}
 navigate  -> 200 
-  access-control-allow-origin: *
   content-length: 0
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 navigate "result":null -> 200 null
-  access-control-allow-origin: *
   content-length: 4
   content-type: application/json; charset=utf-8
   etag: W/"4-K+iMpCQsduglOsYkdIUQZQMtaDM"
   x-powered-by: Express
 navigate "result":0 -> 200 0
-  access-control-allow-origin: *
   content-length: 1
   content-type: application/json; charset=utf-8
   etag: W/"1-tlifxqsNyCzxIJnRwtQKuZToQQw"
   x-powered-by: Express
 navigate "result":"s" -> 200 "s"
-  access-control-allow-origin: *
   content-length: 3
   content-type: application/json; charset=utf-8
   etag: W/"3-ugqP2YobPQMVQWtUAcw/jN12IzQ"
@@ -294,18 +286,15 @@ detach -> 200 {"detached":true}
 detach bad -> 200 {"error":"ct cdp failure"}
   > debugger.detach {"tabId":13}
 detach  -> 200 
-  access-control-allow-origin: *
   content-length: 0
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 detach "result":null -> 200 null
-  access-control-allow-origin: *
   content-length: 4
   content-type: application/json; charset=utf-8
   etag: W/"4-K+iMpCQsduglOsYkdIUQZQMtaDM"
   x-powered-by: Express
 detach "result":false -> 200 false
-  access-control-allow-origin: *
   content-length: 5
   content-type: application/json; charset=utf-8
   etag: W/"5-fLbvuYullyqbUJDcLlF/4U0SywQ"
@@ -340,4 +329,4 @@ replaced extension closed 1005
 status replaced -> 200 {"connected":true,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
 status gone -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
 tabs gone -> 500 {"error":"Chrome extension is not connected"}
-lines 339
+lines 328

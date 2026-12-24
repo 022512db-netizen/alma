@@ -166,7 +166,7 @@ func TestChromeRelayTokenAndStatus(t *testing.T) {
 	c.hdr.Set("Origin", "chrome-extension://ctextensionid")
 	c.get("/api/browser-relay/config").Want(200)
 	c.hdr.Set("Origin", "https://evil.example")
-	assertShape(t, "relay config web origin", c.get("/api/browser-relay/config").Want(403).Obj(), obj{"error": "forbidden"})
+	assertShape(t, "relay config web origin", c.get("/api/browser-relay/config").Want(403).Obj(), obj{"error": originRefused})
 	c.hdr.Del("Origin")
 
 	// route: WS /ws/browser-relay

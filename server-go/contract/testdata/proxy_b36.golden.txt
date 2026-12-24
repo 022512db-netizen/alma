@@ -1,54 +1,46 @@
 == responses unknown provider -> 404
-  access-control-allow-origin: *
   content-length: 123
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"error":{"message":"Provider not found: <MISSING>","type":"invalid_request_error","code":"provider_not_found"}}
 == responses no key -> 401
-  access-control-allow-origin: *
   content-length: 136
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"error":{"message":"API key is required. Provide it via Authorization header.","type":"authentication_error","code":"missing_api_key"}}
 == responses bad temperature -> 400
-  access-control-allow-origin: *
   content-length: 192
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"error":{"message":"Invalid request body","details":[{"origin":"number","code":"too_big","maximum":2,"inclusive":true,"path":["temperature"],"message":"Too big: expected number to be <=2"}]}}
 == responses bad input -> 400
-  access-control-allow-origin: *
   content-length: 365
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"error":{"message":"Invalid request body","details":[{"code":"invalid_union","errors":[[{"expected":"string","code":"invalid_type","path":[],"message":"Invalid input: expected string, received number"}],[{"expected":"array","code":"invalid_type","path":[],"message":"Invalid input: expected array, received number"}]],"path":["input"],"message":"Invalid input"}]}}
 == anthropic unknown provider -> 404
-  access-control-allow-origin: *
   content-length: 110
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"type":"error","error":{"type":"invalid_request_error","message":"Provider not found: <MISSING>"}}
 == anthropic bad max_tokens -> 400
-  access-control-allow-origin: *
   content-length: 241
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"origin":"number","code":"too_small","minimum":1,"inclusive":true,"path":["max_tokens"],"message":"Too small: expected number to be >=1"}]}}
 == anthropic bad messages -> 400
-  access-control-allow-origin: *
   content-length: 273
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
   {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"code":"invalid_value","values":["user","assistant","system"],"path":["messages",0,"role"],"message":"Invalid option: expected one of \"user\"|\"assistant\"|\"system\""}]}}
 == responses stream reasoning+text -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -73,7 +65,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"system","content":"be brief\n\ndev note"},{"role":"user","content":[{"type":"text","text":"weather?"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]},{"role":"assistant","content":null,"tool_calls":[{"id":"call_prev","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Rome\"}"}}]},{"role":"tool","content":"sunny","tool_call_id":"call_prev"},{"role":"assistant","content":"It is sunny."},{"role":"user","content":"and Paris?"}],"stream":true,"stream_options":{"include_usage":true},"max_tokens":300,"response_format":{"type":"json_schema","json_schema":{"name":"out","schema":{"type":"object"},"strict":false}},"reasoning_effort":"low","temperature":0.5,"tool_choice":"auto","tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"},"opts":{"type":"object","properties":{},"required":[]}},"required":[]},"description":"wx"}}],"top_p":1}
 == responses stream tool call -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -94,7 +85,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"call it"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"tool_choice":{"type":"function","function":{"name":"get_weather"}},"tools":[{"type":"function","function":{"name":"get_weather","parameters":{},"strict":true}}],"top_p":1}
 == responses non-stream -> 200
-  access-control-allow-origin: *
   content-length: 616
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -103,7 +93,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"no model given"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":0.5}
 == responses stream in-stream error -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -117,7 +106,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses stream cut -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -131,7 +119,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses stream truncated -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -145,7 +132,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses non-stream truncated -> 200
-  access-control-allow-origin: *
   content-length: 684
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -154,7 +140,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses stream malformed -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -168,7 +153,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses stream upstream 400 -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -178,7 +162,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses non-stream upstream 404 text -> 200
-  access-control-allow-origin: *
   content-length: 479
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -187,7 +170,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses stream upstream 500 retried -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -209,7 +191,6 @@
   upstream[2] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=2
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == responses stream upstream 429 exhausted -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -223,7 +204,6 @@
   upstream[2] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=2
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"temperature":1,"top_p":1}
 == anthropic stream rich -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -242,7 +222,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"system","content":"sys one\nsys two\n\nIMPORTANT: Your response must start with \"{\" and be valid JSON."},{"role":"user","content":[{"type":"text","text":"weather?"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]},{"role":"assistant","content":"checking","tool_calls":[{"id":"toolu_prev","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Rome\"}"}}]},{"role":"tool","tool_call_id":"toolu_prev","content":"sunny"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":16384,"temperature":0.2,"top_p":0.9,"stop":["END"],"tools":[{"type":"function","function":{"name":"get_weather","description":"wx","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}],"tool_choice":"required"}
 == anthropic stream tool calls -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -279,7 +258,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"go"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64,"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object"}}}],"tool_choice":{"type":"function","function":{"name":"get_weather"}}}
 == anthropic non-stream -> 200
-  access-control-allow-origin: *
   content-length: 303
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -288,7 +266,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":64}
 == anthropic stream reasoning only -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -301,7 +278,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic stream in-stream error -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -318,7 +294,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic stream cut -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -335,7 +310,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic stream truncated -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -352,7 +326,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic non-stream truncated -> 200
-  access-control-allow-origin: *
   content-length: 245
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -361,7 +334,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"max_completion_tokens":64}
 == anthropic stream malformed -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -378,7 +350,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic stream upstream 401 -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -389,7 +360,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic non-stream upstream 422 -> 500
-  access-control-allow-origin: *
   content-length: 83
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -398,7 +368,6 @@
   upstream[0] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=0
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"max_completion_tokens":64}
 == anthropic stream upstream 500 retried -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -421,7 +390,6 @@
   upstream[1] POST /v1/chat/completions auth="Bearer ct-key" accept="application/json" ctype="application/json" x-stainless-lang=js x-stainless-retry-count=1
     {"model":"mock-custom","messages":[{"role":"user","content":"x"}],"stream":true,"stream_options":{"include_usage":true},"max_completion_tokens":64}
 == anthropic not-chat fallback -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -446,7 +414,6 @@
   upstream[1] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == anthropic cached responses route -> 200
-  access-control-allow-origin: *
   content-length: 252
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -455,7 +422,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":false}
 == via responses stream tool calls -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -484,7 +450,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses stream failed -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -501,7 +466,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses stream truncated -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -518,7 +482,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses stream cut -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -535,7 +498,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses stream malformed -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -552,7 +514,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses stream upstream 400 -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -561,7 +522,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses stream upstream 500 retried -> 200
-  access-control-allow-origin: *
   cache-control: no-cache
   content-type: text/event-stream
   x-powered-by: Express
@@ -584,7 +544,6 @@
   upstream[1] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":true}
 == via responses non-stream upstream 404 -> 500
-  access-control-allow-origin: *
   content-length: 96
   content-type: application/json; charset=utf-8
   etag: <etag>
@@ -593,7 +552,6 @@
   upstream[0] POST /v1/responses auth="Bearer ct-key" accept="*/*" ctype="application/json" 
     {"model":"mock-resp-only","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}],"instructions":null,"max_output_tokens":64,"stream":false}
 == via responses non-stream malformed -> 500
-  access-control-allow-origin: *
   content-length: 115
   content-type: application/json; charset=utf-8
   etag: <etag>

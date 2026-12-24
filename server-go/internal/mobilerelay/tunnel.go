@@ -23,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/originguard"
 )
 
 const (
@@ -383,7 +384,9 @@ var localHTTP = &http.Client{
 // requestHeaders is the tunnel's header filter: lowercase string values,
 // without host/connection/content-length/accept-encoding, then
 // accept-encoding: identity so the backend's content-length stays valid,
-// and the headers undici's fetch adds when absent.
+// and the headers undici's fetch adds when absent. A page opened through
+// the relay has the relay's origin, which the local API would refuse; the
+// tunnel is what lets it in.
 func requestHeaders(raw any) http.Header {
 	h := http.Header{}
 	set := map[string]bool{}
@@ -399,6 +402,7 @@ func requestHeaders(raw any) http.Header {
 			}
 		}
 	}
+	originguard.StripBrowser(h)
 	h.Set("Accept-Encoding", "identity")
 	for k, v := range map[string]string{"accept": "*/*", "accept-language": "*", "sec-fetch-mode": "cors", "user-agent": "node"} {
 		if !set[k] {

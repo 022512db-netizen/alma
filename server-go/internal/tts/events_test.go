@@ -74,7 +74,7 @@ func TestG183SpeechEvents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" || res.Header.Get("Cache-Control") != "no-cache" || res.Header.Get("Access-Control-Allow-Origin") != "*" {
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" || res.Header.Get("Cache-Control") != "no-cache" || res.Header.Get("Access-Control-Allow-Origin") != "" {
 			t.Fatalf("%d %v", res.StatusCode, res.Header)
 		}
 		return bufio.NewReader(res.Body), func() { cancel(); res.Body.Close() }

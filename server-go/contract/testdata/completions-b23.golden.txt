@@ -2,7 +2,6 @@
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -18,7 +17,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"Be b
 == custom openai-chat non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -30,7 +28,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"Be b
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-openai","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -46,7 +43,6 @@ upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"te
 == openai non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-openai","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -58,7 +54,6 @@ upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"te
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-anthropic","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -76,7 +71,6 @@ upstream body {"max_tokens":4096,"messages":[{"content":[{"text":"first question
 == anthropic non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-anthropic","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -90,7 +84,6 @@ upstream body {"max_tokens":4096,"messages":[{"content":[{"text":"first question
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-ca","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -107,7 +100,6 @@ upstream body {"max_tokens":4096,"messages":[{"content":[{"text":"first question
 == custom anthropic non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-ca","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -120,7 +112,6 @@ upstream body {"max_tokens":4096,"messages":[{"content":[{"text":"first question
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-cr","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -136,7 +127,6 @@ upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"te
 == custom openai-responses non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-cr","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -147,7 +137,6 @@ upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"te
 == stream 0 is non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -159,7 +148,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -175,7 +163,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 == empty tools
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -186,7 +173,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 == model not enabled
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-other","choices":[{"index":0,"message":{"role":"assistant","content":"alpha beta gamma"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}
@@ -198,7 +184,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 status 200
 header Content-Type: text/plain; charset=utf-8
 header Cache-Control: no-cache
-header Access-Control-Allow-Origin: *
 header Access-Control-Allow-Headers: Cache-Control
 header X-Powered-By: Express
 body data: {"id":"chatcmpl-<ms>","object":"chat.completion.chunk","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -211,7 +196,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 == upstream error non-stream
 status 500
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":{"message":"ct-b23 refused","type":"api_error","code":"completion_error"}}
@@ -222,7 +206,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 == upstream error anthropic non-stream
 status 500
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":{"message":"ct-b23 refused","type":"api_error","code":"completion_error"}}
@@ -235,35 +218,30 @@ upstream body {"max_tokens":4096,"messages":[{"content":[{"cache_control":{"type
 == no messages
 status 400
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":"Messages array is required"}
 == no model
 status 400
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":"Model is required"}
 == bad model
 status 400
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":"Invalid model format. Expected format: providerId:modelName"}
 == unknown provider
 status 404
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":"Provider not found or disabled"}
 == tools
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"message":{"role":"assistant","content":"plain"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}
@@ -274,7 +252,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 == file part
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"message":{"role":"assistant","content":"plain"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}
@@ -285,14 +262,12 @@ upstream body {"messages":[{"content":[{"text":"read this","type":"text"},{"cach
 == content without parts
 status 500
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":{"message":"Invalid prompt: messages must not be empty","type":"api_error","code":"completion_error"}}
 == text/plain body
 status 400
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"error":"Messages array is required"}
@@ -306,7 +281,6 @@ upstream body {"messages":[{"cache_control":{"type":"ephemeral"},"content":"ct-b
 == after abort
 status 200
 header Content-Type: application/json; charset=utf-8
-header Access-Control-Allow-Origin: *
 header X-Powered-By: Express
 header ETag: <set>
 body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"mock-b23-chat","choices":[{"index":0,"message":{"role":"assistant","content":"after abort"},"finish_reason":"stop"}],"usage":{"prompt_tokens":29,"completion_tokens":3,"total_tokens":32}}

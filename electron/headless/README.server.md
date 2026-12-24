@@ -153,6 +153,12 @@ commands as its user. Keep it on 127.0.0.1 (the default) and use SSH port
 forwarding or the relay; do not put it behind a public reverse proxy without
 authentication, and do not run it on a host shared with people you do not trust.
 
+Web pages cannot use the API: a request or WebSocket whose `Origin` or `Host` is
+not the server's own address gets a 403. Programs (`curl`, scripts) are not
+affected. For an authenticated reverse proxy, or a page of your own that calls
+the API, list the address in `ALMA_ALLOWED_ORIGINS`
+(`https://alma.example.com`, several separated by commas).
+
 ## Not available on a server
 
 Features that need a desktop: computer use, screen and window capture, the

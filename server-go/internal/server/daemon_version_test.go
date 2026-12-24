@@ -63,7 +63,7 @@ func TestHealthEndpointExposesDaemonAndVersion(t *testing.T) {
 	})
 	s.early.Store(true)
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/health", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
 	}

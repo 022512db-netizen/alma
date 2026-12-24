@@ -1,0 +1,52 @@
+[
+  {"name": "a program", "ok": true},
+  {"name": "a program's POST", "method": "POST", "path": "/api/terminal/exec", "ok": true},
+  {"name": "Node's fetch", "headers": {"Sec-Fetch-Mode": "cors"}, "ok": true},
+  {"name": "no Host", "host": "", "ok": true},
+  {"name": "an empty Origin", "headers": {"Origin": ""}, "ok": true},
+
+  {"name": "the web UI", "method": "POST", "headers": {"Origin": "http://127.0.0.1:23001", "Sec-Fetch-Site": "same-origin"}, "ok": true},
+  {"name": "the web UI by name", "host": "localhost:23001", "headers": {"Origin": "http://localhost:23001"}, "ok": true},
+  {"name": "localhost and 127.0.0.1 are one", "host": "127.0.0.1:23001", "headers": {"Origin": "http://localhost:23001"}, "ok": true},
+  {"name": "IPv6 loopback", "host": "[::1]:23001", "headers": {"Origin": "http://[::1]:23001"}, "ok": true},
+  {"name": "an SSH forward on another port", "host": "127.0.0.1:9000", "headers": {"Origin": "http://127.0.0.1:9000"}, "ok": true},
+  {"name": "an address on the LAN", "host": "192.168.1.5:23001", "headers": {"Origin": "http://192.168.1.5:23001"}, "ok": true},
+  {"name": "a scheme's own port", "host": "192.168.1.5", "headers": {"Origin": "http://192.168.1.5:80"}, "ok": true},
+  {"name": "typed into the address bar", "headers": {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, "ok": true},
+
+  {"name": "another site's POST", "method": "POST", "path": "/api/terminal/exec", "headers": {"Origin": "https://evil.example"}, "ok": false},
+  {"name": "another site's preflight", "method": "OPTIONS", "path": "/api/terminal/exec", "headers": {"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"}, "ok": false},
+  {"name": "another site's socket", "path": "/ws/threads", "headers": {"Origin": "https://evil.example", "Upgrade": "websocket"}, "ok": false},
+  {"name": "a sandboxed frame", "method": "POST", "headers": {"Origin": "null"}, "ok": false},
+  {"name": "a page on another local port", "method": "POST", "headers": {"Origin": "http://localhost:3000"}, "ok": false},
+  {"name": "a local file", "headers": {"Origin": "file://"}, "ok": false},
+  {"name": "an app's own scheme", "headers": {"Origin": "capacitor://localhost"}, "ok": false},
+  {"name": "a name that only starts like it", "headers": {"Origin": "http://127.0.0.1.evil.example:23001"}, "ok": false},
+  {"name": "a login that looks like it", "headers": {"Origin": "http://127.0.0.1:23001@evil.example"}, "ok": false},
+  {"name": "two origins, one bad", "headers": {"Origin": ["http://127.0.0.1:23001", "https://evil.example"]}, "ok": false},
+
+  {"name": "a name pointed at 127.0.0.1", "host": "evil.example:23001", "ok": false},
+  {"name": "the same, same-origin", "method": "POST", "host": "evil.example:23001", "headers": {"Origin": "http://evil.example:23001"}, "ok": false},
+  {"name": "localhost as a subdomain", "host": "localhost.evil.example:23001", "ok": false},
+  {"name": "a container's way to its host", "host": "host.docker.internal:23001", "ok": true},
+  {"name": "a computer's name", "host": "studio.local:23001", "ok": true},
+
+  {"name": "another site's script tag", "headers": {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "script"}, "ok": false},
+  {"name": "another site's no-cors fetch", "headers": {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "empty"}, "ok": false},
+  {"name": "another local port's no-cors fetch", "headers": {"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "empty"}, "ok": false},
+  {"name": "another site's frame", "headers": {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, "ok": false},
+  {"name": "a picture in a widget", "path": "/api/gallery/cache/x.png", "headers": {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}, "ok": true},
+  {"name": "a sign-in coming back", "path": "/mcp/oauth/callback", "headers": {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, "ok": true},
+  {"name": "a form another site sends", "method": "POST", "headers": {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, "ok": false},
+
+  {"name": "the extension's token", "path": "/api/browser-relay/config", "headers": {"Origin": "chrome-extension://abc"}, "ok": true},
+  {"name": "the extension's socket", "path": "/ws/browser-relay", "headers": {"Origin": "chrome-extension://abc"}, "ok": true},
+  {"name": "an extension elsewhere", "method": "POST", "path": "/api/terminal/exec", "headers": {"Origin": "chrome-extension://abc"}, "ok": false},
+
+  {"name": "an allowed page", "method": "POST", "allowed": "https://tools.example", "headers": {"Origin": "https://tools.example"}, "ok": true, "cors": "https://tools.example"},
+  {"name": "an allowed page over http", "allowed": "https://tools.example", "headers": {"Origin": "http://tools.example"}, "ok": false},
+  {"name": "an allowed proxy", "method": "POST", "allowed": "x.example, alma.example", "host": "alma.example", "headers": {"Origin": "https://alma.example"}, "ok": true},
+  {"name": "an allowed proxy by origin", "allowed": "https://alma.example", "host": "alma.example", "ok": true},
+  {"name": "an allowed host on another port", "allowed": "alma.example", "host": "alma.example:8443", "ok": false},
+  {"name": "a star allows nothing", "allowed": "*", "headers": {"Origin": "https://evil.example"}, "ok": false}
+]

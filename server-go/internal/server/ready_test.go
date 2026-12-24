@@ -122,7 +122,7 @@ func TestHealthAndSettingsDuringStartupSteps(t *testing.T) {
 	}
 
 	hw := httptest.NewRecorder()
-	s.ServeHTTP(hw, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	s.ServeHTTP(hw, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/health", nil))
 	if hw.Code != http.StatusServiceUnavailable {
 		t.Fatalf("/api/health before markStartupDone = %d %s, want 503", hw.Code, hw.Body.String())
 	}
@@ -132,7 +132,7 @@ func TestHealthAndSettingsDuringStartupSteps(t *testing.T) {
 	settingsDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		rw := httptest.NewRecorder()
-		s.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
+		s.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/settings", nil))
 		settingsDone <- rw
 	}()
 	time.Sleep(40 * time.Millisecond)
@@ -154,7 +154,7 @@ func TestHealthAndSettingsDuringStartupSteps(t *testing.T) {
 	}
 
 	hw2 := httptest.NewRecorder()
-	s.ServeHTTP(hw2, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	s.ServeHTTP(hw2, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/health", nil))
 	if hw2.Code != http.StatusOK {
 		t.Fatalf("/api/health after markStartupDone = %d %s, want 200", hw2.Code, hw2.Body.String())
 	}
@@ -186,7 +186,7 @@ func TestHealthStaysReadyAcrossNodeRestartAfterInitialBoot(t *testing.T) {
 	s.openDB()
 	// Before Node has ever come up (and early is false): still starting.
 	hw := httptest.NewRecorder()
-	s.ServeHTTP(hw, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	s.ServeHTTP(hw, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/health", nil))
 	if hw.Code != http.StatusServiceUnavailable {
 		t.Fatalf("/api/health before initial Node ready = %d, want 503", hw.Code)
 	}
@@ -194,7 +194,7 @@ func TestHealthStaysReadyAcrossNodeRestartAfterInitialBoot(t *testing.T) {
 	// still reports 200 OK while the DB is open.
 	s.nodeReadyOnce.Store(true)
 	hw2 := httptest.NewRecorder()
-	s.ServeHTTP(hw2, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	s.ServeHTTP(hw2, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/health", nil))
 	if hw2.Code != http.StatusOK {
 		t.Fatalf("/api/health during Node restart after initial ready = %d, want 200", hw2.Code)
 	}

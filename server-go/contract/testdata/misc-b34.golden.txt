@@ -1,5 +1,4 @@
 status -> 200 {"running":false,"currentSessionId":null,"screenLocked":false,"frontmost":{"bundleId":null,"appName":null},"config":{"enabled":true,"outputDir":"<SANDBOX>/data/ct-b34-rec","snapshotDebounceMs":8000,"heartbeatIntervalMs":120000,"idleThresholdMs":30000,"typingPauseMs":1200,"visualCheckIntervalMs":12000,"histogramChangeThreshold":0.05,"pixelDiffThreshold":0.02,"pixelTolerance":30,"enableOcr":true,"ocrLanguages":["en-US","zh-Hans","zh-Hant","ja"],"ocrEveryN":3,"ocrRedactRules":[],"enableInputMonitor":true,"sensitiveApps":["com.apple.keychainaccess","com.apple.Passwords","com.1password.1password","com.agilebits.onepassword7","com.bitwarden.desktop","com.lastpass.LastPass","com.dashlane.dashlanephonefinal"],"maxStorageBytes":10737418240,"captureFormat":"jpg","jpegQuality":55,"browserPollIntervalMs":12000,"nativeCaptureMac":true},"outputDir":"<SANDBOX>/data/ct-b34-rec","totalBytes":30,"sessionCount":3}
-  access-control-allow-origin: *
   content-length: <body length>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
@@ -14,7 +13,6 @@ sessions since=978310800000&until=978310800000 -> 200 {"sessions":[]}
 sessions since=978307200000&until=978307200000&since=1 -> 200 {"sessions":[]}
 sessions since=978307200000&until=978393600000&limit[]=1 -> 200 {"sessions":[{"id":"ctb34-beta","startedAt":978314400000,"endedAt":978314460000,"durationMs":60000,"triggerKind":"idle","appNames":[],"eventCount":1,"snapshotCount":0,"totalBytes":99,"analysisStatus":"failed","analysisTitle":null,"analysisDescription":null,"analysisModel":null,"analysisError":null,"analyzedAt":null,"worthMemory":false,"worthKnowledge":false,"isMeeting":false,"storageTier":"hot","entities":{},"topics":[],"project":null,"highlights":[],"createdAt":978314400000,"updatedAt":978314400000},{"id":"ctb34-alpha-2","startedAt":978310800000,"endedAt":978310800001,"durationMs":null,"triggerKind":"idle","appNames":[],"eventCount":0,"snapshotCount":0,"totalBytes":0,"analysisStatus":"pending","analysisTitle":null,"analysisDescription":null,"analysisModel":null,"analysisError":null,"analyzedAt":null,"worthMemory":false,"worthKnowledge":false,"isMeeting":true,"storageTier":"hot","entities":[1],"topics":null,"project":null,"highlights":[],"createdAt":978310800000,"updatedAt":978310800000},{"id":"ctb34-alpha-1","startedAt":978307200000,"endedAt":978307800000,"durationMs":600000,"triggerKind":"app_switch","appNames":["Code","Safari"],"eventCount":3,"snapshotCount":2,"totalBytes":1234,"analysisStatus":"analyzed","analysisTitle":"Fix é bug","analysisDescription":"two\nlines","analysisModel":"ct-model","analysisError":null,"analyzedAt":978307900000,"worthMemory":true,"worthKnowledge":false,"isMeeting":false,"storageTier":"hot","entities":{"people":["ct"]},"topics":["go"],"project":"alma","highlights":[{"t":1}],"createdAt":978307200000,"updatedAt":978307200001}]}
 sessions headers -> 200 {"sessions":[{"id":"ctb34-beta","startedAt":978314400000,"endedAt":978314460000,"durationMs":60000,"triggerKind":"idle","appNames":[],"eventCount":1,"snapshotCount":0,"totalBytes":99,"analysisStatus":"failed","analysisTitle":null,"analysisDescription":null,"analysisModel":null,"analysisError":null,"analyzedAt":null,"worthMemory":false,"worthKnowledge":false,"isMeeting":false,"storageTier":"hot","entities":{},"topics":[],"project":null,"highlights":[],"createdAt":978314400000,"updatedAt":978314400000}]}
-  access-control-allow-origin: *
   content-length: 507
   content-type: application/json; charset=utf-8
   etag: W/"1fb-UDQp4jLJ/2HWnk23OEeo1TsUmfg"
@@ -37,25 +35,21 @@ keyword q=ctb34&limit=x -> 500 <html error> SqliteError: datatype mismatch
 keyword  -> 200 {"results":[]}
 keyword q=nothing-ctb34-here -> 200 {"results":[]}
 semantic  -> 200 {"results":[]}
-  access-control-allow-origin: *
   content-length: 14
   content-type: application/json; charset=utf-8
   etag: W/"e-24vRBFXLdkiGHboJ0qD/fA5L4XI"
   x-powered-by: Express
 semantic q= -> 200 {"results":[]}
-  access-control-allow-origin: *
   content-length: 14
   content-type: application/json; charset=utf-8
   etag: W/"e-24vRBFXLdkiGHboJ0qD/fA5L4XI"
   x-powered-by: Express
 semantic q=%20 -> 200 {"results":[]}
-  access-control-allow-origin: *
   content-length: 14
   content-type: application/json; charset=utf-8
   etag: W/"e-24vRBFXLdkiGHboJ0qD/fA5L4XI"
   x-powered-by: Express
 semantic q=&limit=3 -> 200 {"results":[]}
-  access-control-allow-origin: *
   content-length: 14
   content-type: application/json; charset=utf-8
   etag: W/"e-24vRBFXLdkiGHboJ0qD/fA5L4XI"
@@ -66,14 +60,12 @@ daily 2001-W01 -> 200 null
 weekly 2001-W01 -> 200 {"id":"ctb34-w","kind":"weekly","dateKey":"2001-W01","summary":null,"stats":{},"model":null,"isPartial":true,"createdAt":978307200000,"updatedAt":978307200000}
 weekly 2001-01-01 -> 200 null
 snapshot-file  -> 400 {"error":"path required"}
-  access-control-allow-origin: *
   content-length: 25
   content-type: application/json; charset=utf-8
   etag: W/"19-4SB5nTi1H2rs/gw3uCf42X09uPY"
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/ct.jpg -> 200 ct-jpeg
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=0
   content-length: 7
   content-type: image/jpeg
@@ -82,7 +74,6 @@ snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/ct.jpg -> 200 ct-jpeg
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/ct.png -> 200 ct-png
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=0
   content-length: 6
   content-type: image/png
@@ -91,7 +82,6 @@ snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/ct.png -> 200 ct-png
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/ct.jpg -> 200 ct-jpeg
   accept-ranges: bytes
-  access-control-allow-origin: *
   cache-control: public, max-age=0
   content-length: 7
   content-type: image/jpeg
@@ -99,30 +89,25 @@ snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/ct.jpg -> 200 ct-jpeg
   last-modified: Fri, 02 Jan 2026 03:04:05 GMT
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-rec/snapshots/missing.jpg -> 404 {"error":"not found"}
-  access-control-allow-origin: *
   content-length: 21
   content-type: application/json; charset=utf-8
   etag: W/"15-3jlv4LtvSUoQruAmr3ef7Px06u0"
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/chat_threads.db -> 403 {"error":"forbidden path"}
-  access-control-allow-origin: *
   content-length: 26
   content-type: application/json; charset=utf-8
   etag: W/"1a-sH60U1firjAs7///ZIeQJDGDHTE"
   x-powered-by: Express
 snapshot-file /etc/hosts -> 403 {"error":"forbidden path"}
-  access-control-allow-origin: *
   content-length: 26
   content-type: application/json; charset=utf-8
   etag: W/"1a-sH60U1firjAs7///ZIeQJDGDHTE"
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-rec -> 404 {"error":"Route not found","path":"/api/activity-recorder/snapshot-file?path=<SANDBOX>%2Fdata%2Fct-b34-rec"}
-  access-control-allow-origin: *
   content-length: <body length>
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 snapshot-file <SANDBOX>/data/ct-b34-recx/a.jpg -> 403 {"error":"forbidden path"}
-  access-control-allow-origin: *
   content-length: 26
   content-type: application/json; charset=utf-8
   etag: W/"1a-sH60U1firjAs7///ZIeQJDGDHTE"
@@ -137,7 +122,6 @@ digest  -> 200 # Recent activity digest
 - `ctb34-now-1` — HH:MM (10m) **Digest  title**
   - desc two
   - OCR:  ocr text 
-  access-control-allow-origin: *
   content-length: 331
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
@@ -147,7 +131,6 @@ digest lookbackMin=1 -> 200 # Recent activity digest
 
 **Today**: 10 min active across 2 sessions. Top apps: Terminal (20m), Safari (6m), Code (4m).
 
-  access-control-allow-origin: *
   content-length: 212
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
@@ -157,7 +140,6 @@ digest lookbackMin=0&maxAnalyzed=0 -> 200 # Recent activity digest
 
 **Today**: 10 min active across 2 sessions. Top apps: Terminal (20m), Safari (6m), Code (4m).
 
-  access-control-allow-origin: *
   content-length: 212
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
@@ -171,7 +153,6 @@ digest maxCrystals=1 -> 200 # Recent activity digest
 - `ctb34-now-1` — HH:MM (10m) **Digest  title**
   - desc two
   - OCR:  ocr text 
-  access-control-allow-origin: *
   content-length: 331
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
@@ -181,7 +162,6 @@ digest maxAnalyzed=x -> 200 # Recent activity digest
 
 **Today**: 10 min active across 2 sessions. Top apps: Terminal (20m), Safari (6m), Code (4m).
 
-  access-control-allow-origin: *
   content-length: 212
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
@@ -191,7 +171,6 @@ digest lookbackMin=abc -> 200 # Recent activity digest
 
 **Today**: 10 min active across 2 sessions. Top apps: Terminal (20m), Safari (6m), Code (4m).
 
-  access-control-allow-origin: *
   content-length: 212
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
@@ -205,32 +184,25 @@ digest lookbackMin=99999&maxAnalyzed=99 -> 200 # Recent activity digest
 - `ctb34-now-1` — HH:MM (10m) **Digest  title**
   - desc two
   - OCR:  ocr text 
-  access-control-allow-origin: *
   content-length: 332
   content-type: text/markdown; charset=utf-8
   x-powered-by: Express
 vitals no files -> 200 {"fatigue":<F>,"level":<L>,"isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 vitals saturated -> 200 {"fatigue":100,"level":"sleeping","isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 vitals manual sleep, fresh rest -> 200 {"fatigue":100,"level":"sleeping","isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 vitals broken fatigue.json -> 200 {"fatigue":<F>,"level":<L>,"isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 vitals array fatigue.json -> 200 {"fatigue":null,"level":"awake","isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 vitals string fatigue -> 200 {"fatigue":100,"level":"sleeping","isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
-  access-control-allow-origin: *
   content-type: application/json; charset=utf-8
   x-powered-by: Express
 vitals base fresh -> 200 {"fatigue":<F>,"level":<L>,"isNight":<NIGHT>,"mood":"ct-calm","energy":3,"valence":9,"updated":"<FRESH>"}
@@ -241,54 +213,46 @@ vitals base proto -> 200 {"fatigue":<F>,"level":<L>,"isNight":<NIGHT>,"mood":"ct
 vitals base date only -> 200 {"fatigue":<F>,"level":<L>,"isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
 vitals base odd updated -> 200 {"fatigue":<F>,"level":<L>,"isNight":<NIGHT>,"mood":null,"energy":7,"valence":7,"updated":null}
 browser-relay [] -> 200 keys=[port token]
-browser-relay ["http://evil.example"] -> 403 {"error":"forbidden"}
-  access-control-allow-origin: *
-  content-length: 21
+browser-relay ["http://evil.example"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
+  content-length: 113
   content-type: application/json; charset=utf-8
-  etag: W/"15-YxhEIACbJdL+t73q4n5kSAv7LD0"
+  etag: W/"71-qcoD/aBiAOA89fa4w+kd9h5M37A"
   x-powered-by: Express
 browser-relay ["chrome-extension://abc"] -> 200 keys=[port token]
 browser-relay [""] -> 200 keys=[port token]
-browser-relay ["null"] -> 403 {"error":"forbidden"}
-  access-control-allow-origin: *
-  content-length: 21
+browser-relay ["null"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
+  content-length: 113
   content-type: application/json; charset=utf-8
-  etag: W/"15-YxhEIACbJdL+t73q4n5kSAv7LD0"
+  etag: W/"71-qcoD/aBiAOA89fa4w+kd9h5M37A"
   x-powered-by: Express
-browser-relay ["CHROME-EXTENSION://abc"] -> 403 {"error":"forbidden"}
-  access-control-allow-origin: *
-  content-length: 21
+browser-relay ["CHROME-EXTENSION://abc"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
+  content-length: 113
   content-type: application/json; charset=utf-8
-  etag: W/"15-YxhEIACbJdL+t73q4n5kSAv7LD0"
+  etag: W/"71-qcoD/aBiAOA89fa4w+kd9h5M37A"
   x-powered-by: Express
-browser-relay ["http://a.example" "http://b.example"] -> 403 {"error":"forbidden"}
-  access-control-allow-origin: *
-  content-length: 21
+browser-relay ["http://a.example" "http://b.example"] -> 403 {"error":"This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."}
+  content-length: 113
   content-type: application/json; charset=utf-8
-  etag: W/"15-YxhEIACbJdL+t73q4n5kSAv7LD0"
+  etag: W/"71-qcoD/aBiAOA89fa4w+kd9h5M37A"
   x-powered-by: Express
 support errors -> 200 title="错误摘要（异常足迹）" text="<empty or entries>" type=application/json; charset=utf-8
 support rearview -> 200 title="倒后镜片段（最近 30 条）" text="<empty or entries>" type=application/json; charset=utf-8
 support secrets -> 400 {"error":"unknown export kind"}
-  access-control-allow-origin: *
   content-length: 31
   content-type: application/json; charset=utf-8
   etag: W/"1f-Qk/MMZ4dbgmkzMrTSqAngkYyOAY"
   x-powered-by: Express
 support ERRORS -> 400 {"error":"unknown export kind"}
-  access-control-allow-origin: *
   content-length: 31
   content-type: application/json; charset=utf-8
   etag: W/"1f-Qk/MMZ4dbgmkzMrTSqAngkYyOAY"
   x-powered-by: Express
 support errors.json -> 400 {"error":"unknown export kind"}
-  access-control-allow-origin: *
   content-length: 31
   content-type: application/json; charset=utf-8
   etag: W/"1f-Qk/MMZ4dbgmkzMrTSqAngkYyOAY"
   x-powered-by: Express
 support %E4%B8%AD -> 400 {"error":"unknown export kind"}
-  access-control-allow-origin: *
   content-length: 31
   content-type: application/json; charset=utf-8
   etag: W/"1f-Qk/MMZ4dbgmkzMrTSqAngkYyOAY"

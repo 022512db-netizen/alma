@@ -70,10 +70,10 @@ import { chatFolderTargetError, moveChatFolder, SESSION_SCAFFOLD } from './chat-
 import { app, BrowserWindow, powerMonitor } from './headless/electron-shim';
 import { registerToolCookieGoBridge, toolCookieJar } from './toolCookieJar';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
+import { ORIGIN_REFUSED, checkRequest, originGuard } from './origin-guard';
 import { forwardToUpdateNativeHost, hasUpdateNativeHost, isLoopbackAddress, registerUpdateNativeHost } from './update-native-host';
 import { captureViaNativeHost, registerCaptureNativeHost } from './window-capture-native-host';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
-import cors from 'cors';
 import mammoth from 'mammoth';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -6041,7 +6041,8 @@ export class APIServer {
                 next();
             });
         }
-        this.app.use(cors());
+        // Web pages may not use the API (origin-guard.ts), so it sends no CORS `*`.
+        this.app.use(originGuard);
         // Every JSON answer is well-formed UTF-16: one emoji cut in half
         // anywhere in a thread made the whole thread unreadable on the phone.
         this.app.use((_req, res, next) => {
@@ -15949,7 +15950,6 @@ Write it in the same language as the user's message (or the agent's reply if the
                     'Content-Type': 'text/plain; charset=utf-8',
                     'Cache-Control': 'no-cache',
                     Connection: 'keep-alive',
-                    'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Headers': 'Cache-Control',
                 });
 
@@ -24309,7 +24309,11 @@ Write it in the same language as the user's message (or the agent's reply if the
         iabRtcBridge.configure(this.port);
         if (!this.server) return;
 
-        this.wss = new WebSocketServer({ server: this.server });
+        // CORS does not cover sockets: another page's is refused at the handshake.
+        this.wss = new WebSocketServer({
+            server: this.server,
+            verifyClient: ({ req }, done) => done(checkRequest(req).ok, 403, ORIGIN_REFUSED),
+        });
 
         this.wss.on('connection', (ws, req) => {
             const url = new URL(req.url || '', `http://${req.headers.host}`);

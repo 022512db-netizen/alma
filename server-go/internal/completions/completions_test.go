@@ -87,7 +87,7 @@ func TestStreamChunks(t *testing.T) {
 	}
 	h := w.Header()
 	for k, v := range map[string]string{"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache", "Connection": "keep-alive",
-		"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Cache-Control", "X-Powered-By": "Express"} {
+		"Access-Control-Allow-Origin": "", "Access-Control-Allow-Headers": "Cache-Control", "X-Powered-By": "Express"} {
 		if h.Get(k) != v {
 			t.Errorf("header %s = %q", k, h.Get(k))
 		}

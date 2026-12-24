@@ -57,8 +57,14 @@ func New(target func() string, waitReady func(ctx context.Context) error) *Proxy
 		Rewrite:       p.rewrite,
 		FlushInterval: -1, // flush every write: SSE, chunked streams, long polls
 		Transport:     NewTransport(),
-		ErrorHandler:  p.errorHandler,
-		ErrorLog:      log.New(log.Writer(), "[proxy] ", log.LstdFlags),
+		// originguard set the CORS header already; twice is no header at all
+		// to a browser.
+		ModifyResponse: func(res *http.Response) error {
+			res.Header.Del("Access-Control-Allow-Origin")
+			return nil
+		},
+		ErrorHandler: p.errorHandler,
+		ErrorLog:     log.New(log.Writer(), "[proxy] ", log.LstdFlags),
 	}
 	return p
 }

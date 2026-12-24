@@ -37,7 +37,7 @@ func TestG463CannotPage(t *testing.T) {
 		"Content-Security-Policy":     "default-src 'none'",
 		"X-Content-Type-Options":      "nosniff",
 		"X-Powered-By":                "Express",
-		"Access-Control-Allow-Origin": "*",
+		"Access-Control-Allow-Origin": "",
 		"Content-Length":              "150",
 	} {
 		if h.Get(k) != v {

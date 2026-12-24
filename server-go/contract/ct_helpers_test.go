@@ -203,6 +203,9 @@ type obj map[string]any
 type arr []any
 
 // assertShape fails the test when v does not have the shape.
+// originRefused is originguard.Message: what a web page gets.
+const originRefused = "This page may not use Alma's local API. To allow its address, set ALMA_ALLOWED_ORIGINS on the server."
+
 func assertShape(t *testing.T, what string, v any, shape any) {
 	t.Helper()
 	if errs := shapeErrors("$", v, shape); len(errs) > 0 {

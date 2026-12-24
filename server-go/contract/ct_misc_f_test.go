@@ -60,7 +60,7 @@ func TestBrowserRelayConfig(t *testing.T) {
 
 	web := newClient(t)
 	web.hdr.Set("Origin", "http://evil.example")
-	assertShape(t, "web origin", web.get("/api/browser-relay/config").Want(403).Obj(), obj{"error": "forbidden"})
+	assertShape(t, "web origin", web.get("/api/browser-relay/config").Want(403).Obj(), obj{"error": originRefused})
 }
 
 func TestFilesAbs(t *testing.T) {

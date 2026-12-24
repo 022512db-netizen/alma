@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/archiver"
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/computeruse"
+	"github.com/yetone/alma/server-go/internal/originguard"
 	"github.com/yetone/alma/server-go/internal/speechtext"
 	"github.com/yetone/alma/server-go/internal/tts"
 	"log"
@@ -3010,6 +3011,9 @@ var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
 // ServeHTTP routes one request. A keyed one (a phone's send, retried
 // after its tunnel dropped) runs once; its retries get the same answer.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if originguard.Refuse(w, r) {
+		return // a web page, not a program of this computer
+	}
 	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
 		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))
 		return
