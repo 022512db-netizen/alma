@@ -27,6 +27,8 @@ You don't need to prepare anything. When a chat needs your browser and the exten
 
 Alma sees the extension connect, says so, and the chat goes on by itself.
 
+On iPhone, iPad and Android the guide appears in the chat too. Its button opens the extensions page and the folder on your computer. For the two steps after that, sit down at the computer or tap **Control the computer from here**.
+
 The same guide is in **Settings → Browser Extension**, if you want to set it up beforehand. It works with Google Chrome, Microsoft Edge, Brave, Vivaldi and other browsers built on Chromium.
 
 After this once, the extension connects whenever the browser and Alma are both running, and updates together with Alma.
