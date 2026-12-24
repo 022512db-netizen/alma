@@ -544,7 +544,7 @@ private fun AssistantText(text: String, id: String = "") {
             HerdrMedia.imagePaths(text).forEach { key(it) { RemoteImage(HerdrMedia.url(it)) } }
         }
     }
-    if (menu) {
+    if (anchor.nearing || menu) {
         val speakID = "hdc:${id.ifEmpty { text.hashCode().toString() }}"
         val speaking = VoiceOut.phase(speakID) != VoiceOut.Phase.Idle
         val plain = HerdrQuote.plainText(text)
@@ -594,7 +594,7 @@ private fun AssistantText(text: String, id: String = "") {
                 })
             }
         }
-        MessageContextMenu(items, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
+        MessageContextMenu({ menu }, items, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
     }
     if (selecting) SelectTextSheet(
         text,
@@ -660,7 +660,7 @@ private fun UserBubble(item: HerdrChatItem) {
                         if (rest.isNotEmpty()) LinkedText(rest, IosFont.message, Theme.Bubble.userText, Modifier.fillMaxWidth())
                     }
                 }
-                if (menu) {
+                if (anchor.nearing || menu) {
                     val sent = unwrapped.ifEmpty { text }
                     val plain = HerdrQuote.plainText(text)
                     val items = buildList {
@@ -704,7 +704,7 @@ private fun UserBubble(item: HerdrChatItem) {
                             })
                         }
                     }
-                    MessageContextMenu(items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
+                    MessageContextMenu({ menu }, items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
                 }
                 if (selecting) SelectTextSheet(
                     bodyText,

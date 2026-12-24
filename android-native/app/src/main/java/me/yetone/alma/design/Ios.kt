@@ -996,29 +996,6 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, h
     }
 }
 
-/** Where a `.contextMenu` source sits in the window, for its lifted preview. */
-/**
- * Read when the menu opens, not written as the source moves: a state written
- * from onGloballyPositioned cost every visible row a window-bounds walk and a
- * snapshot write on every frame of a scroll.
- */
-class ContextMenuAnchor {
-    internal var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
-    private var last = androidx.compose.ui.geometry.Rect.Zero
-    val bounds: androidx.compose.ui.geometry.Rect
-        get() {
-            val c = coords
-            if (c != null && c.isAttached) last = c.boundsInWindow()
-            return last
-        }
-}
-
-@Composable
-fun rememberContextMenuAnchor() = remember { ContextMenuAnchor() }
-
-fun Modifier.contextMenuAnchor(a: ContextMenuAnchor) =
-    onPlaced { a.coords = it }
-
 /**
  * iOS `.contextMenu` on a row: the page dims, the row lifts out in place as
  * a rounded card, and the menu hangs under it from the card's leading edge.
@@ -1050,23 +1027,27 @@ fun IosContextMenu(
     menuHeader: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     preview: @Composable () -> Unit,
 ) {
-    if (!expanded) return
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        DialogDim(0f)
+    // Made ready while the finger that will open it still rests on the source,
+    // then only shown: a window can't be, so there it opens as asked.
+    if (!expanded && (!anchor.nearing || anchor.spent)) return
+    val view = androidx.compose.ui.platform.LocalView.current
+    val host = remember(view) { PageLayers.host(view) }
+    if (!expanded && host == null) return
+    SideEffect { if (expanded) anchor.spent = true }
+    val density = LocalDensity.current
+    // The page's own bars: a new layer hears of them only after its first frame.
+    val bottomLimit = with(density) { WindowInsets.navigationBars.getBottom(this) + 12.dp.roundToPx() }
+    val topLimit = with(density) { WindowInsets.statusBars.getTop(this) + 8.dp.roundToPx() }
+    val menu: @Composable () -> Unit = {
         val dark = LocalDark.current
-        DialogBarGlyphs(dark)
-        val arriving = androidx.compose.animation.core.rememberTransition(rememberArriving(), label = "context")
+        val there = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+        there.targetState = expanded
+        val arriving = androidx.compose.animation.core.rememberTransition(there, label = "context")
         val dimState = arriving.animateFloat({ tween(200, easing = Motion.enter) }, label = "context-dim") { if (it) 1f else 0f }
         val liftState = arriving.animateFloat({ iosSpring(0.35, 0.8) }, label = "context-lift") { if (it) 1f else 0.97f }
         val scrimBase = if (dark) Color(0xFF070725) else Color(0xFF0A0A1E)
         val scrimMaxAlpha = if (dark) 0.12f else 0.19f
-        val density = LocalDensity.current
         val b = with(density) { anchor.bounds.let { it.copy(left = it.left - expand.toPx(), right = it.right + expand.toPx()) } }
-        val bottomLimit = with(density) { (WindowInsets.navigationBars.getBottom(this) + 12.dp.roundToPx()) }
-        val topLimit = with(density) { (WindowInsets.statusBars.getTop(this) + 8.dp.roundToPx()) }
         Layout(
             content = {
                 Box(
@@ -1135,6 +1116,15 @@ fun IosContextMenu(
                 menu.place(mx.coerceAtMost(W - menu.width - inset0).coerceAtLeast(inset0), top + vh + gap)
             }
         }
+    }
+    if (host != null) return PageLayer(host, expanded, onDismiss, menu)
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        DialogDim(0f)
+        DialogBarGlyphs(LocalDark.current)
+        menu()
     }
 }
 

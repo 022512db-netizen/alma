@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
@@ -101,16 +103,15 @@ class SelectAndMenuScrollTest {
         val items = (1..24).map { MenuItem("Action $it", "doc.on.doc") {} }
         rule.setContent {
             val anchor = rememberContextMenuAnchor()
-            MessageContextMenu(items, alignEnd = false, anchor = anchor, onDismiss = {}) {
+            MessageContextMenu({ true }, items, alignEnd = false, anchor = anchor, onDismiss = {}) {
                 MessagePreview((1..60).joinToString("\n") { "Paragraph $it" }, user = false)
             }
         }
         rule.waitForIdle()
         Thread.sleep(500)
-        // The menu's own window is the last root; drag within its lower part.
-        val dialog = rule.onAllNodes(isRoot()).fetchSemanticsNodes().size - 1
+        // The menu's own root, in the page's window or in one of its own; drag within its lower part.
         repeat(4) {
-            rule.onAllNodes(isRoot())[dialog].performTouchInput {
+            rule.onNode(isRoot() and hasAnyDescendant(hasText("Action 1"))).performTouchInput {
                 swipe(Offset(centerX, height * 0.9f), Offset(centerX, height * 0.45f), 300)
             }
             rule.waitForIdle()

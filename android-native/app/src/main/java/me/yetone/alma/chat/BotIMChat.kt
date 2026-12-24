@@ -322,7 +322,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
         }
         }
     }
-    if (menu) {
+    if (anchor.nearing || menu) {
         // The bubble's long press: when it was sent, the emoji row, Reply and
         // Quote…, then Copy, Select Text and Share. Before, it did nothing.
         val items = buildList {
@@ -338,7 +338,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
             addAll(MessageMenu(row.text) { selecting = true })
         }
         MessageContextMenu(
-            items, alignEnd = row.self, anchor = anchor, onDismiss = { menu = false },
+            { menu }, items, alignEnd = row.self, anchor = anchor, onDismiss = { menu = false },
             header = if (actionable) { d -> ReactionPalette(message, d) } else null,
         ) {
             MessagePreview(row.text, user = row.self)

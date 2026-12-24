@@ -563,7 +563,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
         }
     }
     }
-    if (menu) {
+    if (anchor.nearing || menu) {
         val isGen = thread?.isGenerating == true || generating
         val menuItems = buildList {
             // Alma's conversation shows no time beside each message, as in a
@@ -614,7 +614,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
             else if (unsent) addAll(deleteMenuItems { thread!!.discardUnsent() })
         }
         MessageContextMenu(
-            menuItems, alignEnd = true, anchor = anchor, onDismiss = { menu = false },
+            { menu }, menuItems, alignEnd = true, anchor = anchor, onDismiss = { menu = false },
             header = if (thread != null && !message.isOptimistic) { d -> ReactionPalette(message, d) } else null,
         ) {
             MessagePreview(parsed.plain, user = true)
@@ -1223,6 +1223,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     )
 
     val personalMenu = LocalPersonalChat.current
+    fun hasMenu() = !workOnly || quotable || (thread != null && !(thread.isGenerating || generating))
 
     CompositionLocalProvider(LocalMarkdownSelectable provides false, LocalOnTextPress provides onTextPress) {
         Column(
@@ -1231,9 +1232,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 // the words leaves no part behind from an earlier one.
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); pressed = null } }
                 .longPressMenu {
-                    val isGen = thread?.isGenerating == true || generating
-                    val hasMenu = !workOnly || quotable || (thread != null && !isGen)
-                    if (hasMenu) { menuText = pressed; menu = true }
+                    if (hasMenu()) { menuText = pressed; menu = true }
                 },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1325,14 +1324,16 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             }
         }
     }
-    if (menu) {
+    if ((anchor.nearing && hasMenu()) || menu) {
         val isGen = thread?.isGenerating == true || generating
+        // The part under the finger. No press reaches the row while its menu is up.
+        val words = pressed
         val menuItems = buildList {
             if (personalMenu && quotable) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
             if (thread != null && quotable && !workOnly) {
                 add(MenuItem("Reply", "arrowshape.turn.up.left") {
                     Haptics.selection()
-                    thread.beginReply(message, if (personalMenu) menuText ?: strippedReplyText else strippedReplyText)
+                    thread.beginReply(message, if (personalMenu) words ?: strippedReplyText else strippedReplyText)
                 })
                 if (message.plainText.isNotEmpty()) add(quoteMenuItem { selecting = true })
             }
@@ -1348,7 +1349,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 })
                 if (!workOnly) add(MenuItem.Divider)
             }
-            if (!workOnly) addAll(MessageMenu(if (personalMenu) menuText ?: message.plainText else message.plainText) { selecting = true })
+            if (!workOnly) addAll(MessageMenu(if (personalMenu) words ?: message.plainText else message.plainText) { selecting = true })
             if (quotable && !isGen) {
                 add(MenuItem("Remove Duplicate Replies", "sparkles.rectangle.stack") {
                     Haptics.impact(Haptics.Impact.Light)
@@ -1358,10 +1359,10 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             }
         }
         MessageContextMenu(
-            menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false },
+            { menu }, menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false },
             header = if (thread != null && !streaming && !workOnly) { d -> ReactionPalette(message, d) } else null,
         ) {
-            MessagePreview(if (workOnly) workSummary(message) else if (personalMenu) menuText ?: message.plainText else message.plainText, user = false)
+            MessagePreview(if (workOnly) workSummary(message) else if (personalMenu) words ?: message.plainText else message.plainText, user = false)
         }
     }
     if (selecting) {
@@ -1429,8 +1430,8 @@ internal fun LongReplyRow(text: String, message: ChatMessage, last: Boolean, per
             if (last) LongReplyEnd(message, personal)
         }
     }
-    if (menu) {
-        MessageContextMenu(MessageMenu(text) { selecting = true }, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) {
+    if (anchor.nearing || menu) {
+        MessageContextMenu({ menu }, MessageMenu(text) { selecting = true }, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) {
             MessagePreview(text, user = false)
         }
     }
@@ -1945,6 +1946,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.longPres
  */
 @Composable
 internal fun MessageContextMenu(
+    /** Read here, so that showing a menu made ready leaves the row alone. */
+    expanded: () -> Boolean,
     items: List<MenuItem>, alignEnd: Boolean, anchor: ContextMenuAnchor, onDismiss: () -> Unit,
     header: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     preview: @Composable () -> Unit,
@@ -1953,7 +1956,7 @@ internal fun MessageContextMenu(
     // over the message, its text where the message's was (the preview's
     // 16pt padding above it), the menu centred under it.
     IosContextMenu(
-        true, onDismiss, items, anchor,
+        expanded(), onDismiss, items, anchor,
         previewBackground = Color.Transparent, previewShape = RoundedCornerShape(18.dp),
         menuCentered = true, ownSize = true, previewEnd = alignEnd, previewTop = if (alignEnd) 0.dp else (-16).dp,
         menuHeader = header,
