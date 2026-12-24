@@ -32,26 +32,80 @@ enum LiveLanguage {
 
     private static let exts = ci("ts|tsx|js|mjs|jsx|go|swift|kt|kts|py|rs|json|ya?ml|toml|md|sh|css|html|sql|txt|log|lock|plist|xml|gradle")
 
-    nonisolated(unsafe) private static let strips: [NSRegularExpression] = [
-        re(#"```[\s\S]*?(?:```|\z)"#),
-        re(#"`[^`\n]*`?"#),
-        re(#"<[^>\n]+>"#),
-        re(#"\]\([^)\#(ws)]*\)"#),
-        re(#"\#(b)[A-Za-z][A-Za-z0-9+.-]*://\#(S)+"#),
-        re(#"\#(b)[Ww][Ww][Ww]\.\#(S)+"#),
-        re(#"\#(S)+@\#(S)+\.[\#(w)]+"#),
-        re(#"(?:~|\.{1,2})?/?(?:[\#(w).@-]+/)+[\#(w).@-]*"#), // paths: a/b, ./x, ~/y/z
-        re(#"\#(b)[\#(w)-]+\.(?:\#(exts))\#(b)"#),
-        re(#"\#(b)[A-Za-z_\$][\#(w)\$]*(?:\.[A-Za-z_\$][\#(w)\$]*)+(?:\(\))?"#), // a.b.c, obj.method()
-        re(#"\#(b)[A-Za-z_\$][\#(w)\$]*\(\)"#), // fn()
-        re(#"\#(b)[\#(w)]*_[\#(w)]+\#(b)"#), // snake_case, SCREAMING_CASE
-        re(#"\#(b)[a-z]+[A-Z][A-Za-z0-9]*\#(b)"#), // camelCase
-        re(#"\#(b)[A-Z][a-z0-9]+(?:[A-Z]+[a-z0-9]*)+\#(b)"#), // PascalCase words, MenuUITests
-        re(#"(?:^|\#(s))--?[\#(w)-]+"#), // flags
-        re(#"\#(b)v?[0-9]+(?:\.[0-9]+)+\#(b)"#), // versions
+    /// What a block has in it, read in one pass. A pattern of `strips` cannot
+    /// match without its sign, and a strip only ever puts a space where
+    /// something was: a sign the block did not start with never comes up later.
+    struct Signs: OptionSet {
+        let rawValue: UInt16
+        static let tick = Signs(rawValue: 1 << 0), angle = Signs(rawValue: 1 << 1), target = Signs(rawValue: 1 << 2)
+        static let scheme = Signs(rawValue: 1 << 3), www = Signs(rawValue: 1 << 4), at = Signs(rawValue: 1 << 5)
+        static let slash = Signs(rawValue: 1 << 6), dotted = Signs(rawValue: 1 << 7), call = Signs(rawValue: 1 << 8)
+        static let underscore = Signs(rawValue: 1 << 9), hump = Signs(rawValue: 1 << 10), dash = Signs(rawValue: 1 << 11)
+        static let mark = Signs(rawValue: 1 << 12), rule = Signs(rawValue: 1 << 13)
+    }
+
+    static func signs(_ text: String) -> Signs {
+        var out: Signs = []
+        var text = text
+        text.withUTF8 { bytes in
+            var was: UInt8 = 0
+            for c in bytes {
+                switch c {
+                case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "$"):
+                    if was == UInt8(ascii: ".") { out.insert(.dotted) }
+                case UInt8(ascii: "A")...UInt8(ascii: "Z"):
+                    if was == UInt8(ascii: ".") { out.insert(.dotted) }
+                    if (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(was) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(was) { out.insert(.hump) }
+                case UInt8(ascii: "0")...UInt8(ascii: "9"):
+                    if was == UInt8(ascii: ".") { out.insert(.dotted) }
+                case UInt8(ascii: "`"): out.insert(.tick)
+                case UInt8(ascii: "<"): out.insert(.angle)
+                case UInt8(ascii: "("): if was == UInt8(ascii: "]") { out.insert(.target) }
+                case UInt8(ascii: ")"):
+                    if was == UInt8(ascii: "(") { out.insert(.call) }
+                    if (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(was) { out.insert(.mark) }
+                case UInt8(ascii: "."):
+                    if was | 0x20 == UInt8(ascii: "w") { out.insert(.www) }
+                    if (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(was) { out.insert(.mark) }
+                case UInt8(ascii: "/"):
+                    out.insert(.slash)
+                    if was == UInt8(ascii: ":") { out.insert(.scheme) }
+                case UInt8(ascii: "@"): out.insert(.at)
+                case UInt8(ascii: "_"):
+                    out.formUnion([.underscore, .rule])
+                    if was == UInt8(ascii: ".") { out.insert(.dotted) }
+                case UInt8(ascii: "-"): out.formUnion([.dash, .mark])
+                case UInt8(ascii: "*"): out.formUnion([.mark, .rule])
+                case UInt8(ascii: "#"), UInt8(ascii: ">"), UInt8(ascii: "+"): out.insert(.mark)
+                case UInt8(ascii: "~"), UInt8(ascii: "|"): out.insert(.rule)
+                default: break
+                }
+                was = c
+            }
+        }
+        return out
+    }
+
+    nonisolated(unsafe) static let strips: [(needs: Signs, NSRegularExpression)] = [
+        (.tick, re(#"```[\s\S]*?(?:```|\z)"#)),
+        (.tick, re(#"`[^`\n]*`?"#)),
+        (.angle, re(#"<[^>\n]+>"#)),
+        (.target, re(#"\]\([^)\#(ws)]*\)"#)),
+        (.scheme, re(#"\#(b)[A-Za-z][A-Za-z0-9+.-]*://\#(S)+"#)),
+        (.www, re(#"\#(b)[Ww][Ww][Ww]\.\#(S)+"#)),
+        (.at, re(#"\#(S)+@\#(S)+\.[\#(w)]+"#)),
+        (.slash, re(#"(?:~|\.{1,2})?/?(?:[\#(w).@-]+/)+[\#(w).@-]*"#)), // paths: a/b, ./x, ~/y/z
+        (.dotted, re(#"\#(b)[\#(w)-]+\.(?:\#(exts))\#(b)"#)),
+        (.dotted, re(#"\#(b)[A-Za-z_\$][\#(w)\$]*(?:\.[A-Za-z_\$][\#(w)\$]*)+(?:\(\))?"#)), // a.b.c, obj.method()
+        (.call, re(#"\#(b)[A-Za-z_\$][\#(w)\$]*\(\)"#)), // fn()
+        (.underscore, re(#"\#(b)[\#(w)]*_[\#(w)]+\#(b)"#)), // snake_case, SCREAMING_CASE
+        (.hump, re(#"\#(b)[a-z]+[A-Z][A-Za-z0-9]*\#(b)"#)), // camelCase
+        (.hump, re(#"\#(b)[A-Z][a-z0-9]+(?:[A-Z]+[a-z0-9]*)+\#(b)"#)), // PascalCase words, MenuUITests
+        (.dash, re(#"(?:^|\#(s))--?[\#(w)-]+"#)), // flags
+        (.dotted, re(#"\#(b)v?[0-9]+(?:\.[0-9]+)+\#(b)"#)), // versions
         // /gm: ^ at the start of each line (JavaScript's line terminators).
-        re(#"(?<![^\n\r  ])\#(s)*(?:#{1,6}|>+|[-*+]|[0-9]+[.)])\#(s)+"#),
-        re(#"[*_~|]"#),
+        (.mark, re(#"(?<![^\n\r  ])\#(s)*(?:#{1,6}|>+|[-*+]|[0-9]+[.)])\#(s)+"#)),
+        (.rule, re(#"[*_~|]"#)),
     ]
 
     nonisolated(unsafe) private static let listMark = re(#"^\#(s)*(?:[-*+]|[0-9]+[.)])\#(s)+"#)
@@ -61,12 +115,76 @@ enum LiveLanguage {
     nonisolated(unsafe) private static let sentenceEnd = re(#"[.!?](?:\#(s)|\z)|[。！？]"#)
     nonisolated(unsafe) private static let errorLine = re(
         #"^(?:[A-Z][\#(w)]*(?:Error|Exception)|Error|panic|fatal|FATAL|ERROR|WARN(?:ING)?|Traceback|E[0-9]{3,}|npm ERR!)(?::|\#(s)\(|\#(s)*\z)"#)
-    nonisolated(unsafe) private static let han = re(#"\p{Script=Han}"#)
-    nonisolated(unsafe) private static let kana = re(#"(?![ー・])[\p{Script=Hiragana}\p{Script=Katakana}]"#)
-    nonisolated(unsafe) private static let hangul = re(#"\p{Script=Hangul}"#)
-    nonisolated(unsafe) private static let latin = re(#"\p{Script=Latin}"#)
-    nonisolated(unsafe) private static let words = re(#"\p{Script=Latin}{2,}|\#(b)i\#(b)|\#(b)a\#(b)"#)
-    nonisolated(unsafe) private static let germanLetters = re("[äöüßÄÖÜ]")
+    nonisolated(unsafe) static let han = re(#"\p{Script=Han}"#)
+    nonisolated(unsafe) static let kana = re(#"(?![ー・])[\p{Script=Hiragana}\p{Script=Katakana}]"#)
+    nonisolated(unsafe) static let hangul = re(#"\p{Script=Hangul}"#)
+    nonisolated(unsafe) static let latin = re(#"\p{Script=Latin}"#)
+
+    enum Script { case none, han, kana, hangul, latin }
+
+    /// The script of one character: the ranges chats are written in at once,
+    /// the rest as ICU has it.
+    static func script(_ c: Unicode.Scalar) -> Script {
+        switch c.value {
+        case 0x41...0x5A, 0x61...0x7A: return .latin
+        case 0..<0x80: return .none
+        case 0x4E00...0x9FA5: return .han
+        case 0x3001...0x3004, 0x3008...0x3020, 0x2010...0x2027, 0xFF01...0xFF20: return .none
+        case 0x3041...0x3096, 0x30A1...0x30FA: return .kana
+        case 0xAC00...0xD7A3: return .hangul
+        default:
+            let one = String(c)
+            return has(han, one) ? .han : has(kana, one) ? .kana : has(hangul, one) ? .hangul : has(latin, one) ? .latin : .none
+        }
+    }
+
+    struct Tally: Equatable { var han = 0, hans = 0, hant = 0, kana = 0, hangul = 0, latin = 0, german = false }
+
+    static func tally(_ prose: String) -> Tally {
+        var n = Tally()
+        for c in prose.unicodeScalars {
+            switch script(c) {
+            case .none: break
+            case .latin:
+                n.latin += 1
+                if !c.isASCII, "äöüßÄÖÜ".unicodeScalars.contains(c) { n.german = true }
+            case .han:
+                n.han += 1
+                if zhHans.contains(c) { n.hans += 1 } else if zhHant.contains(c) { n.hant += 1 }
+            case .kana: n.kana += 1
+            case .hangul: n.hangul += 1
+            }
+        }
+        return n
+    }
+
+    /// The words of a lowercased text: two Latin letters or more, or an i or
+    /// an a on its own (JavaScript's \b, so not beside a digit or a _).
+    static func words(_ lower: String) -> [String] {
+        let u = lower.unicodeScalars
+        var out: [String] = []
+        var from: String.Index?
+        var before: Unicode.Scalar?, last: Unicode.Scalar?
+        func beside(_ c: Unicode.Scalar?) -> Bool { c.map { ("0"..."9").contains($0) || $0 == "_" } ?? false }
+        func close(_ start: String.Index, _ end: String.Index, _ next: Unicode.Scalar?) {
+            if u.index(after: start) == end {
+                guard u[start] == "i" || u[start] == "a", !beside(before), !beside(next) else { return }
+            }
+            out.append(String(u[start..<end]))
+        }
+        for i in u.indices {
+            let c = u[i]
+            if script(c) == .latin {
+                if from == nil { from = i; before = last }
+            } else if let start = from {
+                close(start, i, c)
+                from = nil
+            }
+            last = c
+        }
+        if let start = from { close(start, u.endIndex, nil) }
+        return out
+    }
 
     // Simplified / Traditional pairs of common characters that differ.
     private static let zhPairs = Array(
@@ -97,7 +215,13 @@ enum LiveLanguage {
 
     /// The block with what is never translated taken out: code, URLs, paths, identifiers, markdown marks.
     static func proseOf(_ block: String) -> String {
-        strips.reduce(block) { s, r in r.stringByReplacingMatches(in: s, range: all(s), withTemplate: " ") }
+        let signs = signs(block)
+        if signs.isEmpty { return block }
+        let s = NSMutableString(string: block)
+        for (needs, r) in strips where signs.contains(needs) {
+            r.replaceMatches(in: s, range: NSRange(location: 0, length: s.length), withTemplate: " ")
+        }
+        return s as String
     }
 
     /// 'zh' is Chinese with nothing that tells Simplified from Traditional;
@@ -106,39 +230,31 @@ enum LiveLanguage {
     static func detect(_ block: String) -> String {
         let text = trim(block)
         if text.isEmpty || text.hasPrefix("```") { return "none" }
-        let line = String(text.split(separator: "\n", omittingEmptySubsequences: false)[0])
+        let line = text.utf8.contains(0x0A) ? String(text.split(separator: "\n", omittingEmptySubsequences: false)[0]) : text
         let firstLine = listMark.stringByReplacingMatches(in: line, range: all(line), withTemplate: "")
         if !text.contains("\n"), (has(command, firstLine) && !has(sentenceEnd, firstLine)) || has(errorLine, firstLine) { return "none" }
 
         let prose = proseOf(text)
-        var hanCount = 0, hans = 0, hant = 0
-        for m in han.matches(in: prose, range: all(prose)) {
-            guard let r = Range(m.range, in: prose), let ch = prose[r].unicodeScalars.first else { continue }
-            hanCount += 1
-            if zhHans.contains(ch) { hans += 1 } else if zhHant.contains(ch) { hant += 1 }
-        }
-        let kanaCount = kana.numberOfMatches(in: prose, range: all(prose))
-        let hangulCount = hangul.numberOfMatches(in: prose, range: all(prose))
-        let latinCount = latin.numberOfMatches(in: prose, range: all(prose))
-        let cjk = hanCount + kanaCount + hangulCount
-        let lower = prose.lowercased()
-        let found = words.matches(in: lower, range: all(lower)).compactMap { Range($0.range, in: lower).map { String(lower[$0]) } }
-        if cjk == 0 && found.isEmpty { return "none" }
+        let n = tally(prose)
+        let cjk = n.han + n.kana + n.hangul
+        if cjk == 0 && n.latin == 0 { return "none" }
 
         // About three Latin letters weigh as one CJK character (an English word
         // is ~5 letters, a Chinese one 1–2 characters).
-        if cjk > 0, Double(cjk) / (Double(cjk) + Double(latinCount) / 3) >= 0.5 {
-            if Double(hangulCount) >= Double(cjk) / 2 { return "ko" }
-            if kanaCount >= 2, Double(kanaCount) >= Double(hanCount + kanaCount) * 0.1 { return "ja" }
-            if hans > hant { return "zh-Hans" }
-            if hant > hans { return "zh-Hant" }
-            return kanaCount > 0 ? "ja" : "zh"
+        if cjk > 0, Double(cjk) / (Double(cjk) + Double(n.latin) / 3) >= 0.5 {
+            if Double(n.hangul) >= Double(cjk) / 2 { return "ko" }
+            if n.kana >= 2, Double(n.kana) >= Double(n.han + n.kana) * 0.1 { return "ja" }
+            if n.hans > n.hant { return "zh-Hans" }
+            if n.hant > n.hans { return "zh-Hant" }
+            return n.kana > 0 ? "ja" : "zh"
         }
+        let found = words(prose.lowercased())
+        if cjk == 0 && found.isEmpty { return "none" }
         var score: [String: Int] = ["en": 0, "es": 0, "fr": 0, "de": 0]
         for w in found { for (k, set) in stopwords where set.contains(w) { score[k, default: 0] += 1 } }
         var best = "en"
         for k in ["es", "fr", "de"] where score[k]! > score[best]! { best = k }
-        if has(germanLetters, prose), best != "de", score["de"]! >= score[best]! - 1 { best = "de" }
+        if n.german, best != "de", score["de"]! >= score[best]! - 1 { best = "de" }
         return best
     }
 

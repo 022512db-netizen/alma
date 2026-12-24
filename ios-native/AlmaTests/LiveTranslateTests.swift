@@ -202,7 +202,44 @@ final class LiveTranslateTests: XCTestCase {
         lt.setLanguages(source: "auto", target: "en")
         XCTAssertTrue(lt.wouldTranslate("我追到了闪烁的原因。"))
         XCTAssertFalse(lt.wouldTranslate("I traced the flicker to the cache."), "a verdict is for the languages it was made for")
+        // What is kept of a block is for the languages it was cut for too.
+        let reply = "I traced the flicker to the cache.\n\n我追到了闪烁的原因。"
+        XCTAssertEqual(lt.cut(reply).foreign, ["我追到了闪烁的原因。"])
+        XCTAssertEqual(lt.cut(reply).blocks, LiveChunks.blocks(reply, streaming: false))
+        lt.setLanguages(source: "auto", target: "zh-Hans")
+        XCTAssertEqual(lt.cut(reply).foreign, ["I traced the flicker to the cache."])
+        lt.setLanguages(source: "auto", target: "en")
         // Two Latin languages: the detector tells French from English.
         XCTAssertTrue(lt.wouldTranslate("Le test échoue parce que le menu ne est pas prêt pour les clics."))
     }
+
+    /// The quick pass answers as ICU's scripts do, character by character.
+    func testScriptsAreICUs() {
+        func has(_ r: NSRegularExpression, _ s: String) -> Bool { r.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
+        var off: [String] = []
+        for v in Array(UInt32(1)...0xD7FF) + Array(0xE000...0xFFFF) + [0x1F600, 0x20BB7, 0x1B001] {
+            guard let c = Unicode.Scalar(v) else { continue }
+            let one = String(c), is_ = LiveLanguage.script(c)
+            let icu: LiveLanguage.Script = has(LiveLanguage.han, one) ? .han : has(LiveLanguage.kana, one) ? .kana
+                : has(LiveLanguage.hangul, one) ? .hangul : has(LiveLanguage.latin, one) ? .latin : .none
+            if is_ != icu { off.append(String(v, radix: 16)) }
+        }
+        XCTAssertEqual(off, [])
+    }
+
+    /// A pattern left out for want of its sign would not have matched.
+    func testSkippedStripsMatchNothing() {
+        let texts = ["Plain words, nothing in them.", "同步很慢，每写一条就读一遍。", "Look at `sync.log`, then a/b/c.", "- one\n- two", "-`x` y", "1.`x` y", "see www.x.io or me@x.io",
+                     "call run() on foo.bar", "MenuUITests and camelCase and snake_case", "use --force -x", "v1.2.3 is out", "<b>bold</b> **loud** ~~no~~ | cell |", "[a](https://b.c)", "ok."]
+        for t in texts {
+            let whole = LiveLanguage.strips.reduce(t) { s, r in
+                r.1.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: " ")
+            }
+            XCTAssertEqual(LiveLanguage.proseOf(t), whole, t)
+        }
+        XCTAssertTrue(LiveLanguage.signs("Plain words, nothing in them.").isEmpty)
+        XCTAssertTrue(LiveLanguage.signs("同步很慢，每写一条就读一遍。").isEmpty)
+        XCTAssertEqual(LiveLanguage.words("i am a cat, a1 b _i été"), ["i", "am", "a", "cat", "été"])
+    }
+
 }

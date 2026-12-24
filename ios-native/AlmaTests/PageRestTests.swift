@@ -131,6 +131,49 @@ final class PageRestTests: XCTestCase {
         XCTAssertLessThanOrEqual(off(picture(view), looks), 2)
     }
 
+    /// Your own message, as the table: its words wait, the bubble stands.
+    func testYourOwnWordsAreAsSelectableAsBefore() throws {
+        for text in ["How did the run go? Look at `sync.log` too.", "Plain words of my own, long enough to go on to a second line",
+                     "Run this:\n```\nmake all\n```\nand tell me"] {
+            let row = try own(text)
+            let always = try show(row)
+            let selectable = classes(always), looks = picture(always)
+            let rest = PageRest()
+            let view = try show(row.environment(\.pageRest, rest.row("row")))
+            XCTAssertFalse(rest.isEmpty)
+            XCTAssertNotEqual(classes(view), selectable, "selectable while the page may still move")
+            XCTAssertLessThanOrEqual(off(picture(view), looks), 16, String(text.prefix(12)))
+            XCTAssertTrue(rest.next())
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            XCTAssertTrue(rest.isEmpty)
+            XCTAssertEqual(classes(view), selectable)
+            XCTAssertLessThanOrEqual(off(picture(view), looks), 2)
+        }
+    }
+
+    /// Pages of words in one paragraph break their lines a word apart once
+    /// selectable: they do not wait, so nothing moves under the reader.
+    func testAPasteOfYourOwnDoesNotWait() throws {
+        for times in [400, 4000] {
+            let rest = PageRest()
+            _ = try show(try own(String(repeating: "a long paste of words ", count: times)).environment(\.pageRest, rest.row("row")))
+            XCTAssertTrue(rest.isEmpty)
+        }
+        for (block, pages) in [(String(repeating: "a long line of words ", count: 400), true), (String(repeating: "- a line of a long list\n", count: 400), false)] {
+            XCTAssertEqual(try XCTUnwrap(PlainProse.read(block, typeSize: .large)).pages, pages)
+        }
+    }
+
+    private func own(_ text: String) throws -> some View {
+        let app = AppModel()
+        Self.apps.append(app)
+        let model = app.threadModel(for: "own-words")
+        let message = try XCTUnwrap(ChatMessage(["id": "own", "threadId": "own-words", "createdAt": "2026-12-20T10:00:00.000Z",
+                                                 "message": ["role": "user", "parts": .array([["type": "text", "text": .string(text)]])]]))
+        return MessageRow(message: message, isLast: false, generating: false)
+            .environment(\.sendRippleLeaves, true).environment(app).environment(model).environment(model.workspace).environment(model.flight)
+    }
+
     /// A block with a link in it is not selectable, and waits for nothing.
     func testATableWithALinkDoesNotWait() throws {
         let rest = PageRest()

@@ -45,10 +45,13 @@ final class PlainProse {
     var dotSize: CGFloat { (size / 3).rounded() }
     /// Whose icons are in it.
     let sites: [String]
+    /// Has a line of pages of words, selectable from the start (SelectionWait).
+    let pages: Bool
 
-    private init(rows: [Row], size: CGFloat) {
+    private init(rows: [Row], size: CGFloat, pages: Bool) {
         self.rows = rows
         self.size = size
+        self.pages = pages
         sites = Array(Set(rows.flatMap { $0.pieces.compactMap(\.site) }))
     }
 
@@ -195,7 +198,10 @@ final class PlainProse {
             let capitals = UIFont.systemFont(ofSize: round(size * (isCode ? 0.9 : 1))).capHeight
             rows.append(Row(pieces: pieces, heading: heading, marker: marker, lists: lists, top: top, capitals: capitals))
         }
-        return rows.isEmpty ? nil : PlainProse(rows: rows, size: round(size))
+        let pages = markdown.utf8.count >= SelectionWait.pages && rows.contains { row in
+            row.pieces.contains { $0.words.unicodeScalars.count >= SelectionWait.pages }
+        }
+        return rows.isEmpty ? nil : PlainProse(rows: rows, size: round(size), pages: pages)
     }
 
     /// Theme.alma's headings.

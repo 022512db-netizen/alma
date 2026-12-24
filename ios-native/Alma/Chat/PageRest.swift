@@ -63,13 +63,23 @@ extension EnvironmentValues {
     @Entry var pageRest: PageRest.Row? = nil
 }
 
+enum SelectionWait {
+    /// From some ten thousand Latin letters in one text on, UIKit breaks its
+    /// lines a word apart from where SwiftUI does: given its selection later,
+    /// it would move under the reader. Well under that it is the same to the
+    /// pixel. So a text this long is selectable from the start.
+    static let pages = 4_000
+}
+
 /// Selectable as what is round it, on a page once that has been still.
 struct SelectableOnceStill: ViewModifier {
+    /// False for what is selectable from the start (SelectionWait.pages).
+    var waits = true
     @Environment(\.pageRest) private var row
     @State private var wait = PageRest.Wait()
 
     func body(content: Content) -> some View {
-        if let row, !wait.over {
+        if waits, let row, !wait.over {
             content
                 .textSelection(.disabled)
                 .onAppear { row.rest.add(wait, in: row.item) }

@@ -268,6 +268,8 @@ final class LiveTranslator {
     @ObservationIgnored private var failedAt: [String: Date] = [:]
     /// wouldTranslate's answers for the languages set.
     @ObservationIgnored private var verdicts: [String: Bool] = [:]
+    /// cut's, by the text of a whole block of a reply.
+    @ObservationIgnored private var cuts: [String: Cut] = [:]
     @ObservationIgnored private var batches: [Int: (texts: [String], task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var nextBatch = 0
     @ObservationIgnored private var flushTask: Task<Void, Never>?
@@ -328,6 +330,7 @@ final class LiveTranslator {
         skip = []
         failedAt = [:]
         verdicts = [:]
+        cuts = [:]
         Log.translate.info("languages → \(s) > \(t)\(LiveLang.same(s, t) ? " (the same: off)" : "")")
     }
 
@@ -475,6 +478,24 @@ final class LiveTranslator {
         return v
     }
 
+    /// A finished block of a reply as LiveProseOnDemand asks about it.
+    struct Cut {
+        let blocks: [LiveBlock]
+        /// Those the Mac would translate between the languages set.
+        let foreign: [String]
+    }
+
+    /// Kept: a row is made again each time it scrolls in, and would have its
+    /// blocks split and judged again each time.
+    func cut(_ text: String) -> Cut {
+        if let hit = cuts[text] { return hit }
+        if cuts.count > 2000 { cuts = [:] }
+        let blocks = LiveChunks.blocks(text, streaming: false)
+        let made = Cut(blocks: blocks, foreign: blocks.filter { $0.done && $0.translate && wouldTranslate($0.text) }.map(\.text))
+        cuts[text] = made
+        return made
+    }
+
     /// The button under a block: translate these, or put the translation away.
     func ask(_ texts: [String]) {
         asked.formUnion(texts)
@@ -520,15 +541,35 @@ private struct LiveProseOnDemand<Original: View>: View {
     let text: String
     let live: Bool
     @ViewBuilder let original: () -> Original
+    /// Set once there was something to put under the block, or may yet be
+    /// (still being written): from then on the original keeps its place in
+    /// the stack, so it is never made again under the reader.
+    private final class Stacked { var on = false }
+    @State private var stacked = Stacked()
+
+    var body: some View {
+        // Still being written: no button until it stands.
+        let cut = live ? nil : LiveTranslator.shared.cut(text)
+        // Most blocks read in the reader's own language: just themselves.
+        if !stacked.on, let cut, cut.foreign.isEmpty {
+            original()
+        } else {
+            let _ = stacked.on = true
+            LiveProseStack(cut: cut ?? .init(blocks: [], foreign: []), original: original)
+        }
+    }
+}
+
+private struct LiveProseStack<Original: View>: View {
+    let cut: LiveTranslator.Cut
+    @ViewBuilder let original: () -> Original
     /// The blocks this view asked the translator for (want / release pairs).
     @State private var held: [String] = []
 
     var body: some View {
         let lt = LiveTranslator.shared
-        // Still being written: no button until it stands.
-        let blocks = live ? [] : LiveChunks.blocks(text, streaming: false)
-        let foreign = blocks.filter { $0.done && $0.translate && lt.wouldTranslate($0.text) }.map(\.text)
-        let open = foreign.filter { !lt.isSkipped($0) }
+        let blocks = cut.blocks
+        let open = cut.foreign.filter { !lt.isSkipped($0) }
         let on = !open.isEmpty && open.allSatisfy(lt.asked.contains)
         let got = Dictionary(open.compactMap { t in lt.slot(t).value.map { (t, $0) } }, uniquingKeysWith: { a, _ in a })
         let busy = on && open.contains(where: lt.isTranslating)

@@ -454,7 +454,10 @@ private struct UserRow: View {
                                 LongTextNote(full: parsed.plain, shown: head)
                             }
                         } else {
+                            // Here and not round the bubble: only the words
+                            // are made again, never the glass a send flies into.
                             MentionText(segments: parsed.segments)
+                                .modifier(SelectableOnceStill(waits: parsed.plain.utf8.count < SelectionWait.pages))
                         }
                     }
                         .font(.message)

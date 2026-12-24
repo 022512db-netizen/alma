@@ -695,7 +695,7 @@ private struct MarkdownBlockRow: View, Equatable {
                             if linked {
                                 PlainProseView(prose: prose).transition(.identity)
                             } else {
-                                PlainProseView(prose: prose).modifier(SelectableOnceStill()).transition(.identity)
+                                PlainProseView(prose: prose).modifier(SelectableOnceStill(waits: !prose.pages)).transition(.identity)
                             }
                         } else {
                             Markdown(MarkdownCache.content(block.text, store: !live))
