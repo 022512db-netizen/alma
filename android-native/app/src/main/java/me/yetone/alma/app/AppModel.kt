@@ -73,6 +73,8 @@ class AppModel {
     private companion object {
         /** A drop this soon after coming to the foreground is expected. */
         const val RESUME_DROP_WINDOW_MS = 10_000L
+        /** How long a chat made ready by a touch waits for its page. */
+        const val READIED_STAYS_MS = 2_000L
         /** How long an expected drop gets to come back before it is reported. */
         const val EXPECTED_DROP_HOLD_MS = 6_000L
         /** Any other drop: the Mac reconnecting to the relay, a phone
@@ -1716,6 +1718,8 @@ class AppModel {
      *  build a fresh, empty model and land at the end instead of where the
      *  reader left it. */
     fun holdThreadModel(m: ThreadModel) {
+        // The page takes over the hold the touch had.
+        if (m === readied) { takeReadied(); return }
         modelHolds[m] = (modelHolds[m] ?: 0) + 1
         attach(m)
         if (warm.remove(m) && m.stale) m.load()
@@ -2201,7 +2205,42 @@ class AppModel {
             agents(computer)?.chatModel(pane)
         } else if (!me.yetone.alma.agents.AgentRoute.isAgentPage(route)) {
             threadCache?.ready(route)
+            readyThread(route)
         }
+    }
+
+    /** The chat's model is made now, not in the frame of the tap, so the
+     *  computer has been asked for what is new while the finger is still
+     *  down (postmortem/487). A real model in its slot, not a page of
+     *  messages put aside: what happens in the chat meanwhile reaches it as
+     *  it would an open one. The page takes over the hold; a chat not
+     *  opened after all is let go of. */
+    private fun readyThread(id: String) {
+        if (id in threadModels || id.startsWith("draft-") || me.yetone.alma.personal.PersonalRoute.isPersonalPage(id)) return
+        dropReadied()
+        val m = threadModel(id)
+        holdThreadModel(m)
+        readied = m
+        readiedEnds = scope.launch { delay(READIED_STAYS_MS); dropReadied() }
+    }
+
+    private var readied: ThreadModel? = null
+    private var readiedEnds: kotlinx.coroutines.Job? = null
+
+    /** Nobody opened it. It goes at once, a reply under way in it or not:
+     *  the list has its own marks. One that found a message still to be
+     *  sent goes as a closed page's does, once that is over. */
+    private fun dropReadied() {
+        val m = takeReadied() ?: return
+        if (m.hasUnsent) { dropThreadModel(m); return }
+        modelHolds.remove(m)
+        forgetThreadModel(m)
+    }
+
+    private fun takeReadied(): ThreadModel? {
+        readiedEnds?.cancel()
+        readiedEnds = null
+        return readied.also { readied = null }
     }
 
     /** A tapped herdr alert: its chat opens, unless herdr has closed it

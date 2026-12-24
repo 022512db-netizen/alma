@@ -900,7 +900,10 @@ class ThreadModel private constructor(
     private val unacked = HashMap<String, PendingSend>()
     private val ackWatches = HashMap<String, Job>()
 
-    val hasPendingWork: Boolean get() = isGenerating || unacked.isNotEmpty() || pendingSend != null
+    val hasPendingWork: Boolean get() = isGenerating || hasUnsent
+
+    /** A message of the user's the computer has not said it has. */
+    val hasUnsent: Boolean get() = unacked.isNotEmpty() || pendingSend != null
 
     /** Send [text]; with [voice] it is a voice message whose words are [text]
      *  (personal chat hold-to-talk): the audio is uploaded first and rides in
