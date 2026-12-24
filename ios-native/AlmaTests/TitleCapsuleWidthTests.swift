@@ -57,7 +57,7 @@ private struct CapsuleBarPage: View {
                 CapsuleMenuButton(
                     label: cap,
                     name: box.title,
-                    menu: UIMenu(children: [UIAction(title: "Restart") { _ in }])
+                    menu: { UIMenu(children: [UIAction(title: "Restart") { _ in }]) }
                 )
                 .accessibilityIdentifier("agentTitleMenu")
             } else {

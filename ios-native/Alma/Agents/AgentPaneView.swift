@@ -23,9 +23,14 @@ struct AgentPaneView: View {
     /// page's own, as on the list it was pushed from (HeaderInPage).
     @Environment(\.chatHeaderInPage) private var chatHeaderInPage
     private var headerInPage: Bool { chatHeaderInPage && !rail && !roomyBar }
+    /// A bar that is hidden still builds and sizes its title, on every
+    /// opening (PM-428). A Duo keeps it: its bar comes back as it is
+    /// unfolded, and the capsule has to have kept what it measured there.
+    private var titleInBar: Bool { !headerInPage || OrientationLock.isDuo }
     /// The in-page header's row, measured: the title gets what the
-    /// buttons leave.
-    @State private var headerWidth: CGFloat = 0
+    /// buttons leave. It starts out as the page's width says it will be, or
+    /// the whole page is made again once it is measured (PM-428).
+    @State private var headerWidth: CGFloat = max(0, RailProbe.likelyPageWidth - 2 * Theme.Spacing.gutter)
     /// The page's width, for the title in a Duo's top strip (`railTitle`) and
     /// for what folds under More.
     @State private var pageWidth: CGFloat = RailProbe.likelyPageWidth
@@ -189,11 +194,13 @@ struct AgentPaneView: View {
                 // The capsule wears its own glass. Left in the bar's shared
                 // glass, it was hidden through the glass's morph after each
                 // push and faded back in: the title went blank for a moment.
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .principal) { railTitle(agents, pane) }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .principal) { railTitle(agents, pane) }
+                if titleInBar {
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .principal) { railTitle(agents, pane) }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .principal) { railTitle(agents, pane) }
+                    }
                 }
                 let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
                 if rail {
@@ -362,7 +369,7 @@ extension AgentPaneView {
                 tools(agents, pane, current, roomy: false, folded: folded, toggles: toggles, inHeader: true)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if headerWidth != $0 { headerWidth = $0 } }
     }
 
     private func viewSwitch(_ current: Mode) -> some View {
@@ -606,8 +613,7 @@ extension AgentPaneView {
             // bar holds at 36pt, which cut the 44pt glass flat around
             // every open and close. This button is as tall as the capsule.
             CapsuleMenuButton(label: title(agents, pane, menu: true, room: room).environment(app),
-                              name: name(of: pane),
-                              menu: titleMenu(agents, pane, card: card))
+                              name: name(of: pane)) { titleMenu(agents, pane, card: card) }
                 .accessibilityIdentifier("agentTitleMenu")
         } else {
             title(agents, pane, menu: false, room: room)
@@ -777,18 +783,19 @@ private struct RestartMenuItems: View {
 /// A SwiftUI label in a UIKit button whose tap opens a UIMenu. The button is
 /// as tall as the label (44pt), so nothing holds the glass shorter around
 /// the menu's open and close; pressed, the whole label dims; the menu lifts
-/// out of a capsule-shaped preview.
+/// out of a capsule-shaped preview. The menu is made as it opens
+/// (LazyMenuButton).
 struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
     let label: Label
     let name: String
-    let menu: UIMenu
+    let menu: () -> UIMenu
 
     func makeUIView(context: Context) -> Button { Button(label: label) }
 
     func updateUIView(_ b: Button, context: Context) {
         b.host.rootView = label
         b.accessibilityLabel = name
-        b.menu = menu
+        b.makeMenu = menu
         b.syncNaturalSize()
     }
 
@@ -807,6 +814,7 @@ struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
 
     final class Button: UIButton {
         let host: SizingHost
+        var makeMenu: () -> UIMenu = { UIMenu() }
         private var lastNatural: CGSize = .zero
         private var preferredSizeWatch: NSKeyValueObservation?
         private var invalidationQueued = false
@@ -827,6 +835,7 @@ struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
                 host.view.bottomAnchor.constraint(equalTo: bottomAnchor),
             ])
             showsMenuAsPrimaryAction = true
+            menu = UIMenu()
             isAccessibilityElement = true
             accessibilityTraits = .button
             host.onLayout = { [weak self] in self?.checkNaturalSize() }
@@ -908,6 +917,12 @@ struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
             p.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.height / 2)
             p.backgroundColor = .clear
             return UITargetedPreview(view: self, parameters: p)
+        }
+
+        /// Whole before it opens, as LazyMenuButton's.
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+            menu = makeMenu()
+            return super.contextMenuInteraction(interaction, configurationForMenuAtLocation: location)
         }
 
         override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
@@ -1267,7 +1282,7 @@ private struct AgentChatView: View {
     /// The bubble wrap is out, since this turn's start.
     @State private var bubbles: Date?
     /// The working bar has been at it long enough to offer them…
-    @State private var bubbleTip = false
+    @State private var hint = GamesHintDue()
     @AppStorage(GamesHint.offKey) private var gamesHintOff = false
     @AppStorage(GamesHint.snoozedUntilKey) private var gamesHintSnoozedUntil: Double = 0
     /// …and they've been taken up this turn.
@@ -1624,44 +1639,48 @@ private struct AgentChatView: View {
                         // The hint stands over the bar, its tail at Alma. It's
                         // in the band, not floated over the transcript: the
                         // band's glass bar takes touches only inside itself.
-                        VStack(alignment: .bubbleTip, spacing: 6) {
-                            if showsWorking && bubbleTip && !bubblesOpened && !stopping && !keyboardCrowds
-                                && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil) {
-                                BubbleWrapTip {
-                                    bubblesOpened = true
-                                    Haptics.selection()
-                                    bubbles = turnStart ?? .now
-                                } close: {
-                                    Haptics.selection()
-                                    gamesHintSnoozedUntil = Date.now.addingTimeInterval(GamesHint.snooze).timeIntervalSince1970
-                                }
-                                .alignmentGuide(.bubbleTip) { $0[.leading] + BubbleWrapTip.tailX }
-                                .padding(.horizontal, Theme.Spacing.gutter)
-                                .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
-                            }
-                            // Background subagents outlive the turn that started them,
-                            // so their pill stands alone once the bar goes.
-                            HStack(spacing: 8) {
-                                if !subagents.isEmpty {
-                                    SubagentPill(count: subagents.count, expanded: $subagentsShown)
-                                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
-                                }
-                                if showsWorking {
-                                    WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop,
-                                               tipDue: $bubbleTip) { start in
+                        // Only this is made again as the hint comes due.
+                        Watching {
+                            let hintDue = hint.due || GamesHintDue.already(turnStart)
+                            VStack(alignment: .bubbleTip, spacing: 6) {
+                                if showsWorking && hintDue && !bubblesOpened && !stopping && !keyboardCrowds
+                                    && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil) {
+                                    BubbleWrapTip {
                                         bubblesOpened = true
-                                        bubbles = start
+                                        Haptics.selection()
+                                        bubbles = turnStart ?? .now
+                                    } close: {
+                                        Haptics.selection()
+                                        gamesHintSnoozedUntil = Date.now.addingTimeInterval(GamesHint.snooze).timeIntervalSince1970
                                     }
-                                    .alignmentGuide(.bubbleTip) { $0[.leading] + WorkingBar.almaX }
-                                    .transition(.floatUp)
-                                } else {
-                                    Spacer(minLength: 0)
+                                    .alignmentGuide(.bubbleTip) { $0[.leading] + BubbleWrapTip.tailX }
+                                    .padding(.horizontal, Theme.Spacing.gutter)
+                                    .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
                                 }
+                                // Background subagents outlive the turn that started them,
+                                // so their pill stands alone once the bar goes.
+                                HStack(spacing: 8) {
+                                    if !subagents.isEmpty {
+                                        SubagentPill(count: subagents.count, expanded: $subagentsShown)
+                                            .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                                    }
+                                    if showsWorking {
+                                        WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop,
+                                                   hint: hint) { start in
+                                            bubblesOpened = true
+                                            bubbles = start
+                                        }
+                                        .alignmentGuide(.bubbleTip) { $0[.leading] + WorkingBar.almaX }
+                                        .transition(.floatUp)
+                                    } else {
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                                .frame(height: 44)
+                                .padding(.horizontal, Theme.Spacing.gutter)
                             }
-                            .frame(height: 44)
-                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: hintDue && !bubblesOpened && !keyboardCrowds && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil))
                         }
-                        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: bubbleTip && !bubblesOpened && !keyboardCrowds && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil))
                         .transition(.floatUp)
                     }
                     // What the computer will type in, and when (AgentScheduledSend.swift).
@@ -2820,13 +2839,11 @@ private struct WorkingBar: View {
     var stopping = false
     let stop: () -> Void
     /// Set a while into the turn: the hint over Alma offers the games.
-    @Binding var tipDue: Bool
+    let hint: GamesHintDue
     /// Opens the games, given when the turn started.
     var bubbles: (Date) -> Void = { _ in }
     @State private var appeared = Date()
 
-    /// How long the agent works before the hint shows.
-    static let tipAfter: TimeInterval = 20
     /// Alma's middle, from the bar's leading edge: the hint's tail points there.
     static let almaX: CGFloat = 14 + 12
 
@@ -2882,11 +2899,11 @@ private struct WorkingBar: View {
         .padding(.trailing, 6)
         .frame(height: 44)
         .floatingChrome(Capsule(), interactive: false)
-        .onDisappear { tipDue = false }
+        .onDisappear { hint.due = false }
         .task(id: start) {
             #if DEBUG
             if let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"] {
-                tipDue = true
+                hint.due = true
                 if dev.contains("open") {
                     try? await Task.sleep(for: .seconds(1.5))
                     bubbles(start)
@@ -2894,12 +2911,37 @@ private struct WorkingBar: View {
                 return
             }
             #endif
-            let wait = start.addingTimeInterval(Self.tipAfter).timeIntervalSinceNow
+            let wait = start.addingTimeInterval(GamesHintDue.after).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            if !Task.isCancelled { tipDue = true }
+            if !Task.isCancelled { hint.due = true }
         }
     }
 
+}
+
+/// Whether the games hint is due, off the conversation's own state: the
+/// whole chat was made again for it.
+@MainActor @Observable
+final class GamesHintDue {
+    var due = false
+
+    /// How long the agent works before the hint shows.
+    nonisolated static let after: TimeInterval = 20
+
+    /// A turn already that far along as its conversation opens: the hint is
+    /// there from the first frame. Come a moment later, it made the band
+    /// taller and the whole conversation was laid out twice (PM-428).
+    nonisolated static func already(_ turnStart: Date?, now: Date = .now) -> Bool {
+        guard let turnStart else { return false }
+        let worked = now.timeIntervalSince(turnStart)
+        return worked >= after && worked < 6 * 3600
+    }
+}
+
+/// What `content` reads makes this again, not the view it stands in.
+struct Watching<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
 
 extension HorizontalAlignment {
@@ -4357,9 +4399,15 @@ private struct AgentComposer: View {
     @State private var micHeld = false
     @State private var restored = false
     /// Claude Code's (or, in an agy chat, agy's) models and levels as the
-    /// computer lists them, for the model button; nil until it answers, or on
-    /// one too old to.
+    /// computer lists them, for the model button, when that isn't what
+    /// `launch` has already; nil on one too old to.
     @State private var claudeLaunch: AgentLaunch?
+    /// What the agent can run, from the last time it was asked until it
+    /// answers again: arriving after the page, it had the whole composer
+    /// made twice on every opening (PM-428).
+    private var launch: AgentLaunch? {
+        claudeLaunch ?? AgentPickerState.switchKind(pane.agent).flatMap { agents.heldLaunch($0, cwd: pane.cwd) }
+    }
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
     /// What the agent takes after "@" or "$" (Claude Code's subagents,
@@ -4460,9 +4508,9 @@ private struct AgentComposer: View {
     private var modelPicker: AgentPickerState? {
         guard let chat, let agent = pane.agent else { return nil }
         switch agent {
-        case "claude": return .running(chat.settings, launch: claudeLaunch)
-        case "agy": return .agyRunning(chat.settings, launch: claudeLaunch)
-        case "codex", "pi", "omp", "grok": return .unifiedRunning(chat.settings, agent: agent, launch: claudeLaunch)
+        case "claude": return .running(chat.settings, launch: launch)
+        case "agy": return .agyRunning(chat.settings, launch: launch)
+        case "codex", "pi", "omp", "grok": return .unifiedRunning(chat.settings, agent: agent, launch: launch)
         default: return nil
         }
     }
@@ -4633,7 +4681,9 @@ private struct AgentComposer: View {
                 .frame(width: ComposerTools.sendSize, height: ComposerTools.sendSize)
             }
             .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
-                if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd) { claudeLaunch = got }
+                // Asked first: the answer is what `launch` gives once it's in.
+                let shown = launch
+                if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd), got != shown { claudeLaunch = got }
             }
             .animation(Motion.snappy, value: dictation.state == .idle)
             .animation(Motion.snappy, value: showsMic)
@@ -4832,7 +4882,7 @@ private struct AgentComposer: View {
     /// Switch thinking effort mid-chat (`pi`: `/thinking`, `codex`: `/model --reasoning=`, others: `/effort`).
     private func switchEffort(_ level: String?) {
         let agent = pane.agent ?? "claude"
-        let cur = chat?.settings.current ?? claudeLaunch?.current?.model
+        let cur = chat?.settings.current ?? launch?.current?.model
         guard let cmd = AgentPickerState.effortCommand(agent: agent, level: level, currentModel: cur) else { return }
         pick(cmd)
         chat?.assume(effort: level ?? "auto")

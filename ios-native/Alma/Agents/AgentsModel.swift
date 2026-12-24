@@ -1454,7 +1454,7 @@ final class AgentsModel {
     /// pi lists hundreds of models. Nil when the computer can't say.
     func launchOptions(_ agent: AgentKind, cwd: String? = nil, fast: Bool = false) async -> AgentLaunch? {
         let cwd = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
-        let key = agent.rawValue + "\u{0}" + (cwd ?? "")
+        let key = Self.launchKey(agent, cwd: cwd)
         if let hit = launchCache[key], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
         var c = URLComponents()
         c.path = "/api/herdr/models"
@@ -1470,6 +1470,13 @@ final class AgentsModel {
             launchCache[key] = (Date(), launch)
         }
         return launch
+    }
+
+    /// The last answer, however old: what to show while asking again.
+    func heldLaunch(_ agent: AgentKind, cwd: String?) -> AgentLaunch? { launchCache[Self.launchKey(agent, cwd: cwd)]?.launch }
+
+    private static func launchKey(_ agent: AgentKind, cwd: String?) -> String {
+        agent.rawValue + "\u{0}" + (cwd.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "")
     }
 
     @ObservationIgnored private var launchCache: [String: (at: Date, launch: AgentLaunch)] = [:]
