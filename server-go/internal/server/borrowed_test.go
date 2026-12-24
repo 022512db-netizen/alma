@@ -21,6 +21,7 @@ INSERT INTO agent_missions VALUES ('m1', 't1', 'Build "it"', 'failed', 'sprint-h
 INSERT INTO agent_missions VALUES ('m2', 't1', 'Done', 'completed', 'sprint-harness', '2026-03-01');
 INSERT INTO agent_missions VALUES ('m3', 't1', 'Plain', 'running', NULL, '2026-04-01');
 INSERT INTO agent_missions VALUES ('m4', 't2', 'Fresh', 'running', 'sprint-harness', '2026-01-01');
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
 INSERT INTO mission_sprints VALUES ('s1', 'm1', 'passed'), ('s2', 'm1', 'failed'), ('s3', 'm1', 'passed');
 `
 
@@ -86,6 +87,20 @@ func TestTurnBorrowed(t *testing.T) {
 	if n, _ := bi.NowMs.(int64); n < now || bi.Activity != false || bi.Ephemeral != notice {
 		t.Fatalf("go's: %+v", bi)
 	}
+	// The recorder counts once the person switched it on, with no Node to ask,
+	// and never in an isolated run.
+	if _, err := db.Exec(`INSERT INTO app_settings VALUES ('default', '{"activityRecorder":{"enabled":true}}')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, isolated := range []bool{false, true} {
+		bi = turnprep.BodyInputs{Isolated: isolated}
+		s.turnBorrowed(ctx, db, "t1", e, jsonx.NewObject(), &bi)
+		drive := turnprep.BodyInputs{Isolated: isolated}
+		s.driveBorrowed(ctx, db, "t1", e, &drive)
+		if bi.Activity != !isolated || drive.Activity != !isolated {
+			t.Fatalf("recorder on, isolated %v: with a frame %v, without one %v", isolated, bi.Activity, drive.Activity)
+		}
+	}
 	// The kill switch borrows Node's unchecked, and Go reads nothing.
 	t.Setenv("ALMA_NODE_GEN_BORROWED", "1")
 	bi = turnprep.BodyInputs{}
@@ -147,5 +162,35 @@ func TestEnteredSendRetake(t *testing.T) {
 	m.retake("t", nodebridge.TurnRetryState{Attempt: 1})
 	if _, ok := m.take("t"); ok {
 		t.Fatal("a retry of a send a later one superseded")
+	}
+}
+
+// The recorder is opt-in: a turn says it is on only when the person switched
+// it on. activityRecorderPolicy.test.ts has the same rows for Node.
+func TestActivityRecorderOn(t *testing.T) {
+	db := routetest.DB(t, borrowedSchema)
+	ctx := context.Background()
+	if activityRecorderOn(ctx, nil) || activityRecorderOn(ctx, db) {
+		t.Fatal("on with no settings")
+	}
+	for raw, want := range map[string]bool{
+		`{}`:                                      false,
+		`{"activityRecorder":null}`:               false,
+		`{"activityRecorder":"on"}`:               false,
+		`{"activityRecorder":{}}`:                 false,
+		`{"activityRecorder":{"enableOcr":true}}`: false,
+		`{"activityRecorder":{"enabled":false}}`:  false,
+		`{"activityRecorder":{"enabled":"yes"}}`:  false,
+		`{"activityRecorder":{"enabled":true}}`:   true,
+		`[]`:                                      false,
+		`null`:                                    false,
+		`{"activity`:                              false,
+	} {
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings VALUES ('default', ?)`, raw); err != nil {
+			t.Fatal(err)
+		}
+		if got := activityRecorderOn(ctx, db); got != want {
+			t.Errorf("%s: %v, want %v", raw, got, want)
+		}
 	}
 }

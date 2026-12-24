@@ -63,6 +63,20 @@ export function shouldAutoStartActivityRecorder(
 }
 
 /**
+ * Whether a turn carries the recorder's context: the "Activity Recorder
+ * (enabled)" section of the system prompt, and the activity in front of the
+ * message. Only the person's own choice counts, read from the settings. It
+ * once hung on whether this process had built the recorder's store, which
+ * Go starts and stops as it likes: the system prompt gained and lost the
+ * section from turn to turn, and each time the provider's prompt cache was
+ * thrown away (Discord: xinmm). Go's twin: activityRecorderOn.
+ */
+export function activityContextOn(settings: unknown): boolean {
+    const ar = (settings as { activityRecorder?: { enabled?: unknown } | null } | null | undefined)?.activityRecorder;
+    return ar?.enabled === true;
+}
+
+/**
  * True when an install from the default-on days should be written down as
  * opted in (`enabled: true`, once): macOS/Windows, no explicit choice stored,
  * and the recorder has recorded something — the user has been using it, so

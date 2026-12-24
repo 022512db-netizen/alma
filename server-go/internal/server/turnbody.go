@@ -359,12 +359,11 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	return promptBuild{bodies: bodies}
 }
 
-// driveBorrowed is turnBorrowed with no Node frame: Go's clock, no
-// activity store (Node is idle: !!this.activityStore is false), and Go's
-// ephemeral context. why != "": the ephemeral context is not Go's to read.
+// driveBorrowed is turnBorrowed with no Node frame: Go's clock, the recorder's
+// switch and Go's ephemeral context. why != "": the ephemeral context is not Go's to read.
 func (s *Server) driveBorrowed(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, bi *turnprep.BodyInputs) string {
 	bi.NowMs = time.Now().UnixMilli()
-	bi.Activity = false
+	bi.Activity = !bi.Isolated && activityRecorderOn(ctx, db)
 	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
 	if why != "" {
 		return "ephemeral context: " + why

@@ -773,15 +773,17 @@ func (s *Server) turnAttemptInputs(ctx context.Context, db *sql.DB, providerID, 
 	return turnprep.AttemptRequest(modelID, pt, img), ""
 }
 
-// activityRecorderOn is prepareTurnRequest's settings check of the
-// activity recorder (on unless enabled is false; a bad row reads off).
+// activityRecorderOn is activityContextOn (electron/services/
+// activityRecorderPolicy.ts): a turn carries the recorder's context when the
+// person switched the recorder on, and at no other time. Whether the recorder
+// or its store is up right now doesn't count: that changes under a
+// conversation, and with it the system prompt and its cache (Discord: xinmm).
 func activityRecorderOn(ctx context.Context, db *sql.DB) bool {
-	var raw string
-	err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true
+	if db == nil {
+		return false
 	}
-	if err != nil {
+	var raw string
+	if err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil {
 		return false
 	}
 	v, err := jsonx.Parse([]byte(raw))
@@ -789,8 +791,8 @@ func activityRecorderOn(ctx context.Context, db *sql.DB) bool {
 		return false
 	}
 	o, _ := jsonx.AsObject(v)
-	ar, ok := jsonx.AsObject(o.Val("activityRecorder"))
-	return !(ok && jsonx.Truthy(ar) && ar.Val("enabled") == false)
+	ar, _ := jsonx.AsObject(field(o, "activityRecorder"))
+	return field(ar, "enabled") == true
 }
 
 // turnProviderInputs is the provider options request's database inputs:

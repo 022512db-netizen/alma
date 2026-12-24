@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+    activityContextOn,
     DEFAULT_SENSITIVE_APPS,
     hasActivityRecords,
     isWaylandSession,
@@ -98,6 +99,27 @@ describe('shouldAutoStartActivityRecorder', () => {
         expect(shouldAutoStartActivityRecorder('darwin', { enabled: true }, native)).toBe(true);
         expect(shouldAutoStartActivityRecorder('darwin', { enabled: false }, native)).toBe(false);
         expect(shouldAutoStartActivityRecorder('linux', undefined, native)).toBe(false);
+    });
+});
+
+describe('activityContextOn', () => {
+    // Discord: xinmm — the section came and went with the recorder's store,
+    // and the prompt cache with it. Go's twin: TestActivityRecorderOn.
+    it('is the switch and nothing else', () => {
+        expect(activityContextOn({ activityRecorder: { enabled: true } })).toBe(true);
+        for (const settings of [
+            undefined,
+            null,
+            {},
+            [],
+            { activityRecorder: null },
+            { activityRecorder: 'on' },
+            { activityRecorder: {} },
+            { activityRecorder: { enableOcr: true } },
+            { activityRecorder: { enabled: false } },
+            { activityRecorder: { enabled: 'yes' } },
+        ])
+            expect(activityContextOn(settings)).toBe(false);
     });
 });
 

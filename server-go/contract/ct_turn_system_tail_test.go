@@ -113,10 +113,8 @@ func TestCtTurnSystemTail(t *testing.T) {
 	goldenCompare(t, "turn-system-tail.golden.txt", lines)
 }
 
-// ctActivityOff turns the activity recorder off for one test. Once a test
-// built the recorder's store (TestCtActivityRecorder*, TestCtMiscB34, earlier
-// in a full run), every later turn carries the activity hint and keeps its
-// history in Node; a golden recorded alone has neither.
+// ctActivityOff turns the activity recorder off for one test: with it on, a
+// turn carries the activity hint, and a golden recorded alone has none.
 func ctActivityOff(t *testing.T, c *ctClient) {
 	t.Helper()
 	ctPatchSettingsUndo(t, c, map[string]any{"activityRecorder": map[string]any{"enabled": false}})

@@ -827,7 +827,7 @@ import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { ACPStepTracker, agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
-import { hasActivityRecords, legacyActivityRecorderOptIn, mergeActivityRecorderSettings, shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
+import { activityContextOn, hasActivityRecords, legacyActivityRecorderOptIn, mergeActivityRecorderSettings, shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
 import { ActivityStore } from './services/activityStore';
 import { ActivityAnalyzer, pushActivityMemory } from './services/activityAnalyzer';
 import { goAnalyzeSession } from './services/activityGoBridge';
@@ -28973,9 +28973,16 @@ ${memoryList}`;
         // `alma lead spawn --isolated`: blind-review thread with no personal memory, user profile,
         // project background, activity context, or cross-session time clues (Discord: Been).
         const isolatedRun = threadForAnalysis?.metadata?.isolated === true;
-        const activityAllowed = !!this.activityStore && !isolatedRun;
         const threadSkillIds = threadForAnalysis?.skillIds;
         const skillSettingsResult = databaseService.getSettings();
+        let activityAllowed = false;
+        if (!isolatedRun) {
+            try {
+                activityAllowed = activityContextOn(skillSettingsResult ? JSON.parse(skillSettingsResult.settingsData) : undefined);
+            } catch {
+                // Settings that don't parse: no recorder.
+            }
+        }
         let defaultSkillSelection = 'auto';
         let hideOtherSkills = false;
         let pickHeadStartMs = ANALYSIS_HEAD_START_MS;
@@ -30212,21 +30219,11 @@ ${memoryList}`;
             return historyWire ? turnHistoryForGo(req, historyWire.wire, historyImages()) : undefined;
         };
         if (attempt.goDriven === true && GO_TURN_HISTORY_IN_RUNNER && GO_TURN_PROVIDER_OPTIONS_IN_RUNNER && GO_TURN_CONTEXTS && GO_TURN_PROMPT_CACHE) {
-            let activityOn = false;
-            if (this.activityStore) {
-                try {
-                    const settingsRow = databaseService.getSettings();
-                    const ar = (settingsRow ? JSON.parse(settingsRow.settingsData) : {})?.activityRecorder;
-                    activityOn = !(ar && ar.enabled === false);
-                } catch {
-                    // Both activity blocks below do nothing on a parse failure.
-                }
-            }
             // G243: with the recorder on, the history is Go's too: Go builds the
             // recorder's part (G212) and the part below reads the last user
             // message converted on its own. ALMA_NODE_TURN_ACTIVITY_PART=1 (Go's
             // part left to Node) keeps the conversion here.
-            if (!(activityOn && process.env.ALMA_NODE_TURN_ACTIVITY_PART === '1')) historyInGo = historyForGo();
+            if (!(activityAllowed && process.env.ALMA_NODE_TURN_ACTIVITY_PART === '1')) historyInGo = historyForGo();
         }
         // Request build R7a: a turn whose history is Go's (files too since G333; a Read
         // tool to replay only with G215 on) leaves its pre-send compaction to Go's runner too
@@ -30580,39 +30577,37 @@ ${memoryList}`;
         }
         if (activityAllowed && activityMessages.length > 0) {
             try {
-                const settingsRow = databaseService.getSettings();
-                const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                const ar = parsedSettings?.activityRecorder;
-                if (!(ar && ar.enabled === false)) {
-                    // go-bridge(turnactivity): the typed input, the greeting
-                    // test and a greeting's digest + hint (electron/turn-activity.ts).
-                    const activity = await buildTurnActivity(activityMessages, this.activityStore!);
-                    activityCapabilityHint = activity.capabilityHint;
-                    const userInput = activity.userInput;
-                    let goRelevant: Promise<string | null> | undefined;
+                // The store reads the database alone; a turn makes its own when
+                // the recorder is Go's and this process never built one.
+                const activityStore = this.activityStore ?? new ActivityStore(databaseService.getSqlite()!);
+                // go-bridge(turnactivity): the typed input, the greeting
+                // test and a greeting's digest + hint (electron/turn-activity.ts).
+                const activity = await buildTurnActivity(activityMessages, activityStore);
+                activityCapabilityHint = activity.capabilityHint;
+                const userInput = activity.userInput;
+                let goRelevant: Promise<string | null> | undefined;
 
-                    if (activity.greeting) {
-                        if (activity.digest) {
-                            dynamicContext += `\n\n${activity.digest}\n\n${activity.hint}`;
-                            console.log(`[ActivityContext] Greeting detected — injected recent digest (${activity.digest.length} chars)`);
-                        }
-                    } else if (userInput.length >= 4 && (goRelevant = this.relevantHandoff.take(userInput))) {
-                        // G243: Go asked for this turn's search; its answer is the turn's.
-                        const relevant = await goRelevant;
-                        if (relevant) {
-                            dynamicContext += `\n\n${relevant}`;
-                            console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars, Go's search)`);
-                        }
-                    } else if (this.activityEmbedder && this.activityEmbedder.isModelLoaded() && userInput.length >= 4) {
-                        // Substantive message path: semantic relevance retrieval.
-                        // Keep this off the critical path when the local model is
-                        // cold or search is slow; on-demand `alma activity …`
-                        // remains available for explicit activity questions.
-                        const relevant = await withTimeout(getRelevantActivityContext(this.activityStore!, this.activityEmbedder, userInput), 350);
-                        if (relevant) {
-                            dynamicContext += `\n\n${relevant}`;
-                            console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars)`);
-                        }
+                if (activity.greeting) {
+                    if (activity.digest) {
+                        dynamicContext += `\n\n${activity.digest}\n\n${activity.hint}`;
+                        console.log(`[ActivityContext] Greeting detected — injected recent digest (${activity.digest.length} chars)`);
+                    }
+                } else if (userInput.length >= 4 && (goRelevant = this.relevantHandoff.take(userInput))) {
+                    // G243: Go asked for this turn's search; its answer is the turn's.
+                    const relevant = await goRelevant;
+                    if (relevant) {
+                        dynamicContext += `\n\n${relevant}`;
+                        console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars, Go's search)`);
+                    }
+                } else if (this.activityEmbedder && this.activityEmbedder.isModelLoaded() && userInput.length >= 4) {
+                    // Substantive message path: semantic relevance retrieval.
+                    // Keep this off the critical path when the local model is
+                    // cold or search is slow; on-demand `alma activity …`
+                    // remains available for explicit activity questions.
+                    const relevant = await withTimeout(getRelevantActivityContext(activityStore, this.activityEmbedder, userInput), 350);
+                    if (relevant) {
+                        dynamicContext += `\n\n${relevant}`;
+                        console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars)`);
                     }
                 }
             } catch (err) {
@@ -30672,18 +30667,8 @@ ${memoryList}`;
         const systemTail: TurnSystemTail = { activity: false, quickChat: opts?.fromQuickChat === true };
 
         if (activityAllowed) {
-            try {
-                const settingsRow = databaseService.getSettings();
-                const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                const ar = parsedSettings?.activityRecorder;
-                // Default on: only skip when the user has explicitly set enabled=false.
-                if (!(ar && ar.enabled === false)) {
-                    systemTail.activity = true;
-                    if (!systemTailInGo) systemPrompt = `${systemPrompt}\n\n${activityCapabilityHint ?? renderCapabilityHint()}`;
-                }
-            } catch (err) {
-                console.error('[ActivityContext] injection failed:', err);
-            }
+            systemTail.activity = true;
+            if (!systemTailInGo) systemPrompt = `${systemPrompt}\n\n${activityCapabilityHint ?? renderCapabilityHint()}`;
         }
 
         // Hummingbird context guidance — teach the model to read

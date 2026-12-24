@@ -16,7 +16,7 @@ import (
 // node mode): a greeting gets the recent-activity digest and the
 // personalization hint in front of the user message, every turn with the
 // recorder on gets the capability hint in the system prompt, and a recorder
-// switched off gets neither. Sessions are seeded a few minutes before now,
+// switched off, or never switched on, gets neither. Sessions are seeded a few minutes before now,
 // so a run within three minutes after local midnight sees no "today". The
 // golden is recorded in node mode:
 //
@@ -57,17 +57,17 @@ func TestTurnActivity(t *testing.T) {
 	var lines []string
 	for _, leg := range []struct {
 		label, text string
-		disabled    bool
+		enabled     any // the switch as stored; nil: never chosen
 	}{
-		{"greeting", "hi!", false},
-		{"greeting with suffix", "Good morning ~\n\n## Notes\nignore this", false},
-		{"cjk greeting", "你好", false},
-		{"question", "what did the parser change", false},
-		{"greeting, recorder off", "hey", true},
+		{"greeting", "hi!", true},
+		{"greeting with suffix", "Good morning ~\n\n## Notes\nignore this", true},
+		{"cjk greeting", "你好", true},
+		{"question", "what did the parser change", true},
+		{"greeting, recorder off", "hey", false},
+		// The recorder's store is up by now; that alone says nothing.
+		{"greeting, recorder never chosen", "hey", nil},
 	} {
-		if leg.disabled {
-			c.put("/api/activity-recorder/config", map[string]any{"enabled": false}).Want(200)
-		}
+		c.put("/api/settings", map[string]any{"activityRecorder": map[string]any{"enabled": leg.enabled}}).Want(200)
 		before := len(llm.RequestsOf(mockllm.KindChat))
 		tid := str(ctThread(t, c, map[string]any{"model": model})["id"])
 		ws := wsDial(t, "/ws/threads")

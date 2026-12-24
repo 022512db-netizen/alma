@@ -193,16 +193,7 @@ func (s *Server) turnBorrowed(ctx context.Context, db *sql.DB, threadID string, 
 		}
 		return
 	}
-	// activityRecorder is !!this.activityStore: no store while Node is idle,
-	// else Node's misc bridge tells (with no ensure, it opens nothing).
-	goAct, actWhy := false, ""
-	if !bi.Isolated && !s.nodeIdle() && s.Bridge != nil {
-		if st, err := s.activityState(ctx, false); err != nil {
-			actWhy = err.Error()
-		} else {
-			goAct = st.Store
-		}
-	}
+	goAct := !bi.Isolated && activityRecorderOn(ctx, db)
 	goEph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
 	bi.Activity, bi.Ephemeral = goAct, goEph
 	if !hasHistory {
@@ -211,11 +202,7 @@ func (s *Server) turnBorrowed(ctx context.Context, db *sql.DB, threadID string, 
 	if h.Has("activityRecorder") {
 		node := h.Val("activityRecorder")
 		bi.Activity = node
-		what := fmt.Sprintf("node %v, Go %v", node, goAct)
-		if actWhy != "" {
-			what = "activity state: " + actWhy
-		}
-		logBorrowed(threadID, "activityRecorder", actWhy == "" && node == goAct, what)
+		logBorrowed(threadID, "activityRecorder", node == goAct, fmt.Sprintf("node %v, Go %v", node, goAct))
 	}
 	// Node's text stays the turn's: the background-completion drain is
 	// Node's queue, which Go cannot see.
