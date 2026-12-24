@@ -1,4 +1,4 @@
-# 442: iPhone Duo 合上后，agent 对话还按展开时的宽度排
+# 443: iPhone Duo 合上后，agent 对话还按展开时的宽度排
 
 日期：2026-12-24 · 平台：iOS（iPhone Duo 外屏）· 版本：TestFlight 1.69
 
