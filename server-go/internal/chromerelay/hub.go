@@ -83,6 +83,10 @@ type Config struct {
 	DataDir string
 	// Markdown is Node's Turndown and Readability, for read (B71).
 	Markdown *Markdown
+	// Desktop hands the app on this computer a step of the install guide
+	// (guide.go), DesktopHere whether one is connected; nil: never.
+	Desktop     func(ctx context.Context, body *jsonx.Object) (int, any)
+	DesktopHere func() bool
 }
 
 // Hub is chromeRelayManager's connection half.

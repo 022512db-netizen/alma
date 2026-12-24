@@ -391,4 +391,7 @@ func (h *Hub) about(o *jsonx.Object) {
 			o.Set("browser", s.Browser)
 		}
 	}
+	if h.desktopHere() {
+		o.Set("desktop", true)
+	}
 }

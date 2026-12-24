@@ -1570,8 +1570,8 @@ func New(cfg Config) *Server {
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
 			// G405: the idle watchdog waits on a turn still running.
-			Generating: s.Threads.Busy,
-			RT:         s.Bridge.TelegramBridge,
+			Generating:         s.Threads.Busy,
+			RT:                 s.Bridge.TelegramBridge,
 			STT:                &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
 			ResolveSystemProxy: s.systemProxy,
 			WSURL:              func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
@@ -2218,6 +2218,13 @@ func New(cfg Config) *Server {
 			WaitReady:       s.goReady,
 			Revoked:         func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
 			IsPhone:         func(r *http.Request) bool { return isPhoneRequest(r.Header) },
+			DesktopHere:     func() bool { return s.Iab != nil && s.Iab.Connected() },
+			Desktop: func(ctx context.Context, body *jsonx.Object) (int, any) {
+				if s.Iab == nil {
+					return http.StatusServiceUnavailable, nil
+				}
+				return s.Iab.Request(ctx, "browser-guide", body)
+			},
 		})
 		chromerelay.Register(r, s.Chrome)
 		browserrelay.Register(r, s.Chrome.Config)

@@ -45,6 +45,7 @@ func Register(r *router.Registry, h *Hub) {
 	post("/api/chrome-relay/detach", h.detach)
 	post("/api/chrome-relay/detach-all", h.detachAll)
 	post("/api/chrome-relay/call", h.call)
+	post("/api/chrome-relay/guide", h.guide)
 }
 
 // reqBody is req.body after the body middleware: {} for a request with no

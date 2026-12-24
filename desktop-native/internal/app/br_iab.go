@@ -426,6 +426,8 @@ func (a *App) brIabHandle(r api.BrIabRequest) (int, any) {
 	case "navigate":
 		a.c4PipNoteThread(ws, brIabStr(body, "thread")) // c4_pip.go
 		return a.brIabNavigate(ws, brIabStr(body, "url"), brIabStr(body, "env"))
+	case "browser-guide":
+		return a.bgdPhone(body) // browser_guide_phone.go
 	case "scrape":
 		return a.brIabScrape(body) // br_iab_scrape.go: WebSearch's result page
 	case "pip", "pip/show", "pip/hide", "pip/toggle", "pip/status":
