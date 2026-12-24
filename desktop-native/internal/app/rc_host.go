@@ -47,6 +47,7 @@ type rcState struct {
 	// remembered computer it drives.
 	parent *App
 	host   string
+	side   rcSideRoute // rc_side.go
 
 	// On this computer's App: the computer the Alma side shows ("" =
 	// this one), and the remote chats made so far.
@@ -718,6 +719,9 @@ func (a *App) rcView(c *ui.Context) bool {
 		return false
 	}
 	f.rcSync()
+	if a.hds.mergeStay && !a.hdsMergeHeld() {
+		a.hds.mergeStay = false // hdsShortcuts' work: its own View does not run now
+	}
 	f.View(c)
 	// This computer's window-wide work still runs every frame.
 	a.menusSync()

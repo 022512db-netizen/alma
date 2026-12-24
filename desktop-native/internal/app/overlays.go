@@ -22,6 +22,7 @@ func (a *App) navigate(id string) {
 		a.rc.parent.navigate(id)
 		return
 	}
+	a.rcSideLeave() // rc_side.go
 	if ux34NavHook != nil && ux34NavHook(a, id) {
 		return
 	}
@@ -34,6 +35,7 @@ func (a *App) navigate(id string) {
 
 // pushNav records the current route before leaving it for id.
 func (a *App) pushNav(id string) {
+	a.rcSideLeave() // rc_side.go
 	if id == a.cvRoute() {
 		return
 	}

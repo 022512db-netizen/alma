@@ -1946,8 +1946,8 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	// ⌘1–9 (ux3_jump.go): the row's place in the list as drawn, its
 	// number shown in the status's place while ⌘ alone is held.
 	jump := 0
-	if sel.Host != nil && cv.Pane.ID != "" && a.sidebarShown {
-		if n := a.ux3Agent(sel.Host.ID, cv.Pane.ID, s.inMerge); ux3Held(c) && !a.lgOwnsDigits() {
+	if side := a.ux3Side(); sel.Host != nil && cv.Pane.ID != "" && side.sidebarShown {
+		if n := side.ux3Agent(sel.Host.ID, cv.Pane.ID, s.inMerge); ux3Held(c) && !a.lgOwnsDigits() {
 			jump = n
 		}
 	}
@@ -2198,6 +2198,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if b.Clicked() && !actClicked && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
 		if s.inMerge {
 			s.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
+			a.sidebarShown = true
 		}
 		a.hdsOpenPane(sel.Host.ID, cv.Pane.ID)
 	}

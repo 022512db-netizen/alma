@@ -231,9 +231,11 @@ func hdsMergeShownBy(units []hdsUnit, all bool, activeTab string, block func(hds
 }
 
 // hdsMergeUnits is the selected computer and its agents for the merged
-// list; false when there is nothing to show.
+// list; false when there is nothing to show. herdr is this computer's
+// whichever computer's Alma sidebar lists them (rc_host.go).
 func (a *App) hdsMergeUnits() (hdsSel, []hdsUnit, bool) {
-	if a.rc.parent != nil || a.hds.reg == nil || !a.hdsMergeOn() {
+	a = a.rcRoot()
+	if a.hds.reg == nil || !a.hdsMergeOn() {
 		return hdsSel{}, nil, false
 	}
 	sel := a.hdsSelected()
@@ -252,6 +254,8 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	if !ok {
 		return
 	}
+	side := a
+	a = a.rcRoot()
 	s := &a.hds
 	m := &s.merge
 	if !m.prefsRead {
@@ -266,6 +270,9 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	}
 	almaOwners := a.hdsAlmaLegionOwners(snap, sel.Host.ID)
 	leads := a.hdsAlmaLeads(snap, sel.Host.ID) // hds_lead_nest.go
+	if side != a {
+		almaOwners, leads = nil, nil // this computer's chats, not in that sidebar
+	}
 	var leadUnits map[string][]hdsUnit
 	if len(leads) > 0 {
 		var plain []hdsUnit
@@ -302,8 +309,8 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	}
 	now := c.Now()
 	s.accW = hdsAccWidthGroups(c, now.UnixMilli(), rows)
-	s.inMerge = true
-	defer func() { s.inMerge = false }()
+	s.inMerge, s.mergeFor = true, side
+	defer func() { s.inMerge, s.mergeFor = false, nil }()
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute) // the times move on
 	ui.Column(c.Key("mg-herdr")).Shrink(0).Margin(0, 0, 6.5, 0).Children(func() {
 		if a.hdsFoldHead(c, p, "mg-herdr", "Herdr", len(units), blocked, m.folded) {
@@ -390,6 +397,7 @@ func (a *App) hdsMergeOverlays(c *ui.Context, p *theme.Palette) {
 	if !ok {
 		return
 	}
+	a = a.rcRoot()
 	a.hdsPollPRs(sel)
 	a.hdsPollLanded(sel)
 	a.hdsPollOngoing(sel)

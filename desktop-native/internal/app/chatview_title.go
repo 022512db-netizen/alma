@@ -124,8 +124,14 @@ func (a *App) cvNavLabel(back bool) string {
 		}
 	}
 	if found && target != "" && !strings.HasPrefix(target, "/") && target != a.current {
-		if t := a.threadByID(target); t != nil {
-			title := a.threadName(t)
+		// With another computer picked, a chat in this one's history comes
+		// back as that computer's open one (rcFront).
+		of := a
+		if k := a.rc.kids[a.rc.sel]; k != nil {
+			of, target = k, k.current
+		}
+		if t := of.threadByID(target); t != nil {
+			title := of.threadName(t)
 			if title == "New Chat" || title == "" {
 				title = i18n.T("chat.newChat", "New Chat")
 			}

@@ -34,6 +34,15 @@ func (a *App) ux3Begin() {
 	a.ux3.order, a.ux3.next = a.ux3.next, a.ux3.order[:0]
 }
 
+// ux3Side is the App whose sidebar the agent rows being drawn are in:
+// another computer's lists them too (hds_merge.go).
+func (a *App) ux3Side() *App {
+	if s := &a.hds; s.inMerge && s.mergeFor != nil {
+		return s.mergeFor
+	}
+	return a
+}
+
 // ux3Row records a drawn thread row; it returns the row's number (1–9),
 // or 0.
 func (a *App) ux3Row(id string) int {
@@ -79,6 +88,9 @@ func ux3Held(c *ui.Context) bool { return c.Modifiers() == ui.Cmd }
 // the chords it uses: ⌘ is never a terminal's, and off the Mac Ctrl+2–8
 // are control codes it handles before the app sees them.
 func (a *App) ux3Shortcuts(c *ui.Context) {
+	if k := a.rcSideKid(); k != nil {
+		a = k // its sidebar is the one shown (rc_side.go)
+	}
 	for i := 0; i < 9; i++ {
 		if !c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {
 			continue
@@ -92,16 +104,18 @@ func (a *App) ux3Shortcuts(c *ui.Context) {
 // ux3Open opens a row's conversation, unless it is the one shown.
 func (a *App) ux3Open(t ux3Target) {
 	if t.Thread != "" {
-		if t.Thread != a.current {
+		if t.Thread != a.current || a.rcSideKid() == a {
 			a.navigate(t.Thread)
 		}
 		return
 	}
+	r := a.rcRoot() // herdr is this computer's side
 	if t.Merged {
-		a.hds.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
+		r.hds.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
+		r.sidebarShown = a.sidebarShown
 	}
-	if a.cvRoute() != herdr.PaneRoute(t.Host, t.Pane) {
-		a.hdsOpenPane(t.Host, t.Pane)
+	if r.cvRoute() != herdr.PaneRoute(t.Host, t.Pane) {
+		r.hdsOpenPane(t.Host, t.Pane)
 	}
 }
 

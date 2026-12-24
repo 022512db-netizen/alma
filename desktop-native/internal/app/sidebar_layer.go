@@ -120,7 +120,7 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 	}
 	outer.Children(func() {
 		ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(s.fv.layerW + sbClipOut).Clip().Children(func() {
-			a.sidebar(c, p, op)
+			a.rcSideSidebar(c, p, op) // rc_side.go
 		})
 		if !w3On() { // sbFlat's hairline, where the sidebar meets the chat
 			// Flush with the pane's edge (mainLeft is w+10): one sidebarMargin
@@ -234,6 +234,9 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	r := a.rcRoot()
 	if r.hds.reg == nil || !r.hdsSidebarOn() {
 		pen := a.sbPenButton(c, p, "New Chat", false, true)
+		if k := a.rcSideKid(); k != nil {
+			a = k // a chat on the computer whose sidebar this is (rc_side.go)
+		}
 		if pen.Clicked() {
 			a.newChat()
 		}

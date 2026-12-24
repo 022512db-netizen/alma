@@ -113,7 +113,7 @@ func (a *App) hdsCullUnit(e ui.Element, where string, sel hdsSel, u *hdsUnit, ac
 	shape := a.hdsUnitShape(host, lead, u, activeTab)
 	built, known := cu.shape[id]
 	if cu.on && cu.same && known && built == shape &&
-		len(a.ux3.next) >= 9 && // ⌘1–9 open the first rows wherever the list is (ux3_jump.go)
+		len(a.ux3Side().ux3.next) >= 9 && // ⌘1–9 open the first rows wherever the list is (ux3_jump.go)
 		!hdsUnitHas(u, activeTab) { // the highlight slides from the open chat's row
 		if b := e.LayoutBounds(); b.H > 0 {
 			if y := b.Y - cu.y0; y+b.H < cu.lo || y > cu.hi {

@@ -99,7 +99,10 @@ type hdsState struct {
 	// mergeStay: an agent opened from them keeps that sidebar beside it;
 	// sideHold: keeps the current sidebar side when general.autoSwitchSidebar
 	// is off and a cross-side conversation is opened (Discord: 毛丁).
+	// mergeFor is the App whose sidebar draws them, another computer's
+	// when the window shows that one's (rc_side.go).
 	inMerge, mergeStay bool
+	mergeFor           *App
 	sideHold           int
 	ob                 hdsOnboardState
 	// migrateClosed: the hosts whose note about moving into Herdr Core
