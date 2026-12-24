@@ -339,6 +339,20 @@ class BotIMChatTest {
         assertTrue(BotIMChat.readsAsMarkdown(row.text))
     }
 
+    /** A bubble is as wide as the main conversation's: 40dp clear beside a
+     *  reply, 48 beside your own, and a room's face comes off the bubble,
+     *  not off the edge (X: @zzzjjyxx; it was 72% of the column). */
+    @Test fun aBubbleIsAsWideAsTheMainConversations() {
+        val column = 411f - 32f
+        assertEquals(339f, BotIMChat.bubbleMax(column, self = false, group = false), 0.01f)
+        assertEquals(331f, BotIMChat.bubbleMax(column, self = true, group = false), 0.01f)
+        assertEquals(331f, BotIMChat.bubbleMax(column, self = true, group = true), 0.01f)
+        assertEquals(307f, BotIMChat.bubbleMax(column, self = false, group = true), 0.01f)
+        // The herdr card is 40dp wider than the bubble: still in the column.
+        assertTrue(BotIMChat.FACE + BotIMChat.FACE_GAP + BotIMChat.bubbleMax(column, false, true) + 40 <= column)
+        assertEquals(0f, BotIMChat.bubbleMax(20f, self = false, group = true), 0f)
+    }
+
     /** A reply ending in blank lines draws none: the bubble is as tall as
      *  its words (desktop drew two blank lines, yetone 2026-12-22), and the
      *  menu's Copy and Reply take the words alone. */

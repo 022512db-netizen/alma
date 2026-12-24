@@ -38,6 +38,40 @@ import org.junit.runner.RunWith
 class BotIMActionsShotTest {
     @get:Rule val rule = createComposeRule()
 
+    /** The same words in the main conversation, a bot DM and a bot room: the
+     *  bubbles end on one line (X: @zzzjjyxx). */
+    @Test fun aBubbleIsAsWideAsTheMainConversations() {
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("bot-im-actions")!!
+        val at = Instant.parse("2026-12-24T04:00:00Z")
+        val words = "明天上午十点前把周报发给我就行，重点写这周上线的两个功能和还没解决的问题，其他的可以简单带过，不用太长。"
+        val bot = JsonValue.of("botId" to "designer", "slug" to "designer", "name" to "Designer")
+        fun msg(id: String, role: MessageRole, after: Long) = ChatMessage(
+            id, "t1", role, listOf(Part(index = 0, kind = PartKind.Text, text = words)),
+            MessageMetadata(if (role == MessageRole.User) JsonValue.of() else JsonValue.of("botAuthor" to bot)), at.plusSeconds(after),
+        )
+        val dm = BotIMChat.rows(listOf(msg("u1", MessageRole.User, 0), msg("b1", MessageRole.Assistant, 20))).filterNotNull()
+        val room = BotIMChat.rows(listOf(msg("b2", MessageRole.Assistant, 0), msg("b3", MessageRole.Assistant, 20))).filterNotNull()
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            // On a conversation's own page, as ChatView sets it.
+            CompositionLocalProvider(LocalDark provides dark, me.yetone.alma.design.LocalChatCanvas provides true) {
+                Column(Modifier.fillMaxWidth().background(Theme.Personal.page).padding(vertical = 20.dp)) {
+                    Column(Modifier.padding(horizontal = Theme.Spacing.gutter)) {
+                        me.yetone.alma.personal.PersonalBubble { me.yetone.alma.markdown.MarkdownText(words) }
+                    }
+                    dm.forEach { BotIMRowView(it, group = false) }
+                    room.forEach { BotIMRowView(it, group = true) }
+                }
+            }
+        }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            rule.waitForIdle()
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "bot-im-width-$scheme.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     @Test fun replyQuoteAndMenu() {
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("bot-im-actions")!!
         val at = Instant.parse("2026-12-21T17:25:00Z")

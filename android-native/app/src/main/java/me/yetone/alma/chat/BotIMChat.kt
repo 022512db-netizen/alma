@@ -101,6 +101,25 @@ object BotIMChat {
     /** A gap between runs — a new speaker, or a pause. */
     const val GAP_BETWEEN = 16
 
+    /** A room's face and the gap after it, in dp. */
+    const val FACE = 24
+    const val FACE_GAP = 8
+    /** What stays clear beside a bot's bubble, and beside the reader's own,
+     *  in dp: the main conversation's (PersonalBubble, UserRow). */
+    const val CLEAR_THEIRS = 40
+    const val CLEAR_MINE = 48
+
+    /**
+     * A bubble's widest, in dp, in a column [column] wide: as wide as the
+     * main conversation's, less the face in a room. It was 72% of the
+     * column, so on a phone a short reply took a line more than the same
+     * words in the main conversation (X: @zzzjjyxx).
+     */
+    fun bubbleMax(column: Float, self: Boolean, group: Boolean): Float {
+        val clear = if (self) CLEAR_MINE else if (group) CLEAR_THEIRS + FACE + FACE_GAP else CLEAR_THEIRS
+        return (column - clear).coerceAtLeast(0f)
+    }
+
     private val stampFormat = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
@@ -248,7 +267,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
             modifier = Modifier.fillMaxWidth(),
         ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)) {
-            val bubbleMax = maxWidth * 0.72f
+            val bubbleMax = BotIMChat.bubbleMax(maxWidth.value, row.self, group).dp
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = if (row.self) Arrangement.End else Arrangement.Start,
@@ -260,14 +279,14 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                         BotAvatarCircle(
                             avatar = author.avatar,
                             colorHex = author.color,
-                            size = 24.dp,
+                            size = BotIMChat.FACE.dp,
                             seed = author.slug.ifEmpty { author.name },
                         )
                     } else {
                         // The run's later bubbles line up under the head's.
-                        Spacer(Modifier.size(24.dp))
+                        Spacer(Modifier.size(BotIMChat.FACE.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(BotIMChat.FACE_GAP.dp))
                 }
                 Column(
                     // A herdr card keeps 40dp clear at its end; the room lets
