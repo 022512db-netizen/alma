@@ -28,6 +28,7 @@ type paintPart struct {
 	// again alone rather than with the view built anew.
 	caret      func(p *Painter)
 	alpha      bool // alma patch: e, faded as it paints (PaintAlpha)
+	textGrad   bool // alma patch: e, its text's gradient moving (PaintTextGradient)
 	rotate     bool // alma patch: e, an Icon turned as it paints (PaintRotate)
 	xform      bool // alma patch: e, moved as it paints (PaintTransform)
 	box        Rect
@@ -142,6 +143,8 @@ func (rt *engine) repaintParts() bool {
 			pt.caret(p)
 		case pt.alpha: // alma patch
 			p.paintAlphaNow(pt.e)
+		case pt.textGrad: // alma patch
+			p.paintTextGradientNow(pt.e)
 		case pt.rotate: // alma patch
 			p.paintRotateNow(pt.e)
 		case pt.xform: // alma patch

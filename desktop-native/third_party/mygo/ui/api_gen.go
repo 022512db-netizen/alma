@@ -5396,6 +5396,25 @@ func (_handle Element) PaintSpin(key any, period time.Duration) func(p *Painter)
 	return _node.PaintSpin(key, period)
 }
 
+// PaintTextGradient paints the element's text with the linear gradient fn
+// returns as it paints, as TextLinearGradient does with one known when the
+// view is built: across the element's box, which fn gets, in place of its
+// text color. fn reads the frame's time (Painter.Now) and asks for the
+// frame the gradient next changes at (Painter.After, AnimationFrameRate),
+// which then paints the text again without building the view. The
+// gradient's Stops are read before fn runs again: fn may keep one slice
+// and fill it anew. A TextColor or TextLinearGradient set on the element
+// gives way to it; nil paints the text as they say.
+func (_handle Element) PaintTextGradient(fn func(p *Painter, box Rect) LinearGradient) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaintTextGradient(fn))
+}
+
 // PaintTransform transforms the element, with its children, by what fn
 // returns as it paints, before the transform it was given (Translate,
 // Rotate, Transform, its pose), about its TransformOrigin: an element with

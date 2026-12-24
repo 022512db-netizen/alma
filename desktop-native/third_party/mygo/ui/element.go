@@ -337,6 +337,10 @@ type node struct {
 	// alphaing marks it painting inside its own fade.
 	alphaFn  func(p *Painter) float32
 	alphaing bool
+	// alma patch: gradFn gives the text's gradient as the element paints
+	// (PaintTextGradient); grading marks it painting with that gradient.
+	gradFn  func(p *Painter, box Rect) LinearGradient
+	grading bool
 	// alma patch: rotateFn turns an Icon as it paints (PaintRotate,
 	// Spinning); rotating marks it painting inside its own turn.
 	rotateFn func(p *Painter) float32

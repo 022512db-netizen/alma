@@ -469,9 +469,12 @@ type Image struct {
 	// Restore re-creates Pix when a renderer needs the pixels after an
 	// owner dropped them, to upload or to draw them again, and Dropped
 	// runs after a renderer uploaded them, to drop them again. Both are
-	// nil for images that keep their pixels.
+	// nil for images that keep their pixels. Decodes is how many pixels
+	// Restore decodes for them, which tells what it costs, or 0 for not
+	// known.
 	Restore func() []byte
 	Dropped func()
+	Decodes int
 }
 
 // NewCanvas returns a w×h image that renderers draw from a scene of its

@@ -136,7 +136,7 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			ui.Icon(c, msgIcBrain).Size(13, 13).TextColor(fg).Shrink(0)
 			switch {
 			case live:
-				m1ShimmerOn(c, ui.RichText(c, m1ShimmerSpans(c, p, []ui.Span{{Text: i18n.T("reasoning.thinking", "Thinking..."), Size: textSm}})...).
+				m1ShimmerOn(c, p, ui.RichText(c, m1ShimmerSpans(c, p, []ui.Span{{Text: i18n.T("reasoning.thinking", "Thinking..."), Size: textSm}})...).
 					FontSize(textSm).LineHeight(lhSm).MaxLines(1))
 			case dur > 0:
 				ui.Text(c, i18n.T("reasoning.duration", "Thought for {{duration}} seconds", "duration", itoa(dur))).

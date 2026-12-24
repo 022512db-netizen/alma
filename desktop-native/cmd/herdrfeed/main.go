@@ -77,6 +77,31 @@ func main() {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws/herdr", f.serve)
+	// What the app asks beside the stream: whether there is a herdr, and
+	// the agents' chats, a reply each.
+	answer := func(path string, v func(*http.Request) any) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(v(r))
+		})
+	}
+	answer("/api/herdr/info", func(*http.Request) any { return map[string]any{"online": true} })
+	answer("/api/herdr/chat", func(r *http.Request) any {
+		pane := r.URL.Query().Get("pane")
+		return map[string]any{"session_id": "s-" + pane, "page": map[string]any{"start": 0, "end": 2, "items": []any{
+			map[string]any{"id": pane + "-0", "kind": "user", "text": "Refactor the module and add tests.", "time": "2026-12-20T09:59:00Z"},
+			map[string]any{"id": pane + "-1", "kind": "assistant", "text": "I'm reading the module first.", "time": "2026-12-20T10:00:00Z"},
+		}}}
+	})
+	answer("/api/herdr/chat/last", func(r *http.Request) any {
+		var in struct{ Panes []string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		last := map[string]any{}
+		for _, p := range in.Panes {
+			last[p] = map[string]any{"id": p + "-1", "time": "2026-12-20T10:00:00Z"}
+		}
+		return map[string]any{"last": last}
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if os.Getenv("HERDRFEED_LOG") != "" {
 			log.Printf("herdrfeed: %s %s", r.Method, r.URL.Path)

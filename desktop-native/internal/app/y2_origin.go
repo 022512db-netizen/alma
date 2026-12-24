@@ -281,7 +281,7 @@ func (a *App) y2TypingFooter(c *ui.Context, p *theme.Palette, ts *threadState, m
 			}
 			rt := ui.RichText(c.Key("y2-typing-label"), spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 			if !cvIndPulseStill {
-				m1ShimmerOn(c, rt)
+				m1ShimmerOn(c, p, rt)
 			}
 		}
 		if info != nil {

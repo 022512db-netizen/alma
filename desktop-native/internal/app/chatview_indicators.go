@@ -874,7 +874,7 @@ func (a *App) cvFocusActivityCard(c *ui.Context, p *theme.Palette, current strin
 		}
 		// shimmer-text: a light band sweeping the label every 2s.
 		if !cvIndPulseStill { // mp_shimmer.go: the 2s sweep
-			m1ShimmerOn(c, ui.RichText(c, mpShimmer(c, p, []ui.Span{{Text: current, Size: textSm}})...).FontSize(textSm).LineHeight(16.25/textSm).
+			m1ShimmerOn(c, p, ui.RichText(c, mpShimmer(c, p, []ui.Span{{Text: current, Size: textSm}})...).FontSize(textSm).LineHeight(16.25/textSm).
 				MaxLines(1).Ellipsis("…").Padding(0, 13, 9.75, 13)) // m1_shimmer.go: the <p>'s padding box
 		} else {
 			cvIndText(c, current, textSm, 16.25, p.MutedForeground).MaxLines(1).Ellipsis("…").Padding(0, 13, 9.75, 13)

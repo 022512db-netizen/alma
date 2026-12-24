@@ -11,10 +11,14 @@ const (
 	// hdsWorkingPeriod is one pass of the light through the matrix.
 	hdsWorkingPeriod = 1600 * time.Millisecond
 	// hdsWorkingFPS paces the dot wave on an even divisor of the display's
-	// refresh rate (60 on 60/120 Hz) via CADisplayLink/vblank rather than an
-	// unsynced 25 fps Go timer (which beats against 60/120 Hz refreshes and
-	// quantizes frames). Background windows drop to d1ClockInactiveFPS (10 fps).
-	hdsWorkingFPS           = 60
+	// refresh rate via CADisplayLink/vblank rather than an unsynced 25 fps Go
+	// timer (which beats against 60/120 Hz refreshes and quantizes frames).
+	// It is the endless animations' rate: the dots only fade, the brightest
+	// step a tenth of the way at 30 a second, while the fastest drawing sets
+	// the pace of all that moves in the window, so at 60 an agent at work
+	// had the shimmer, spinners and clocks drawn 60 times a second too
+	// (postmortem 429). Background windows drop to d1ClockInactiveFPS (10 fps).
+	hdsWorkingFPS           = d1LoopFPS
 	hdsWorkingFPSBackground = d1ClockInactiveFPS
 	// hdsWorkingStillPhase holds the band on the middle diagonal under
 	// Reduce Motion, matching iOS and Android AgentWorkingIndicator.

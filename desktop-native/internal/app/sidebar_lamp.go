@@ -98,7 +98,9 @@ func (l *sbLit) light(el ui.Element, lo ui.Color) {
 	// takes it out, so the light reaches past it as it does on an opaque
 	// title, rather than stopping at the ink's 40%.
 	ink := max(float32(lo.A)/255, 1./255)
-	el.Effect(sbLampShader().Effect(shader.Options{Uniforms: map[string]any{
+	// The icon is drawn for the shader once (Cache): the light moves over
+	// it, and at rest nothing is drawn (postmortem 429).
+	el.Cache().Effect(sbLampShader().Effect(shader.Options{Uniforms: map[string]any{
 		"X": l.x - b.X, "Hot": hot, "Mid": mid, "Far": far, "Ink": ink,
 	}}))
 }

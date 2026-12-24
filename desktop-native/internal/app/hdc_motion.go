@@ -117,16 +117,15 @@ func hdcSpin(c *ui.Context, size float32, col ui.Color) ui.Element {
 var d2ShimEpoch time.Time
 
 // hdcShimmer is .shimmer-text.shimmer-text-active: the text in foreground
-// at 45% with a band at 90% sweeping across every 2s. CSS clips
-// a gradient to the glyphs; here each rune takes the band's color where
-// it stands.
+// at 45% with a band at 90% sweeping across every 2s, over the element's
+// box, which the text fills however wide its row lets it grow.
 func hdcShimmer(c *ui.Context, p *theme.Palette, key, s string, size float32) ui.Element {
 	host := ui.Row(c.Key(key)).MinWidth(0).Shrink(1)
 	spans := m1ShimmerSpans(c, p, []ui.Span{{Text: s}}) // m1_shimmer.go: a gradient over the span's box
 	host.Children(func() {
-		ui.RichText(c, spans...).FontSize(size).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		m1ShimmerOn(c, p, ui.RichText(c, spans...).FontSize(size).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Grow(1))
 	})
-	return m1ShimmerOn(c, host)
+	return host
 }
 
 // hdcBusy is AlmaBusy: the 8×4 sprite sheet stepping a frame every 1/8s

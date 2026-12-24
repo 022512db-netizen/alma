@@ -9,6 +9,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/egoist/mygo/internal/scene"
 )
@@ -445,6 +446,22 @@ func newShape(rc scene.Rect, radii [4]float32) shape {
 	return s
 }
 
+// straight returns the pixels from lo to hi between the shape's corners, and
+// a pixel past its left and right sides, where what it covers of a pixel of
+// a row is the same up to mid, where the corners nearest change, and after.
+func (s *shape) straight() (lo, mid, hi int) {
+	ext := s.radii
+	if s.continuous {
+		for i := range ext {
+			ext[i] = s.corners[i].e
+		}
+	}
+	rc := s.r
+	return int(math.Ceil(float64(rc.X + max(ext[0], ext[3], 0) + 1))),
+		int(math.Ceil(float64(rc.X + rc.W/2 - 0.5))),
+		int(math.Floor(float64(rc.X + rc.W - max(ext[1], ext[2], 0) - 1)))
+}
+
 // coverage returns how much of the pixel centered at (px, py) the rounded
 // rectangle covers, from the signed distance to its edge.
 func coverage(s *shape, px, py float32) float32 {
@@ -809,6 +826,9 @@ func (p *painter) stopsAt(t float32) [4]float32 {
 		i++
 	}
 	a, b := &s[i-1], &s[i]
+	if a.c == b.c {
+		return a.c
+	}
 	k := clamp01((t - a.at) / max(b.at-a.at, 1e-6))
 	alpha := a.c[3]*(1-k) + b.c[3]*k
 	if p.paint == scene.PaintLinearStops || p.paint == scene.PaintConic || p.paint == scene.PaintRadial {
@@ -836,8 +856,31 @@ func toSRGB(c float32) float32 {
 	if c <= 0.0031308 {
 		return c * 12.92
 	}
-	return 1.055*float32(math.Pow(float64(max(c, 0)), 1/2.4)) - 0.055
+	if c >= 1 {
+		return srgbCurve(c)
+	}
+	t := srgbTable()
+	k := c * srgbSteps
+	i := int(k)
+	f := k - float32(i)
+	return t[i]*(1-f) + t[i+1]*f
 }
+
+func srgbCurve(c float32) float32 {
+	return 1.055*float32(math.Pow(float64(c), 1/2.4)) - 0.055
+}
+
+// srgbTable is srgbCurve at each srgbSteps-th from 0 to 1: between two of
+// them it is a line to a fiftieth of a color's 1/255.
+const srgbSteps = 4096
+
+var srgbTable = sync.OnceValue(func() *[srgbSteps + 1]float32 {
+	t := new([srgbSteps + 1]float32)
+	for i := range t {
+		t[i] = srgbCurve(float32(i) / srgbSteps)
+	}
+	return t
+})
 
 // oklab converts an sRGB color to Oklab, as the shaders do.
 func oklab(c scene.Color) [3]float32 { return scene.Oklab(c) }
@@ -919,9 +962,21 @@ func (r *renderer) fill(op *scene.Op) {
 	}
 	hasFill, solid := pt.visible(), pt.solid()
 	x0, y0, x1, y1 := r.pixelBounds(op.Rect)
+	// Between the corners what a shape covers of a pixel is the row's, the
+	// same all along each half of it.
+	fl, fm, fh := outer.straight()
+	il0, im, ih0 := fl, fm, fh
+	if hasBorder && !inner.r.Empty() {
+		il0, im, ih0 = inner.straight()
+	}
+	fl, fh = max(fl, il0), min(fh, ih0)
 	for y := y0; y < y1; y++ {
 		row := r.dst.Pix[y*r.dst.Stride:]
 		py := float32(y) + 0.5
+		// foc and fic are what the outer and the inner shape cover of the
+		// pixels between the corners up to until.
+		var foc, fic float32
+		until := fl
 		cl, ch := r.clipSolid(y)
 		ol, oh := solidSpan(&outer, float32(y), float32(y+1))
 		il, ih := ol, oh
@@ -954,9 +1009,24 @@ func (r *renderer) fill(op *scene.Op) {
 					continue
 				}
 			}
+			flat := x >= fl && x < fh
+			if flat && x >= until {
+				until = fh
+				for _, m := range [2]int{fm, im} {
+					if x < m {
+						until = min(until, m)
+					}
+				}
+				foc, fic = coverage(&outer, px, py), 0
+				if hasBorder && !inner.r.Empty() {
+					fic = coverage(&inner, px, py)
+				}
+			}
 			oc := float32(1)
 			if x < ol || x >= oh {
-				oc = coverage(&outer, px, py)
+				if oc = foc; !flat {
+					oc = coverage(&outer, px, py)
+				}
 				if oc == 0 {
 					continue
 				}
@@ -966,9 +1036,12 @@ func (r *renderer) fill(op *scene.Op) {
 				blend(p, pt.at(px, py), oc*clipCov)
 			}
 			if hasBorder {
-				ic := float32(0)
-				if !inner.r.Empty() {
-					ic = coverage(&inner, px, py)
+				ic := fic
+				if !flat {
+					ic = 0
+					if !inner.r.Empty() {
+						ic = coverage(&inner, px, py)
+					}
 				}
 				bc := oc - ic
 				if bc > 0 && op.Dashed {

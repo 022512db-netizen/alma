@@ -192,7 +192,7 @@ func (a *App) w5ActOrb(c *ui.Context, p *theme.Palette, m *api.Message, key stri
 	label := i18n.T("activity.followingThread", "Following the thread")
 	row.Label(label).Children(func() {
 		w5OrbitsOrb(c, p, 20)
-		m1ShimmerOn(c, ui.RichText(c, m1ShimmerSpans(c, p, []ui.Span{{Text: label, Size: textSm, Weight: 500}})...).
+		m1ShimmerOn(c, p, ui.RichText(c, m1ShimmerSpans(c, p, []ui.Span{{Text: label, Size: textSm, Weight: 500}})...).
 			FontSize(textSm).LineHeight(lhSm).MaxLines(1))
 	})
 }

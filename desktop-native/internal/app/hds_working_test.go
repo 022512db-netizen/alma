@@ -61,7 +61,7 @@ func hdsCropRGBA(img *image.RGBA, r ui.Rect, scale float32) []byte {
 }
 
 // TestHdsWorkingDisplayPacedAndReduceMotion verifies that hdsWorking paces on
-// the display refresh (60 fps focused, ~10 fps background, 0 fps under Reduce
+// the display refresh (30 fps focused, ~10 fps background, 0 fps under Reduce
 // Motion) via repaintParts without rebuilding the view or painting siblings.
 func TestHdsWorkingDisplayPacedAndReduceMotion(t *testing.T) {
 	p := theme.Dark()
@@ -106,8 +106,8 @@ func TestHdsWorkingDisplayPacedAndReduceMotion(t *testing.T) {
 	if siblingPaints != sib0 {
 		t.Fatalf("focused hdsWorking triggered %d full repaints of sibling, want 0 (repaintParts)", siblingPaints-sib0)
 	}
-	if distinct < 20 {
-		t.Fatalf("focused hdsWorking only produced %d distinct frames over 30×17ms steps (want >= 20 at 60fps)", distinct)
+	if distinct < 13 || distinct > 17 {
+		t.Fatalf("focused hdsWorking produced %d distinct frames over 30×17ms steps (want 15 at 30fps)", distinct)
 	}
 
 	// Unfocused window slows to background rate (~10 fps), still zero rebuilds.
@@ -233,8 +233,8 @@ func TestHdsDimmedWorkingRowUsesRepaintParts(t *testing.T) {
 	if siblingPaints != sib0 {
 		t.Fatalf("dimmed Working rows fell out of repaintParts (%d full paints), want 0", siblingPaints-sib0)
 	}
-	if changes0 < 12 || changes1 < 12 {
-		t.Fatalf("dimmed Working indicators stalled: changes=(%d, %d) over 20×17ms steps, want >= 12 each", changes0, changes1)
+	if changes0 < 8 || changes1 < 8 {
+		t.Fatalf("dimmed Working indicators stalled: changes=(%d, %d) over 20×17ms steps, want >= 8 each", changes0, changes1)
 	}
 
 	// Hovering a dimmed Working row lifts it to full opacity cleanly, and
@@ -259,7 +259,7 @@ func TestHdsDimmedWorkingRowUsesRepaintParts(t *testing.T) {
 	if builds != builds1 || siblingPaints != sib1 {
 		t.Fatalf("after hover/unhover, dimmed Working rows left repaintParts: builds=+%d siblingPaints=+%d", builds-builds1, siblingPaints-sib1)
 	}
-	if changesAfter < 8 {
+	if changesAfter < 4 {
 		t.Fatalf("after hover/unhover, dimmed Working indicator stalled: changes=%d/12", changesAfter)
 	}
 }

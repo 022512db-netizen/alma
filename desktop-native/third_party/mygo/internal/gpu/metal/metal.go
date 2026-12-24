@@ -495,6 +495,8 @@ type Renderer struct {
 	// pipelines has a hash of the pipelines each op draws with (see
 	// pipelineDamage).
 	pipelines gpu.Pipelines
+	// patches show frames that change little, without the GPU.
+	patches patches
 
 	// drawState is the frames'.
 	drawState
@@ -1677,11 +1679,30 @@ func (r *Renderer) render(s *scene.Scene) error {
 		// pixels a DIP, not more a point.
 		scale /= float64(s.Zoom)
 	}
-	if r.trimmed && r.unchangedSinceTrim(s, scale) {
-		r.redrew = redrewNothing
-		return nil
+	// What changed since the last frame shown, looked for once when the
+	// layer stays as it is.
+	var damage []image.Rectangle
+	var known, compared bool
+	if r.sameLayer(s, scale) {
+		r.diff.Wide = r.wide
+		damage, known = r.diff.Diff(s)
+		compared = true
+		if known && len(damage) == 0 {
+			// Core Animation keeps showing the last frame, also once
+			// trimmed: drawing it again would make the drawables and the
+			// textures anew only to show the same. A window that rebuilds
+			// its view while idle, as for a timer that changes nothing,
+			// stays trimmed so.
+			r.redrew = redrewNothing
+			return nil
+		}
+		if r.showPatches(s, damage, known) {
+			return nil
+		}
 	}
-	changes := r.layerChanges(s, scale)
+	// The frame that takes the patches away draws what they showed.
+	patched := r.patches.host != 0
+	changes := r.layerChanges(s, scale) || patched
 	if r.pending.cb != 0 {
 		// A frame not paced by the display, as a resize's, draws after
 		// the one waiting for its drawable, which fetches none for it
@@ -1707,7 +1728,7 @@ func (r *Renderer) render(s *scene.Scene) error {
 	// transaction, so that they show together, as during a live resize.
 	// Others present as soon as the GPU has them, sparing a commit of the
 	// transaction for each.
-	sync := changed || holes || r.holes
+	sync := changed || patched || holes || r.holes
 	r.holes = holes
 	if sync {
 		// A drawable fetched before the layer changed, or to present
@@ -1716,14 +1737,20 @@ func (r *Renderer) render(s *scene.Scene) error {
 	}
 	// What changed since the last frame drawn: a frame that changed
 	// nothing draws nothing, and needs no drawable.
-	if changed {
+	if changed || patched {
 		r.forgetFrames()
+		compared = false
 	}
-	r.diff.Wide = r.wide
-	damage, known := r.diff.Diff(s)
-	if known && len(damage) == 0 && !sync {
-		r.redrew = redrewNothing
-		return nil
+	if !compared {
+		r.diff.Wide = r.wide
+		damage, known = r.diff.Diff(s)
+		if known && len(damage) == 0 && !sync {
+			r.redrew = redrewNothing
+			return nil
+		}
+		if !known || !r.fitPatches(s, damage) {
+			r.patches.moved = time.Now()
+		}
 	}
 	if !sync && r.fetched != nil && !r.pre.ready(r.fetched) {
 		// The next drawable is being fetched: the frame is built now and
@@ -1764,7 +1791,11 @@ func (r *Renderer) render(s *scene.Scene) error {
 	if sync {
 		send(cb, "commit")
 		send(cb, "waitUntilScheduled")
-		send(drawable, "present")
+		if patched {
+			r.presentOverPatches(drawable)
+		} else {
+			send(drawable, "present")
+		}
 	} else {
 		send(cb, "presentDrawable:", drawable)
 		send(cb, "commit")
@@ -1860,6 +1891,7 @@ const (
 	redrewWhole redrawn = iota
 	redrewPart
 	redrewNothing
+	redrewPatches
 )
 
 // noPartial draws every frame whole, for measurements that compare.
@@ -1977,7 +2009,7 @@ func (r *Renderer) trim() {
 		r.waitLast()
 		r.releaseTextures()
 		r.ages.Reset()
-		// The diff stays, for unchangedSinceTrim.
+		// The diff stays, for a frame that changes nothing, or little.
 		tx := class("CATransaction")
 		send(tx, "begin")
 		send(tx, "setDisableActions:", 1)
@@ -1988,21 +2020,13 @@ func (r *Renderer) trim() {
 	releaseHeap()
 }
 
-// unchangedSinceTrim reports whether s draws what the frame the trimmed
-// layer still shows drew, at the same size: Core Animation keeps showing
-// that frame, so drawing s would make the drawables and the textures again
-// only to draw the same. A window that rebuilds its view while idle, as
-// for a timer that changes nothing, would otherwise draw itself whole each
-// time trimAfter passed, and never stay trimmed.
-func (r *Renderer) unchangedSinceTrim(s *scene.Scene, scale float64) bool {
+// sameLayer reports whether s draws into the layer as it is, or was before
+// trim, with nothing on its way to it: what the layer shows stays until a
+// frame draws something else.
+func (r *Renderer) sameLayer(s *scene.Scene, scale float64) bool {
 	holes := hasHoles(s)
-	if r.pending.cb != 0 || r.holes || holes || r.layerWide != r.wide || r.layerOpaque != sceneOpaque(s, holes) ||
-		s.Width != r.w || s.Height != r.h || scale != r.scale || msgRect(r.superlayer, sel("bounds")) != r.bounds {
-		return false
-	}
-	r.diff.Wide = r.wide
-	damage, known := r.diff.Diff(s)
-	return known && len(damage) == 0
+	return r.pending.cb == 0 && !r.holes && !holes && r.layerWide == r.wide && r.layerOpaque == sceneOpaque(s, holes) &&
+		s.Width == r.w && s.Height == r.h && scale == r.scale && msgRect(r.superlayer, sel("bounds")) == r.bounds
 }
 
 // heapWatch starts watchHeap with the first renderer.
@@ -2107,6 +2131,7 @@ func (r *Renderer) Release() {
 	r.stopPipelines()
 	pool(func() {
 		r.waitLast()
+		r.dropPatches()
 		if r.layer != 0 {
 			tx := class("CATransaction")
 			send(tx, "begin")
@@ -2145,6 +2170,8 @@ func (r *Renderer) FrameInfo() string {
 		info = fmt.Sprintf("redrew %s, %s", r.part.String(), info)
 	case redrewNothing:
 		info = "unchanged"
+	case redrewPatches:
+		info = r.patches.String()
 	}
 	if n := r.pipes.fallbacks; n > 0 {
 		info += fmt.Sprintf(", %d batches awaiting specialized pipelines", n)

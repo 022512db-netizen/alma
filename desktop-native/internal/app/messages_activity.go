@@ -965,7 +965,7 @@ func (a *App) msgLabel(c *ui.Context, p *theme.Palette, verb, rest string, fg ui
 	}
 	rt := ui.RichText(c, spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 	if shimmer {
-		m1ShimmerOn(c, rt) // m1_shimmer.go
+		m1ShimmerOn(c, p, rt) // m1_shimmer.go
 	}
 }
 

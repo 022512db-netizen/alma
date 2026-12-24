@@ -163,7 +163,7 @@ func (b *Bitmap) ReleasePixels() {
 	b.armBase()
 	b.img.Pix = nil
 	for i, lvl := range b.levels {
-		lvl.Restore, lvl.Dropped = b.levelPix(i), func() { lvl.Pix = nil }
+		lvl.Restore, lvl.Dropped, lvl.Decodes = b.levelPix(i), func() { lvl.Pix = nil }, b.w*b.h
 		lvl.Pix = nil
 	}
 }
@@ -180,7 +180,7 @@ func (b *Bitmap) ReleasePixelsOnUpload() {
 	b.released = true
 	b.armBase()
 	for i, lvl := range b.levels {
-		lvl.Restore, lvl.Dropped = b.levelPix(i), func() { lvl.Pix = nil }
+		lvl.Restore, lvl.Dropped, lvl.Decodes = b.levelPix(i), func() { lvl.Pix = nil }, b.w*b.h
 	}
 }
 
@@ -195,6 +195,7 @@ func (b *Bitmap) armBase() {
 		return s.Pix
 	}
 	b.img.Dropped = func() { b.img.Pix = nil }
+	b.img.Decodes = b.w * b.h
 }
 
 // levelPix re-makes the pixels of levels[i], i+1 halvings of the base,
@@ -240,7 +241,7 @@ func (b *Bitmap) smaller(shrink float32) *scene.Image {
 			}
 			lvl := halve(img)
 			if b.released {
-				lvl.Restore, lvl.Dropped = b.levelPix(i), func() { lvl.Pix = nil }
+				lvl.Restore, lvl.Dropped, lvl.Decodes = b.levelPix(i), func() { lvl.Pix = nil }, b.w*b.h
 				// The level was made of the previous image's pixels:
 				// released, they go again.
 				img.Pix = nil

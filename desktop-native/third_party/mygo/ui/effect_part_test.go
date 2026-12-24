@@ -55,3 +55,40 @@ func TestEffectRepaintsAlone(t *testing.T) {
 		t.Error("the effect's pixels did not change")
 	}
 }
+
+// plainFx draws its content as it is, asking for no frame.
+type plainFx struct{}
+
+func (plainFx) EffectMargin() Point { return Point{} }
+
+func (plainFx) PaintEffect(p *Painter, box Rect, content *Bitmap, inset Point) {
+	p.Image(content, box, FillBox)
+}
+
+// alma patch: an effect over a kept element (Cache) has its content drawn
+// once: building the view again draws no canvas until the content changes.
+func TestEffectOfKeptContentAtRest(t *testing.T) {
+	ink := "#f4f4f5"
+	tt := NewTester(func(c *Context) {
+		Box(c).Fill().Background(Hex("#18181b")).Padding(8).Children(func() {
+			Box(c.Key("fx")).Size(40, 20).Label("fx").Background(Hex(ink)).Cache().Effect(plainFx{})
+		})
+	}, 120, 80)
+	tt.Frame()
+	drawn := func() int { return len(tt.rt.scene.Canvases) }
+	tt.Invalidate()
+	tt.Frame()
+	if n := drawn(); n != 0 {
+		t.Errorf("%d canvases drawn for a view built the same, want none", n)
+	}
+	r, _ := tt.Find("fx")
+	before := cropRectRGBA(tt.Image(), r, 1)
+	ink = "#22c55e"
+	tt.Frame()
+	if n := drawn(); n != 1 {
+		t.Errorf("%d canvases drawn once the content changed, want 1", n)
+	}
+	if bytes.Equal(before, cropRectRGBA(tt.Image(), r, 1)) {
+		t.Error("the new content does not show")
+	}
+}

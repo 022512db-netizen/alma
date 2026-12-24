@@ -81,8 +81,8 @@ func d1ShimmerFx(c *ui.Context, s *shader.Shader, o shader.Options) (fx ui.Effec
 }
 
 // d1ShimFx is a shimmer's shader effect whose sweep is read as the frame
-// paints: each paint asks for the next frame of the endless animations'
-// grid for it alone (ui.Painter.After), as a Draw callback does.
+// paints: each paint asks for the next at the endless animations' rate for
+// it alone (ui.Painter.AnimationFrameRate), as a Draw callback does.
 type d1ShimFx struct {
 	s *shader.Shader
 	o shader.Options
@@ -100,7 +100,7 @@ func (fx d1ShimFx) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, i
 	o := fx.o
 	o.Uniforms = u
 	fx.s.Effect(o).PaintEffect(p, box, content, inset)
-	p.After(d1LoopNext(now))
+	p.AnimationFrameRate(d1LoopFPS) // m1ShimmerOnText
 }
 
 // d1PingPulses is .herdr-blocked-ping's iteration count.

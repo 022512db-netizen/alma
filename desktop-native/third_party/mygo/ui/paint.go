@@ -263,6 +263,10 @@ func (p *Painter) element(e *node) {
 		p.paintAlpha(e)
 		return
 	}
+	if e.gradFn != nil && !e.grading { // alma patch: PaintTextGradient
+		p.paintTextGradient(e)
+		return
+	}
 	if e.rotateFn != nil && !e.rotating { // alma patch: PaintRotate
 		p.paintRotate(e)
 		return
