@@ -269,6 +269,7 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	pane.Children(func() {
 		a.botIMList(c, p, ts, msgs)
 		a.botIMApprovals(c, p, ts)
+		a.botIMBrowserGuide(c, p, ts, msgs)
 	})
 }
 
@@ -294,6 +295,13 @@ func (a *App) botIMApprovals(c *ui.Context, p *theme.Palette, ts *threadState) {
 			ui.Column(c.Key(r.RequestID)).MaxWidth(468).MinWidth(300).Children(func() { a.msgApprovalCard(c, p, r) })
 		}
 	})
+}
+
+// botIMBrowserGuide is the browser extension's guide, under the stream as
+// the approvals are.
+func (a *App) botIMBrowserGuide(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message) {
+	el, er := a.botIMExtra(ts.id)
+	a.browserGuide(c, p, ts, msgs, a.generating[ts.id], 0, botIMPadX+er, 9.75, botIMPadX+el)
 }
 
 // botIMList is the stream itself: a list of bubbles that follows the end as

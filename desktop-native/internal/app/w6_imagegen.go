@@ -209,5 +209,6 @@ func (a *App) w6ListFooter(c *ui.Context, p *theme.Palette, ts *threadState, msg
 	// Bottom 6.5: the Virtuoso Footer's "pb-2" div, which Chat.tsx
 	// always renders (footerContent is a fragment even when empty).
 	a.msgPendingFooter(c, p, ts)
+	a.browserGuide(c, p, ts, msgs, generating, 0, 39, 13, 19.5+7.75)
 	a.y2TypingFooter(c, p, ts, msgs, generating) // y2_origin.go: TypingIndicator (compacting, analysis, orb)
 }

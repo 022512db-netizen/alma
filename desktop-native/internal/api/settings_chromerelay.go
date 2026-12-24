@@ -14,6 +14,11 @@ type ChromeRelayStatus struct {
 	ExtensionPath string  `json:"extensionPath"`
 	// n1: 3913611c
 	ExtensionError string `json:"extensionError"`
+
+	Version  string `json:"version"`
+	Browser  string `json:"browser"`  // the one it is, or was last, in
+	Outdated bool   `json:"outdated"` // connected, from before 2.0, and has to be reloaded once
+	Seen     bool   `json:"seen"`     // not connected now, but it has been
 }
 
 // ChromeRelayStatus reports the extension connection, attached tabs and

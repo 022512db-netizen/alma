@@ -145,6 +145,7 @@ type App struct {
 	ux7   ux7State  // undoable deletes (ux7_undo.go)
 	ux3   ux3State  // ⌘1–9 thread jumps (ux3_jump.go)
 	ux4   ux4State  // the Reconnecting… pill (ux4_conn.go)
+	bgd   bgdState  // browser_guide.go: adding the browser extension from a chat
 	ux59  ux59State // attachment paths for drag-out (ux59_dragout.go)
 	ux30G ux30Guard
 	ux33  map[string]*ux33Limit // ux33_usage_limit.go  // approvals held while typing (ux30_redirect.go)

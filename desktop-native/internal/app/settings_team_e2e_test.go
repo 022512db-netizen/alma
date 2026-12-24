@@ -60,8 +60,8 @@ func TestE2ETeamStates(t *testing.T) {
 
 	a.sw.tab = "chromeRelay"
 	settle(1200 * time.Millisecond)
-	click("Manual Install")
-	shot(t, tt, "cr-manual")
+	click("Advanced")
+	shot(t, tt, "cr-advanced")
 
 	a.sw.tab = "mobileRelay"
 	settle(1200 * time.Millisecond)
