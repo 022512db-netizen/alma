@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -42,8 +43,16 @@ const RemoteHostSilentError = "The computer didn't answer through the relay; it 
 // RemoteHostOfflineError: the relay refused the socket because no computer
 // is connected to it under this code. Starting alma-server alone doesn't
 // connect it: it needs `alma-server pair`, and the desktop app needs Remote
-// Access on (X: @shenggxhz).
-const RemoteHostOfflineError = "The computer isn't connected to the relay. On it, turn on Remote Access in Alma, or run `alma-server status` (pair with `alma-server pair --token …`)"
+// Access on (X: @shenggxhz). It names the relay that answered: the computer
+// may be online on another one since it was added here, and only its new
+// pairing link leads there (Discord: ianjoyce_).
+func RemoteHostOfflineError(relayURL string) string {
+	relay := relayURL
+	if u, err := url.Parse(relayURL); err == nil && u.Host != "" {
+		relay = u.Host
+	}
+	return "The computer isn't connected to " + relay + ". On it, turn on Remote Access in Alma, or run `alma-server status` (pair with `alma-server pair --token …`). If it uses another relay now, add it again with its new pairing link."
+}
 
 // The client's states (E2EClientState).
 const (
@@ -227,7 +236,7 @@ func (c *RemoteClient) dial(epoch int) {
 			msg = "Encrypted relay connection timed out"
 		} else if c.opt.DirectURL == "" && resp != nil && resp.StatusCode == http.StatusBadGateway {
 			// Both relays answer 502 when no agent holds the code.
-			msg = RemoteHostOfflineError
+			msg = RemoteHostOfflineError(c.opt.ServerURL)
 		}
 		c.fail(epoch, msg)
 		return

@@ -344,6 +344,8 @@ type RemoteTunnel struct {
 	// candKey is RemoteCandidateKey of the pairing (RemoteHosts.DirectURL
 	// reads what this tunnel learned about its roads).
 	candKey string
+	// link is the pairing link it was made from (RemoteHosts.Relink).
+	link string
 
 	mu          sync.Mutex
 	client      *RemoteClient

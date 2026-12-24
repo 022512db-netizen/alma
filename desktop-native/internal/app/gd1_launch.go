@@ -585,6 +585,7 @@ func gd1HostFromClipboard() string {
 	if err != nil {
 		return ""
 	}
+	_ = hdmRemote().Relink(h.ID) // its link may name another relay now
 	return h.ID
 }
 

@@ -208,6 +208,13 @@ func (s *hoStore) list() []hoHost {
 	return hosts
 }
 
+// hoHostID is a saved host's id: its pairing key's, so the same computer
+// behind another relay is the same entry.
+func hoHostID(code string) string {
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
 // remember saves (or refreshes) a host; one pairing code is one entry.
 func (s *hoStore) remember(link, label string) (hoHost, error) {
 	p, ok := hoParsePairing(link)
@@ -219,8 +226,7 @@ func (s *hoStore) remember(link, label string) (hoHost, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sum := sha256.Sum256([]byte(p.code))
-	id := hex.EncodeToString(sum[:])[:16]
+	id := hoHostID(p.code)
 	relayHost := p.relayOrigin
 	if u, err := url.Parse(p.relayOrigin); err == nil {
 		relayHost = u.Host

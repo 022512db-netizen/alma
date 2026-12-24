@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -69,11 +70,28 @@ func hdmAdd(ctx context.Context, link, label string) (hoHost, error) {
 	if err != nil {
 		return hoHost{}, err
 	}
+	s := hoStoreFn()
 	name := strings.TrimSpace(label)
-	if name == "" {
-		name = info.Host
+	if name == "" && !s.hdmKnows(link) {
+		name = info.Host // one added again keeps the name it has here
 	}
-	return hoStoreFn().remember(link, name)
+	h, err := s.remember(link, name)
+	if err == nil {
+		_ = hdmRemote().Relink(h.ID)
+	}
+	return h, err
+}
+
+// hdmKnows reports whether link's computer is saved already, under this
+// link or an older one with another relay.
+func (s *hoStore) hdmKnows(link string) bool {
+	p, ok := hoParsePairing(link)
+	if !ok {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.load(), func(h hoHost) bool { return h.ID == hoHostID(p.code) })
 }
 
 // hdmLink is RemoteHostStore.link: a saved host's pairing link, without

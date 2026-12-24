@@ -192,6 +192,27 @@ func (m *RemoteHosts) Reconnect(id string) error {
 	return m.Connect(id)
 }
 
+// Relink is a host added again: when its pairing link changed (it moved to
+// another relay), the tunnel to the old address closes and one to the new
+// address dials. Without it the host stayed on the old relay until Alma was
+// restarted (Discord: ianjoyce_).
+func (m *RemoteHosts) Relink(id string) error {
+	if m.cfg.Link == nil {
+		return nil
+	}
+	link, err := m.cfg.Link(id)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	t := m.tunnels[id]
+	m.mu.Unlock()
+	if t == nil || t.link == link {
+		return nil
+	}
+	return m.Reconnect(id)
+}
+
 // Forget closes a forgotten host's tunnel.
 func (m *RemoteHosts) Forget(id string) {
 	m.mu.Lock()
@@ -396,6 +417,7 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 		Why:    m.cfg.Why,
 	})
 	t.candKey = key
+	t.link = link
 	return t, nil
 }
 

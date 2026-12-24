@@ -1050,7 +1050,7 @@ func TestRemoteClientRelayRefusesOfflineHost(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c := NewRemoteClient(RemoteClientOptions{ServerURL: srv.URL, Code: strings.Repeat("a", 43), ConnectTimeout: 3 * time.Second})
-	if err := c.Connect(context.Background()); err == nil || err.Error() != RemoteHostOfflineError {
+	if err := c.Connect(context.Background()); err == nil || err.Error() != RemoteHostOfflineError(srv.URL) || !strings.Contains(err.Error(), "connected to "+strings.TrimPrefix(srv.URL, "http://")+".") {
 		t.Fatalf("offline host: %v", err)
 	}
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
