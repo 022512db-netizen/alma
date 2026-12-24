@@ -21,6 +21,7 @@ import me.yetone.alma.personal.isPostedWhole
 import me.yetone.alma.personal.BotAuthorHeader
 import me.yetone.alma.personal.BotAuthorMeta
 import me.yetone.alma.personal.PersonalNoticeText
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.design.sendFlightTarget
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
@@ -86,7 +87,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -368,7 +368,7 @@ internal fun compactionTokens(n: Int): String {
 
 @Composable
 private fun CompactionSummarySheet(summary: String, detail: String, onDismiss: () -> Unit) {
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
         NavBar(
             principal = true,
             title = {
@@ -2652,7 +2652,7 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
         }
     }
 
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle(label.verb) },
             trailing = { NavTextButton("Done") { onDismiss() } },

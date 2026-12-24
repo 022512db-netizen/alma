@@ -165,13 +165,15 @@ class AskLayerTest {
     }
 
     /** A page's own alert, raised by something that came in while a sheet is up. */
-    @Test fun askedUnderASheetItStandsOverIt() {
+    @Test fun askedUnderASheetThatIsAWindowItStandsOverIt() {
         var sheet by mutableStateOf(true)
+        rule.activity.resources.configuration.keyboard = Configuration.KEYBOARD_QWERTY
         page {
             if (sheet) IosSheet({ sheet = false }) { Box(Modifier.size(300.dp)) }
             if (open) IosAlert("Title", "Message", two, { open = false })
         }
         rule.waitUntil(5_000) { rule.runOnUiThread { !rule.activity.hasWindowFocus() } }
+        rule.activity.resources.configuration.keyboard = Configuration.KEYBOARD_NOKEYS
         val before = rule.runOnUiThread { windows() }
         set(true)
         rule.runOnUiThread {

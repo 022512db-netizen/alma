@@ -3,7 +3,7 @@ package me.yetone.alma.design
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.rememberModalBottomSheetState
+import me.yetone.alma.design.rememberSheetState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -32,7 +32,7 @@ class SheetOpenJoltTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
-            IosSheet({}, rememberModalBottomSheetState(skipPartiallyExpanded = false), grabber = false, twoDetents = true) {
+            IosSheet({}, rememberSheetState(skipPartiallyExpanded = false), grabber = false, twoDetents = true) {
                 Box(Modifier.fillMaxWidth().height(2000.dp).onGloballyPositioned { latest = it.positionInWindow().y })
             }
         }

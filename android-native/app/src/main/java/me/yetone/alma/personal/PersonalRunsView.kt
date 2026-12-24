@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +36,7 @@ import me.yetone.alma.agents.AgentStatus
 import me.yetone.alma.agents.AgentsModel
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.Haptics
@@ -216,7 +216,7 @@ fun PersonalRunsSheet(app: AppModel, model: PersonalRunsModel, onDismiss: () -> 
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     // `.presentationDetents([.medium, .large])`
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Personal.page) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Personal.page) {
         NavBar(
             title = { NavTitle("Running Tasks") },
             trailing = { NavTextButton("Done") { onDismiss() } },

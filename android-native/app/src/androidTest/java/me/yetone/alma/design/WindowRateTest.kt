@@ -60,9 +60,9 @@ class WindowRateTest {
 
     private val items = listOf(MenuItem("One") {}, MenuItem("Two") {})
 
-    @Test fun sheet() = asks("sheet") { IosSheet({}) { Box(Modifier.size(100.dp)) } }
-    @Test fun twoDetentSheet() = asks("two-detent sheet") { IosSheet({}, twoDetents = true) { Box(Modifier.size(100.dp)) } }
     // A window only where the page's own won't do: here, with a hardware keyboard (PageLayer.kt).
+    @Test fun sheet() = withKeyboard { asks("sheet") { IosSheet({}) { Box(Modifier.size(100.dp)) } } }
+    @Test fun twoDetentSheet() = withKeyboard { asks("two-detent sheet") { IosSheet({}, twoDetents = true) { Box(Modifier.size(100.dp)) } } }
     @Test fun menu() = withKeyboard { asks("menu") { IosMenu(true, {}, items) } }
     @Test fun contextMenu() = withKeyboard { asks("context menu") { IosContextMenu(true, {}, items, rememberContextMenuAnchor()) { Box(Modifier.size(80.dp)) } } }
     private fun withKeyboard(body: () -> Unit) {

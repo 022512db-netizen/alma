@@ -35,7 +35,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +64,7 @@ import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientFrames
 import me.yetone.alma.design.ambientSwing
 import me.yetone.alma.design.rememberAmbient
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
@@ -2883,7 +2883,7 @@ internal fun NewWorkspaceSheet(
     }
 
     // `.presentationDetents([.medium, .large])`, `.interactiveDismissDisabled(creating)`
-    IosSheet({ if (!creating) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+    IosSheet({ if (!creating) onDismiss() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
             title = { NavTitle("New Workspace") },
             leading = { NavTextButton("Cancel", enabled = !creating) { onDismiss() } },

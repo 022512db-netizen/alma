@@ -17,8 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +38,7 @@ import me.yetone.alma.design.*
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientSwing
 import me.yetone.alma.design.rememberAmbient
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
@@ -566,7 +565,6 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -667,7 +665,6 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RoomGoalEditorSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -726,7 +723,6 @@ private fun RoomGoalEditorSheet(app: AppModel, room: BotRoom, onDismiss: () -> U
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RoomTaskEditorSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -804,7 +800,6 @@ private object BotsNavPage {
     const val NEW_ROOM = "new_room"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BotsDirectorySheet(
     app: AppModel,
@@ -813,7 +808,7 @@ fun BotsDirectorySheet(
     withBot: String? = null,
     onDismiss: () -> Unit,
 ) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberSheetState()
     val scope = rememberCoroutineScope()
     val path = rememberNavPath()
 
@@ -1587,7 +1582,6 @@ private fun BotDetailPage(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JoinGroupSheet(app: AppModel, bot: BotProfile, onJoined: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -1710,7 +1704,6 @@ private fun JoinGroupSheet(app: AppModel, bot: BotProfile, onJoined: () -> Unit,
  * The chats Alma knows (Telegram, Discord, Feishu, Lark, WeChat) to bind to
  * the bot; one bound to another bot shows its owner and moves here.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BindChannelSheet(
     app: AppModel,

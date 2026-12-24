@@ -222,9 +222,12 @@ class MenuLayerTest {
         }
     }
 
-    @Test fun inASheetItIsAPopup() {
+    /** A sheet over the keyboard, say. */
+    @Test fun inASheetThatIsAWindowItIsAPopup() {
+        rule.activity.resources.configuration.keyboard = Configuration.KEYBOARD_QWERTY
         rule.setContent { IosSheet({}) { Box(Modifier.size(300.dp)) { IosMenu(open, { open = false }, items) } } }
         rule.waitForIdle()
+        rule.activity.resources.configuration.keyboard = Configuration.KEYBOARD_NOKEYS
         val before = rule.runOnUiThread { windows() }
         rule.runOnUiThread { open = true }
         rule.waitForIdle()

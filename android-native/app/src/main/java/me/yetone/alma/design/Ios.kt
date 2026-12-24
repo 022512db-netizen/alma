@@ -62,7 +62,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
@@ -1262,11 +1261,10 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading
  *  (23,26,31), the page staying (21,23,27); top 62 to 72pt). */
 object SheetStack { val open = mutableStateListOf<Any>() }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IosSheet(
     onDismiss: () -> Unit,
-    state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    state: IosSheetState = rememberSheetState(),
     background: Color = Theme.Surface.background,
     grabber: Boolean = true,
     medium: Boolean = false,
@@ -1296,6 +1294,67 @@ fun IosSheet(
     // screen tall whatever the content (a short list leaves room below).
     val window = LocalWindowInfo.current.containerSize
     val mediumHeight = with(LocalDensity.current) { (window.height * 0.516f).toDp() }
+    val twoDetent = !medium && twoDetents
+    val dark = LocalDark.current
+    // Floating, the card is glass over the dimmed page: measured on iOS 26
+    // (235,235,236) light, (35,36,38) dark; docked it is the sheet's own colour.
+    val floatingFill = if (clearGlass) (if (dark) Color(0xFF3E4043) else Color(0xFFF5F5F5)) else if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)
+    // Over another sheet already in its first frame: its place in the stack
+    // is only taken after it.
+    val token = remember { Any() }
+    val nested = SheetStack.open.indexOf(token).let { if (it < 0) SheetStack.open.isNotEmpty() else it > 0 }
+    DisposableEffect(token) { SheetStack.open.add(token); onDispose { SheetStack.open.remove(token) } }
+    val covered = SheetStack.open.indexOf(token).let { it >= 0 && it < SheetStack.open.size - 1 }
+    val stackDim = animateFloatAsState(if (covered) (if (dark) 0.42f else 0.1f) else 0f, label = "sheet-stack-dim")
+    // In the page's own window where that will do, as alerts do (AskOver).
+    val view = androidx.compose.ui.platform.LocalView.current
+    val host = remember(view) { if (view.hasWindowFocus()) PageLayers.host(view) else null }
+    if (host != null) PageSheet(host, state, onDismiss, background, floatingFill, mediumHeight, medium, twoDetent, grabber, nested, stackDim, content)
+    else WindowSheet(state, onDismiss, background, floatingFill, mediumHeight, medium, twoDetent, grabber, nested, stackDim, content)
+}
+
+/** Measured on iOS 26: white dims to ~204 (20%); #282C34 to (21,23,27), ~48%. */
+internal fun sheetDim(dark: Boolean) = if (dark) 0.48f else 0.2f
+
+@Composable
+internal fun SheetGrabber() {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(top = 5.dp, bottom = 4.dp).size(36.dp, 5.dp).clip(CircleShape).background(Sys.tertiaryLabel))
+    }
+}
+
+/** What a sheet's content finds around it, in either kind of sheet. */
+@Composable
+internal fun SheetInside(grabber: Boolean, medium: Boolean, floating: Boolean, floatingFill: Color, background: Color, content: @Composable () -> Unit) {
+    val dark = LocalDark.current
+    // Glass here must not sample the page under the sheet (dark buttons came
+    // out lifted to (55,61,72) against iOS's (42,47,57) from the chat behind
+    // showing through). Without a blur source the chrome takes its plain
+    // glass fill, which is what iOS shows over the sheet's flat background.
+    CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides Sys.label,
+        LocalSheetToolbarInset provides if (grabber) 0.dp else 11.dp,
+        LocalHaze provides null,
+        LocalSheetGlass provides if (floating) SheetGlass(true, floatingFill, lightChrome = Color(0xFFE7E7E7)) else SheetGlass(medium, background),
+        // On the floating glass card, inset-grouped rows are a grey film
+        // rather than white cells: measured (207–217) light, (50,51,53) dark.
+        LocalSectionFill provides if (floating) (if (dark) Color(0xFF323335) else Color(0xFFD6D6D6)) else LocalSectionFill.current,
+        content = content,
+    )
+}
+
+/** A sheet that is a window over the page: Material's. With the keyboard up,
+ *  a hardware keyboard or TalkBack, or over another window ([PageLayers]). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WindowSheet(
+    held: IosSheetState, onDismiss: () -> Unit, background: Color, floatingFill: Color, mediumHeight: Dp,
+    medium: Boolean, twoDetent: Boolean, grabber: Boolean, nested: Boolean, stackDimState: androidx.compose.runtime.State<Float>,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val state = rememberModalBottomSheetState(held.skipPartial) { it != SheetValue.Hidden || held.mayClose() }
+    held.window = state
+    val window = LocalWindowInfo.current.containerSize
     // A [.medium, .large] sheet floats the same way while it rests at
     // medium, and docks edge to edge once pulled up to large. M3 lays such a
     // sheet out at full height and slides it partly off the screen, so the
@@ -1304,15 +1363,11 @@ fun IosSheet(
     // of the bottom, every corner rounded.
     // Not `state.hasPartiallyExpandedState`: M3 only knows that after layout,
     // and a short sheet laid out docked never gains the partial anchor.
-    val twoDetent = !medium && twoDetents
     val floating = twoDetent && state.targetValue != SheetValue.Expanded
     val inset by animateDpAsState(if (floating) 8.dp else 0.dp, label = "sheet-inset")
     val bottomCornerState = animateDpAsState(if (floating) 38.dp else 0.dp, label = "sheet-corner")
     val density = LocalDensity.current
     val dark = LocalDark.current
-    // Floating, the card is glass over the dimmed page: measured on iOS 26
-    // (235,235,236) light, (35,36,38) dark; docked it is the sheet's own colour.
-    val floatingFill = if (clearGlass) (if (dark) Color(0xFF3E4043) else Color(0xFFF5F5F5)) else if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)
     val cardFillState = animateColorAsState(if (floating) floatingFill else background, label = "sheet-fill")
     // M3 rests a partial sheet with half its height showing; iOS's medium
     // card is 51.6% of the screen, 8pt off the bottom. The lift raises it to
@@ -1339,17 +1394,7 @@ fun IosSheet(
         val docking = if (partial > expanded) ((off - expanded) / (partial - expanded)).coerceIn(0f, 1f) else 1f
         most * opening * docking
     }
-    val token = remember { Any() }
-    DisposableEffect(token) { SheetStack.open.add(token); onDispose { SheetStack.open.remove(token) } }
-    val nested = SheetStack.open.indexOf(token) > 0
-    val covered = SheetStack.open.indexOf(token).let { it >= 0 && it < SheetStack.open.size - 1 }
-    val stackDimState = animateFloatAsState(if (covered) (if (dark) 0.42f else 0.1f) else 0f, label = "sheet-stack-dim")
     val nestTop = if (nested) 10.dp else 0.dp
-    val grabberView: @Composable () -> Unit = {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.padding(top = 5.dp, bottom = 4.dp).size(36.dp, 5.dp).clip(CircleShape).background(Sys.tertiaryLabel))
-        }
-    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // The large detent stops at the status bar, like iOS (measured: the
@@ -1362,28 +1407,15 @@ fun IosSheet(
         shape = if (medium) RoundedCornerShape(38.dp) else if (twoDetent) RectangleShape else RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         containerColor = if (twoDetent) Color.Transparent else background,
         contentColor = Sys.label,
-        // Measured on iOS 26: white dims to ~204 (20%); #282C34 to (21,23,27), ~48%.
-        scrimColor = if (nested) Color.Transparent else Color.Black.copy(alpha = if (LocalDark.current) 0.48f else 0.2f),
+        scrimColor = if (nested) Color.Transparent else Color.Black.copy(alpha = sheetDim(dark)),
         tonalElevation = 0.dp,
-        dragHandle = if (grabber && !twoDetent) ({ grabberView() }) else null,
+        dragHandle = if (grabber && !twoDetent) ({ SheetGrabber() }) else null,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         val column = this
         DialogBarGlyphs(dark)
         KeyboardAsLeft()
-        // The sheet is its own window: glass here must not sample the page
-        // under it (dark buttons came out lifted to (55,61,72) against iOS's
-        // (42,47,57) from the chat behind showing through). Without a blur
-        // source the chrome takes its plain glass fill, which is what iOS
-        // shows over the sheet's flat background.
-        CompositionLocalProvider(
-            LocalSheetToolbarInset provides if (grabber) 0.dp else 11.dp,
-            LocalHaze provides null,
-            LocalSheetGlass provides if (floating) SheetGlass(true, floatingFill, lightChrome = Color(0xFFE7E7E7)) else SheetGlass(medium, background),
-            // On the floating glass card, inset-grouped rows are a grey film
-            // rather than white cells: measured (207–217) light, (50,51,53) dark.
-            LocalSectionFill provides if (floating) (if (dark) Color(0xFF323335) else Color(0xFFD6D6D6)) else LocalSectionFill.current,
-        ) {
+        SheetInside(grabber, medium, floating, floatingFill, background) {
             // The fixed height goes on the content: on the sheet itself it
             // broke the anchors and the sheet sat at the top of the screen.
             if (medium) Column(Modifier.height(mediumHeight - if (grabber) 14.dp else 0.dp)) { content() }
@@ -1446,7 +1478,7 @@ fun IosSheet(
                         // for a sheet under half the screen.
                         .heightIn(min = mediumHeight + 16.dp),
                 ) {
-                    if (grabber) grabberView()
+                    if (grabber) SheetGrabber()
                     content()
                 }
             }

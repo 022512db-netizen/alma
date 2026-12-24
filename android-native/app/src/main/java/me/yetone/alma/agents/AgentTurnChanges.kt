@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +29,7 @@ import me.yetone.alma.chat.SpeechText
 import me.yetone.alma.chat.VoiceOut
 import me.yetone.alma.chat.copyToClipboard
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.support.Haptics
 import java.time.Duration
 import java.time.Instant
@@ -335,7 +335,7 @@ private const val ROW_CAP = 400
 private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Unit) {
     // Every file starts folded: the list first, a diff a tap away.
     var open by remember { mutableStateOf(emptySet<String>()) }
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, page = true) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, page = true) {
         NavBar(
             title = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

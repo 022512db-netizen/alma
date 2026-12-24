@@ -36,7 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +82,7 @@ import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.groupedBackground
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.design.semibold
 import me.yetone.alma.markdown.MarkdownText
 import me.yetone.alma.networking.AlmaApi
@@ -480,7 +480,7 @@ private fun SubagentResultSection(text: String) {
 /** One subagent, from tapping its Task row. */
 @Composable
 fun SubagentSheet(part: Part, threadId: String, onDismiss: () -> Unit) {
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, clearGlass = true) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, clearGlass = true) {
         NavBar(
             title = { NavTitle(subagentTitle(part)) },
             trailing = { NavTextButton("Done") { onDismiss() } },
@@ -529,7 +529,7 @@ fun SubagentListSheet(
         kotlinx.coroutines.delay(2000)
         if (me.yetone.alma.support.DevFlags.subagents == "detail" && path == null) path = (thread?.subagentCalls ?: emptyList()).lastOrNull()?.id
     }
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = groupedBackground, clearGlass = path != null) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = groupedBackground, clearGlass = path != null) {
         androidx.activity.compose.BackHandler(enabled = path != null) { path = null }
         val reduceMotion = LocalReduceMotion.current
         // A NavigationStack push. Both pages were see-through and the list

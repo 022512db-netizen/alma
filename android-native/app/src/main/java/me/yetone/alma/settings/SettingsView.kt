@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -39,6 +38,7 @@ import me.yetone.alma.app.PushCenter
 import me.yetone.alma.artifacts.TerminalFont
 import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.pairing.Pairing
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
@@ -81,7 +81,7 @@ private object SettingsPage {
 
 @Composable
 fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberSheetState()
     val providers = remember(app.pairing?.id) { ProvidersStore() }
     val scope = rememberCoroutineScope()
     /** `dismiss()`: the sheet slides away, then leaves the composition. */

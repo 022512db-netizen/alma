@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
@@ -55,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.markdown.MarkdownText
 import me.yetone.alma.networking.Backend
 import kotlin.coroutines.coroutineContext
@@ -138,7 +138,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
     }
 
     // `.presentationDetents([.medium, .large])`
-    IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, page = true) {
+    IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, page = true) {
         NavBar(
             title = { NavTitle(model.agentType ?: tool.string("subagent_type") ?: "Subagent") },
             trailing = { NavTextButton("Done") { onDismiss() } },

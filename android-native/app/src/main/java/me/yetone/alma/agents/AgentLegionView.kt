@@ -12,7 +12,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +27,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.legion.Legion
 import me.yetone.alma.legion.LegionL
 import me.yetone.alma.legion.LegionOpenRequest
@@ -185,7 +185,7 @@ private fun LegionDeploySheet(app: AppModel, squad: LegionSquadRow, onDismiss: (
         }
     }
 
-    IosSheet({ if (!busy) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+    IosSheet({ if (!busy) onDismiss() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
             title = { NavTitle(squad.name) },
             leading = { NavTextButton("Cancel", enabled = !busy) { onDismiss() } },

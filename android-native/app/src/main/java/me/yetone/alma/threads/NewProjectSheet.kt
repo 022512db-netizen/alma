@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +23,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.FolderListing
 import me.yetone.alma.support.Defaults
@@ -33,13 +32,12 @@ import me.yetone.alma.support.Haptics
 
 private const val SHOW_HIDDEN_KEY = "newProject.showHidden"
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewProjectSheet(app: AppModel, onDismiss: () -> Unit, onCreated: (Workspace) -> Unit) {
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
     // `.interactiveDismissDisabled(creating)`.
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !creating })
+    val sheet = rememberSheetState(mayClose = { !creating })
     fun dismiss(then: () -> Unit = {}) {
         scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss(); then() }
     }
@@ -130,7 +128,6 @@ private class FolderOptions(
 
 /** A folder on the computer, picked by walking its folders from [start]
  *  (null: home) — for a new agent workspace, instead of typing a path. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComputerFolderSheet(
     app: AppModel,
@@ -141,7 +138,7 @@ fun ComputerFolderSheet(
     onPick: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberSheetState()
     fun dismiss(then: () -> Unit = {}) {
         scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss(); then() }
     }

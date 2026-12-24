@@ -371,6 +371,8 @@ private fun ImmersiveWindow() {
     DisposableEffect(view) {
         val window = (view.parent as? DialogWindowProvider)?.window
             ?: generateSequence(view as View?) { it.parent as? View }.mapNotNull { (it.parent as? DialogWindowProvider)?.window }.firstOrNull()
+            // A sheet in the page's own window: that one's bars.
+            ?: (view.context as? android.app.Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())

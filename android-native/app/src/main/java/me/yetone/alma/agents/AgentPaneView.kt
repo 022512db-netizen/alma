@@ -47,7 +47,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.border
@@ -130,6 +129,7 @@ import me.yetone.alma.chat.shimmer
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberAmbient
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -3270,7 +3270,7 @@ internal fun AgentPromptBanner(
     }
 
     if (showScreen) {
-        IosSheet({ showScreen = false }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true) {
+        IosSheet({ showScreen = false }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true) {
             NavBar(title = { NavTitle("Screen") })
             val scroll = rememberScrollState()
             // `.defaultScrollAnchor(.bottom)`

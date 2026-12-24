@@ -35,7 +35,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +74,7 @@ import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
@@ -1064,7 +1064,7 @@ private fun CardSheet(
         onDismiss()
     }
 
-    IosSheet({ close() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+    IosSheet({ close() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
             title = { NavTitle(card.column.title) },
             trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { close() } },
@@ -1420,7 +1420,7 @@ private fun AddCardSheet(
         }
     }
 
-    IosSheet({ if (!adding) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+    IosSheet({ if (!adding) onDismiss() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
             title = { NavTitle("New Card") },
             leading = { NavTextButton("Cancel", enabled = !adding) { onDismiss() } },
@@ -1550,7 +1550,7 @@ internal fun BoardSettingsSheet(
         work { save(if (board == null) fields.filterValues { it != null } else fields) }
     }
 
-    IosSheet({ if (!busy) onDismiss() }, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
+    IosSheet({ if (!busy) onDismiss() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
             title = { NavTitle(if (board == null) "New Board" else "Board Settings") },
             leading = { NavTextButton("Cancel", enabled = !busy) { onDismiss() } },

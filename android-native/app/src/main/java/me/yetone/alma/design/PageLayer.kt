@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.os.Build
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -20,8 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.core.graphics.Insets
+import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
+import java.util.WeakHashMap
 
 /**
  * Something laid over the whole page in the page's own window.
@@ -81,11 +86,12 @@ internal object PageLayers {
 internal class PageLayerView(
     private val host: ViewGroup, parent: CompositionContext,
     private val modal: Boolean, private val leaveMs: Long,
-    private val beside: () -> Unit, private val body: @Composable () -> Unit,
+    private val beside: () -> Unit, private val typesInto: Boolean = false, private val body: @Composable () -> Unit,
 ) : AbstractComposeView(host.context) {
     /** On screen: it takes the touches and is read aloud. */
     var shown = false
         private set
+    private var leaving = false
     private val quieted = ArrayList<Pair<View, Int>>()
 
     init {
@@ -98,7 +104,12 @@ internal class PageLayerView(
 
     @Composable override fun Content() = body()
 
-    fun arrive() = host.addView(this, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    fun arrive() {
+        host.addView(this, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Composed by now, and asking for the insets; the system would only
+        // hand them round with the next pass, after a frame laid out without.
+        ViewCompat.getRootWindowInsets(host)?.let { ViewCompat.dispatchApplyWindowInsets(this, it) }
+    }
 
     fun show() {
         if (shown) return
@@ -111,20 +122,39 @@ internal class PageLayerView(
             v.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        holdPage(true)
+        holdPage()
+        shieldPage()
     }
 
-    fun leave() {
-        if (!shown) return host.removeView(this)
+    /** [slide]: goes its own way, and says when it is off the screen. */
+    fun leave(slide: ((done: () -> Unit) -> Unit)? = null) {
+        if (!shown) return gone()
         shown = false
+        leaving = true
         for ((v, was) in quieted) v.importantForAccessibility = was
         quieted.clear()
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         // As a Dialog's window goes (anim/window_exit.xml).
-        animate().alpha(0f).setDuration(leaveMs).setInterpolator(DecelerateInterpolator()).withEndAction {
+        if (slide != null) slide(::gone)
+        else animate().alpha(0f).setDuration(leaveMs).setInterpolator(DecelerateInterpolator()).withEndAction(::gone)
+    }
+
+    // Not on the spot: the page may be going too, its views being walked.
+    private fun gone() {
+        host.post {
+            leaving = false
             host.removeView(this)
-            holdPage(false)
+            holdPage()
+            shieldPage()
         }
+    }
+
+    /** What was being typed here is over: the keyboard goes as the layer does. */
+    fun dropKeyboard() {
+        val typing = findFocus() ?: return
+        if (ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+            ViewCompat.getWindowInsetsController(this)?.hide(WindowInsetsCompat.Type.ime())
+        typing.clearFocus()
     }
 
     /**
@@ -133,11 +163,21 @@ internal class PageLayerView(
      * step of it drew the whole page again, bars' blur and all. A page with
      * a video in it is a new picture every frame: left as it is.
      */
-    private fun holdPage(held: Boolean) {
+    private fun holdPage() {
         val all = (0 until host.childCount).map(host::getChildAt)
-        // Opened again before this one was gone: that one's now.
-        if (!held && all.any { it is PageLayerView && it.shown }) return
-        for (v in all) if (v !is PageLayerView) v.setLayerType(if (held && !plays(v)) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
+        val top = all.indexOfLast { it is PageLayerView && (it.shown || it.leaving) }
+        all.forEachIndexed { i, v ->
+            val held = i < top && (v !is PageLayerView || v.shown) && !plays(v)
+            if ((v.layerType == LAYER_TYPE_HARDWARE) != held) v.setLayerType(if (held) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
+        }
+    }
+
+    /** The keyboard called up in here is this layer's: over a page in a
+     *  window of its own it never moved the page. */
+    private fun shieldPage() {
+        val all = (0 until host.childCount).map(host::getChildAt)
+        val top = all.indexOfLast { it is PageLayerView && it.typesInto && it.shown }
+        all.forEachIndexed { i, v -> KeyboardShield.over(v, i < top) }
     }
 
     private fun plays(v: View): Boolean = v is TextureView || v is ViewGroup && (0 until v.childCount).any { plays(v.getChildAt(it)) }
@@ -150,4 +190,51 @@ internal class PageLayerView(
         return modal
     }
     override fun dispatchGenericMotionEvent(e: MotionEvent) = shown && super.dispatchGenericMotionEvent(e)
+}
+
+/** Stands between a view and the keyboard: its insets come through without
+ *  it. Taken away once the keyboard has gone, or the page would still be
+ *  handed the end of its way down. */
+private class KeyboardShield(private val view: View) :
+    WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP), OnApplyWindowInsetsListener {
+    private var wanted = true
+    private var moving = 0
+
+    override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
+        val bare = WindowInsetsCompat.Builder(insets)
+        if (Build.VERSION.SDK_INT >= 30) bare.setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).setVisible(WindowInsetsCompat.Type.ime(), false)
+        else @Suppress("DEPRECATION") insets.systemWindowInsets.let { bare.setSystemWindowInsets(Insets.of(it.left, it.top, it.right, minOf(it.bottom, insets.stableInsets.bottom))) }
+        return ViewCompat.onApplyWindowInsets(v, bare.build())
+    }
+    override fun onPrepare(animation: WindowInsetsAnimationCompat) { moving++ }
+    override fun onProgress(insets: WindowInsetsCompat, running: List<WindowInsetsAnimationCompat>) = insets
+    override fun onEnd(animation: WindowInsetsAnimationCompat) { moving = maxOf(0, moving - 1); if (!wanted && moving == 0) view.post { drop() } }
+
+    private fun lift() {
+        wanted = false
+        val up = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (moving == 0 && !up) drop() else view.postDelayed({ drop() }, 600)
+    }
+
+    private fun drop() {
+        if (wanted || all[view] !== this) return
+        all.remove(view)
+        ViewCompat.setOnApplyWindowInsetsListener(view, null)
+        ViewCompat.setWindowInsetsAnimationCallback(view, null)
+        ViewCompat.requestApplyInsets(view)
+    }
+
+    companion object {
+        private val all = WeakHashMap<View, KeyboardShield>()
+
+        fun over(view: View, wanted: Boolean) {
+            val had = all[view]
+            if (!wanted) { if (had?.wanted == true) had.lift(); return }
+            if (had != null) { had.wanted = true; return }
+            val shield = KeyboardShield(view)
+            all[view] = shield
+            ViewCompat.setOnApplyWindowInsetsListener(view, shield)
+            ViewCompat.setWindowInsetsAnimationCallback(view, shield)
+        }
+    }
 }

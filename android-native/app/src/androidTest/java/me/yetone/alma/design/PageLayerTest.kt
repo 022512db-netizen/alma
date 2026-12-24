@@ -228,9 +228,11 @@ class PageLayerTest {
         rule.onNodeWithTag("source").performTouchInput { up() }
     }
 
-    @Test fun overASheetItIsAWindow() {
+    @Test fun overASheetThatIsAWindowItIsOne() {
+        rule.activity.resources.configuration.keyboard = Configuration.KEYBOARD_QWERTY
         rule.setContent { IosSheet({}) { Box(Modifier.size(400.dp)) { Menu() } } }
         rule.waitForIdle()
+        rule.activity.resources.configuration.keyboard = Configuration.KEYBOARD_NOKEYS
         val before = rule.runOnUiThread { windows() }
         assertTrue("the sheet is a window", before > 0)
         rule.runOnUiThread { open = true }
