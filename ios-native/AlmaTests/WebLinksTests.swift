@@ -4,6 +4,25 @@ import XCTest
 
 /// Links in chat text: found in typed text, and given a favicon in markdown.
 final class WebLinksTests: XCTestCase {
+    func testALinkNotAllWrittenYetIsHeldBack() {
+        func cut(_ s: String) -> String { WebLinks.unfinished(s).text }
+        for tail in ["[", "[Al", "[Alma]", "[1]", "[Alma](https://a.now ", "**[Alma](https://a.now)", "**[Alma](https://a.now)*", "**", "h", "htt", "[Alma](", "[Alma](https://alma.n", "[Alma](https://a.now/Foo_(b", "[Alma](https://a.now/Foo_(b)", "[Alma](https://a.now \"ti", "**[Al",
+                     "![shot](https://a.now/x.p", "[`Row.sw", "<", "<htt", "<https://alma.no", "http", "https:", "https://"] {
+            XCTAssertEqual(cut("see " + tail), "see ", tail)
+        }
+        for whole in ["see [1] ", "see [Alma](https://alma.now)", "**[Alma](https://alma.now)**", "a **b**", "2 * 3", "each", "a[0] and b", "`a[", "\\[ x", "see <https://alma.now>", "a < b", "xhttp", "https://alma.now", "[a]\n\nb", "over https, then"] {
+            XCTAssertEqual(cut(whole), whole)
+        }
+        // Marks that close are not the link's.
+        XCTAssertEqual(cut("**a**[Al"), "**a**")
+        XCTAssertEqual(cut("**a**[Alma](https://alma.now)"), "**a**[Alma](https://alma.now)")
+        XCTAssertEqual(cut("**a**，**[Alma](https://alma.now)"), "**a**，")
+        // A name that may go on is not asked for yet.
+        XCTAssertEqual(WebLinks.unfinished("see https://www.alma.no").host, "alma.no")
+        XCTAssertNil(WebLinks.unfinished("see https://alma.now/").host)
+        XCTAssertNil(WebLinks.unfinished("see [Alma](https://alma.now)").host)
+    }
+
     func testSplitsTypedTextIntoWordsAndLinks() {
         let url = URL(string: "https://github.com/Guuuu233/claude-tui-boost")!
         XCTAssertEqual(WebLinks.split("https://github.com/Guuuu233/claude-tui-boost 我觉得这个功能"), [

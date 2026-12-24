@@ -107,6 +107,47 @@ enum WebLinks {
 
     static func mark(_ host: String) -> String { "![](favicon://\(host))" }
 
+    /// A block still being written, without the link it ends in the middle
+    /// of: shown as it comes, `[Alma](https://alm` would be all there and
+    /// then fold into one word, and a bare address get its icon in front of
+    /// letters already out. `host`: the one an address at the very end has
+    /// so far, which may go on.
+    static func unfinished(_ text: String) -> (text: String, host: String?) {
+        let ns = text as NSString
+        let end = NSRange(location: max(0, ns.length - 1500), length: min(1500, ns.length))
+        if let m = openLink.firstMatch(in: text, range: end) {
+            let before = ns.substring(to: m.range.location)
+            // Not in code, nor `\[`.
+            if before.utf8.count(where: { $0 == UInt8(ascii: "`") }).isMultiple(of: 2), !before.hasSuffix("\\") {
+                let whole = m.range(at: 2).location != NSNotFound, marks = m.range(at: whole ? 2 : 1)
+                guard marks.location != NSNotFound, marks.length > 0 else { return (before, nil) }
+                let mark = ns.substring(with: marks)
+                // The marks before it may close what is bold already.
+                if before.components(separatedBy: mark).count.isMultiple(of: 2) {
+                    return whole ? (text, nil) : (before + mark, nil)
+                }
+                return (before, nil)
+            }
+        }
+        if let m = openHost.firstMatch(in: text, range: end), let url = URL(string: ns.substring(with: m.range)) {
+            return (text, host(of: url))
+        }
+        return (text, nil)
+    }
+
+    // At the end: a written link (or picture) up to anywhere before its last
+    // bracket; one all there whose bold is not closed yet; the bold one may
+    // open in; an `<autolink>`; an address without a host yet.
+    private static let openLink: NSRegularExpression = {
+        let pattern = #"(?:([*_~]{0,3})!?\[[^\[\]\n]{0,80}(?:\](?:\(\#(address)(?:\([^\s()]*|\s+(?:"[^"\n]*"?)?)?)?)?"#
+            + #"|([*_~]{1,3})\[[^\[\]\n]{0,80}\]\(\#(address)(?:\s+"[^"\n]*")?\)(?!\2)[*_~]{0,2}"#
+            + #"|(?<!\S)[*_~]{1,3}|<(?:h(?:t(?:t(?:ps?(?::[^\s<>]*)?)?)?)?)?|(?<![A-Za-z0-9])h(?:t(?:t(?:ps?(?::/{0,2})?)?)?)?)$"#
+        return try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+    /// Where a written link goes, a pair of brackets in it or not.
+    private static let address = #"(?:[^\s()]|\([^\s()]*\))*"#
+    private static let openHost = try! NSRegularExpression(pattern: #"https?://[^\s/<>()\[\]]+$"#, options: [.caseInsensitive])
+
     private static func decorateProse(_ text: String) -> String {
         let ns = text as NSString
         var out = ""
@@ -176,6 +217,10 @@ final class Favicons: Sendable {
 
     func glyph(for host: String) async -> UIImage {
         if let done = cached(host) { return done }
+        #if DEBUG
+        // Tests' own: no such name can exist, and theirs come by `put`.
+        if host.hasSuffix(".invalid") { return Self.blank }
+        #endif
         let task = inflight.withLock { tasks in
             if let task = tasks[host] { return task }
             let task = Task { await Self.fetch(host) }
@@ -205,11 +250,21 @@ final class Favicons: Sendable {
     /// what centres on the text beside it, letters and CJK alike.
     static let side: CGFloat = 13
     private static let gap: CGFloat = 4
+    static let size = CGSize(width: side + gap, height: side)
+
+    /// Stands where an icon will, until it is here: the words after it are
+    /// in their place from the start.
+    static let blank = UIGraphicsImageRenderer(size: size).image { _ in }
+
+    #if DEBUG
+    /// For tests: an icon without the network, or none again.
+    func put(_ icon: UIImage?, for host: String) { state.withLock { $0[host] = icon.map(Self.draw) } }
+    #endif
 
     private static func draw(_ icon: UIImage?) -> UIImage {
         let plate = CGRect(x: 0, y: 0, width: side, height: side)
         let mark = icon.map { isDarkGlyph($0) ? $0.withTintColor(.systemGray, renderingMode: .alwaysOriginal) : $0 }
-        return UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { _ in
+        return UIGraphicsImageRenderer(size: size).image { _ in
             if let mark {
                 UIBezierPath(roundedRect: plate, cornerRadius: 3).addClip()
                 mark.draw(in: plate)

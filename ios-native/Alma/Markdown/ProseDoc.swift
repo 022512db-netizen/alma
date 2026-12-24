@@ -7,7 +7,10 @@
 // moment it is written, in place.
 //
 // What it does not know (pictures, math in a line, tables, tasks, code in a
-// list, HTML) it says so with nil, and the block streams the old way.
+// list, HTML) it says so with nil, and the block streams the old way. So does
+// one with a site's icon that PlainProse will not draw once it is written:
+// MarkdownUI's first frame has no icons, and the words after one would go to
+// its place and back.
 
 import cmark_gfm
 import cmark_gfm_extensions
@@ -51,12 +54,14 @@ struct ProseDoc {
     /// Everything it shows, the leaves run together.
     private(set) var string = ""
     private(set) var links = false
+    /// Whose icons are in it.
+    private(set) var sites: Set<String> = []
 
     /// `markdown` as MarkdownUI is handed it (MarkdownCache.rewritten), its
     /// body `size` points; nil when it has something this does not draw.
     static func make(_ markdown: String, size: CGFloat, metrics: ProseMetrics) -> ProseDoc? {
-        // Fences and tables are the usual reasons, told without parsing.
-        if markdown.contains("![") { return nil }
+        // Told without parsing: a picture, or math, that is not an icon.
+        if markdown.contains("!["), markdown.replacingOccurrences(of: "![](favicon://", with: "").contains("![") { return nil }
         cmark_gfm_core_extensions_ensure_registered()
         guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT) else { return nil }
         defer { cmark_parser_free(parser) }
@@ -71,6 +76,7 @@ struct ProseDoc {
         // A marker with nothing after it yet waits for its text.
         guard b.waiting.isEmpty || !b.doc.leaves.isEmpty else { return nil }
         guard b.doc.units > 0 else { return nil }
+        guard b.doc.sites.isEmpty || !b.theirs else { return nil }
         return b.doc
     }
 
@@ -94,6 +100,8 @@ struct ProseDoc {
         var gap: CGFloat = 0
         /// An item with no text was passed: only the last may be one.
         var empty = false
+        /// Has something PlainProse leaves to MarkdownUI.
+        var theirs = false
 
         /// The blocks inside `parent`, one under the other: MarkdownUI's
         /// BlockSequence, whose room between two is the larger of what they
@@ -102,6 +110,7 @@ struct ProseDoc {
         mutating func sequence(_ parent: UnsafeMutablePointer<cmark_node>, at place: Place) -> Bool {
             var child = cmark_node_first_child(parent), first = true
             while let node = child {
+                if let next = cmark_node_next(node), cmark_node_get_type(node) == CMARK_NODE_LIST, cmark_node_get_type(next) == CMARK_NODE_LIST { theirs = true }
                 if !first {
                     gap += [margin(node), place.tight ? 0 : nil].compactMap(\.self).max() ?? 16
                 }
@@ -139,6 +148,7 @@ struct ProseDoc {
                 return leaf(node, em: em, heading: true, pad: pad, at: place)
             case CMARK_NODE_BLOCK_QUOTE:
                 guard waiting.isEmpty else { return false }
+                theirs = true
                 var inner = place
                 inner.x += 12
                 inner.dim = true
@@ -178,6 +188,7 @@ struct ProseDoc {
                 waiting.append(Mark(kind: numbered ? .number(start + i) : .bullet(inner.level), x: place.x, width: column))
                 if let first = cmark_node_first_child(item) {
                     guard [CMARK_NODE_PARAGRAPH, CMARK_NODE_LIST].contains(cmark_node_get_type(first)) else { return false }
+                    if cmark_node_get_type(first) == CMARK_NODE_LIST { theirs = true }
                     guard sequence(item, at: inner) else { return false }
                 } else {
                     empty = true
@@ -202,6 +213,8 @@ struct ProseDoc {
             doc.units += run.out.length
             doc.string += run.out.string
             doc.links = doc.links || run.links
+            doc.sites.formUnion(run.sites)
+            if run.theirs || run.sites.count > LinkedText.maxGlyphs { theirs = true }
             waiting = []
             gap = 0
             return true
@@ -220,6 +233,9 @@ struct ProseDoc {
         let dim: Bool
         let out = NSMutableAttributedString()
         var links = false
+        var sites: [String] = []
+        /// As the block's.
+        var theirs = false
         private var skipSpace = false
 
         struct Look { var bold = false; var italic = false; var struck = false; var link: URL? }
@@ -257,7 +273,16 @@ struct ProseDoc {
                 put("\n", look)
                 return true
             case CMARK_NODE_CODE:
+                if let link = look.link, !CodeURL.isMade(link) { theirs = true }
                 put(literal(node), look, code: true)
+                return true
+            case CMARK_NODE_IMAGE:
+                // Before the link, never in it.
+                guard look.link == nil, let raw = cmark_node_get_url(node), let url = URL(string: String(cString: raw)),
+                      url.scheme == "favicon", let site = url.host else { return false }
+                sites.append(site)
+                out.append(NSAttributedString(string: "\u{FFFC}", attributes: ProseLook.icon(
+                    site, ProseLook.attributes(size: size, em: em, heading: heading, dim: dim, bold: false, italic: false, struck: false, code: false, link: nil))))
                 return true
             case CMARK_NODE_HTML_INLINE:
                 let html = literal(node)
@@ -265,11 +290,16 @@ struct ProseDoc {
                     put("\n", look)
                     skipSpace = true
                 } else {
+                    theirs = true
                     text(html, look)
                 }
                 return true
-            case CMARK_NODE_EMPH: look.italic = true
-            case CMARK_NODE_STRONG: look.bold = true
+            case CMARK_NODE_EMPH:
+                look.italic = true
+                if look.link != nil { theirs = true }
+            case CMARK_NODE_STRONG:
+                look.bold = true
+                if look.link != nil { theirs = true }
             case CMARK_NODE_LINK:
                 guard let raw = cmark_node_get_url(node), let url = URL(string: String(cString: raw)) else { break }
                 look.link = url
@@ -277,6 +307,7 @@ struct ProseDoc {
             default:
                 guard String(cString: cmark_node_get_type_string(node)) == "strikethrough" else { return false }
                 look.struck = true
+                if look.link != nil { theirs = true }
             }
             var child = cmark_node_first_child(node)
             while let c = child {
@@ -316,6 +347,21 @@ enum ProseLook {
     static let fill = NSAttributedString.Key("alma.prose.fill")
     /// Where a tap on it goes. Not `.link`, which TextKit would colour.
     static let link = NSAttributedString.Key("alma.prose.link")
+    /// Whose icon stands here. ProseView draws it: one that comes later is
+    /// drawn into its room, and nothing is laid out again.
+    static let site = NSAttributedString.Key("alma.prose.site")
+
+    /// The room of every icon. One for all: text with it is equal to itself
+    /// parsed again.
+    private static let room: NSTextAttachment = {
+        let a = NSTextAttachment(image: Favicons.blank)
+        a.bounds = CGRect(origin: .zero, size: Favicons.size)
+        return a
+    }()
+
+    static func icon(_ site: String, _ look: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+        look.merging([.attachment: room, Self.site: site]) { $1 }
+    }
 
     private struct Key: Hashable { var size, em: CGFloat; var bits: Int }
     private static var made: [Key: [NSAttributedString.Key: Any]] = [:]

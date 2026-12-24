@@ -273,8 +273,9 @@ struct PlainProseView: View {
         _ = came
         var line = Text(verbatim: ""), run = AttributedString()
         for piece in row.pieces {
-            if let site = piece.site, let icon = Favicons.shared.cached(site) {
-                line = Text("\(line)\(Text(run))\(Image(uiImage: icon))")
+            if let site = piece.site {
+                // One still to come has its room already.
+                line = Text("\(line)\(Text(run))\(Image(uiImage: Favicons.shared.cached(site) ?? Favicons.blank))")
                 run = piece.words
             } else {
                 run += piece.words

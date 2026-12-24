@@ -5,8 +5,9 @@ import SwiftUI
 /// ALMA_DEV_SCREEN=bench: a chat measured on its own, for a phone nobody
 /// has to touch. ALMA_DEV_BENCH is what it runs, in order, by commas:
 /// `scroll` (the whole chat to its top and back), `prose` (a reply of
-/// paragraphs, a few characters at a time) and `burst` (a reply with a list,
-/// code and a table, in chunks at uneven gaps). Each run starts from a new
+/// paragraphs, a few characters at a time), `links` (the same with links in
+/// it) and `burst` (a reply with a list, code and a table, in chunks at
+/// uneven gaps). Each run starts from a new
 /// page with the same forty turns behind it and the same reply, so two runs
 /// differ only in the code. ALMA_DEV_BENCH_ROUNDS runs the list that many
 /// times. Every run adds a line to Documents/bench.txt as it ends; the last
@@ -59,7 +60,7 @@ struct DevBenchSurface: View {
                     DevBenchLog.add("\(name): \(meter.end()) scrolled=\(Int(far))pt")
                 default:
                     let burst = step.hasPrefix("burst")
-                    let text = burst ? DevBenchScript.mixed : DevBenchScript.prose
+                    let text = burst ? DevBenchScript.mixed : step == "links" ? DevBenchScript.linked : DevBenchScript.prose
                     DevPerf.revealBegin()
                     meter.begin()
                     await DevBenchScript.stream(text, burst: burst, into: m)
@@ -253,6 +254,12 @@ enum DevBenchScript {
 
     static let prose = "## 先说结论\n\n" + (paragraphs + paragraphs.prefix(3)).joined(separator: "\n\n")
     static let mixed = [paragraphs[0], list, paragraphs[1], code, paragraphs[2], table, quote, paragraphs[3], list, paragraphs[4]].joined(separator: "\n\n")
+
+    static let linked = [
+        "改动已经合进主干，说明写在[发布记录](https://github.com/apple/swift/releases)里；排版部分参考了 [swift-markdown 的文档](https://www.swift.org/documentation/)，还有 https://developer.apple.com/documentation/uikit 上关于文字布局的几页，读完大概需要十分钟。",
+        "A few things worth reading before the next round:\n\n- [The layout notes](https://www.w3.org/TR/css-text-3/): why a line breaks where it does, and what may move it once more words arrive\n- [Unicode line breaking](https://www.unicode.org/reports/tr14/)：中文没有空格，规则都在这里\n- <https://en.wikipedia.org/wiki/Typesetting> for the history of it",
+        "**[完整的对比表](https://docs.google.com/spreadsheets)** 放在表格里，每一行都标了机型和系统版本。如果数字对不上，先看 [the issue](https://github.com/apple/swift/issues) 里的讨论，再决定要不要重跑一遍。",
+    ].joined(separator: "\n\n")
 
     private static let paragraphs = [
         "问题出在**排版的时机**上：每来一小段文字，整段都要重新解析、重新测量、重新画一遍。文字越长，这件事越慢，而手机每一帧只有 8.3 毫秒。把 `layout` 和 `reveal` 分开以后，新文字到了才排一次版，其余时间只需要决定露出多少。",

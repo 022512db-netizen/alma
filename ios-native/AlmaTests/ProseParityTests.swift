@@ -148,9 +148,113 @@ final class ProseParityTests: XCTestCase {
         XCTAssert(off.isEmpty, "\(off.count) apart:\n" + off.joined(separator: "\n"))
     }
 
+    // MARK: links with their sites' icons
+
+    static let linked: [(String, String)] = [
+        ("written", "改动写在[发布说明](https://one.invalid/notes)里，细节看 [the ledger notes](https://two.invalid/docs/ledger)，后面还有一段文字让它换到下一行去。"),
+        ("bare", "See https://one.invalid/a/long/path/that/goes/on/for/a/while and <https://www.two.invalid>, then `Row.swift`; it says what the rest is for."),
+        ("first", "[Alma](https://one.invalid) is the first thing on this line, and [another](https://two.invalid) comes later on, near where it has to wrap."),
+        ("list", "1. Writes coalesce per frame.\n2. The set is checked first, see [the ledger notes](https://one.invalid/docs), which is long enough for two lines.\n3. [first of it](https://two.invalid) and ~~[struck](https://one.invalid)~~"),
+        ("nested", "- 参考：\n  - [文档](https://one.invalid)：先看这个\n  - [源码](https://two.invalid)"),
+        ("heading", "## [What changed](https://one.invalid/changes) in `Row.swift`"),
+        ("bold", "**[All of it](https://one.invalid)** is bold, 然后是中文 [链接](https://two.invalid)。"),
+        ("made", "Open `https://one.invalid/made`, which is https://one.invalid/made as well."),
+        ("many", (1...20).map { "[第 \($0) 条](https://\($0 % 2 == 0 ? "one" : "two").invalid/\($0))" }.joined(separator: "、")),
+    ]
+
+    private func square(_ colour: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { colour.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 32, height: 32)) }
+    }
+
+    /// With the icons here, and with none yet: the words are in the same
+    /// places while it is written, once it is, and when the icons come.
+    func testALinkStandsWhereItWillOnceWritten() throws {
+        defer { for site in ["one.invalid", "two.invalid"] { Favicons.shared.put(nil, for: site) } }
+        var off: [String] = [], heights: [String: CGFloat] = [:]
+        let root = try XCTUnwrap(window.rootViewController?.view)
+        for here in [true, false] {
+            for (size, name) in [(DynamicTypeSize.large, "L"), (.small, "S"), (.xxLarge, "XXL")] {
+                for width: CGFloat in [361, 300.5] {
+                    for (key, block) in Self.linked {
+                        let id = "link-\(key)-\(name)-\(Int(width))\(here ? "" : "-blank")"
+                        // Each time: the finished view asks for what is missing.
+                        Favicons.shared.put(here ? square(.red) : nil, for: "one.invalid")
+                        Favicons.shared.put(here ? square(.blue) : nil, for: "two.invalid")
+                        let metrics = ProseMetrics.of(size.markdownBody, size)
+                        let doc = try XCTUnwrap(ProseDoc.make(MarkdownCache.rewritten(block), size: size.markdownBody, metrics: metrics), id)
+                        XCTAssertFalse(doc.sites.isEmpty, id)
+                        let written = try XCTUnwrap(PlainProse.read(block, typeSize: size), id)
+                        let layout = ProseLayout(doc, width: width, metrics: metrics, scale: 3)
+                        let host = UIHostingController(rootView: PlainProseView(prose: written).frame(width: width, alignment: .leading)
+                            .frame(maxHeight: .infinity, alignment: .top).environment(\.dynamicTypeSize, size))
+                        host.safeAreaRegions = []
+                        host.view.backgroundColor = .systemBackground
+                        let theirs = host.sizeThatFits(in: CGSize(width: width, height: 0))
+                        if abs(theirs.height - layout.height) > 0.34 { off.append("\(id): height \(layout.height), written \(theirs.height)") }
+                        if let h = heights["\(key)\(name)\(width)"], h != theirs.height { off.append("\(id): \(theirs.height) without the icons, \(h) with") }
+                        heights["\(key)\(name)\(width)"] = theirs.height
+                        let box = CGSize(width: width, height: max(theirs.height, layout.height).rounded(.up))
+                        host.view.frame = CGRect(origin: .zero, size: box)
+                        host.view.accessibilityIdentifier = id + "-a"
+                        root.addSubview(host.view)
+                        let ours = UIView(frame: CGRect(origin: .zero, size: box))
+                        ours.backgroundColor = .systemBackground
+                        ours.accessibilityIdentifier = id + "-b"
+                        let view = ProseUIView(frame: ours.bounds)
+                        ours.addSubview(view)
+                        root.addSubview(ours)
+                        view.show(layout, ProseInk(front: Double(doc.units)))
+                        window.layoutIfNeeded()
+                        let b = bitmap(ours, box), a = bitmap(host.view, box)
+                        host.view.removeFromSuperview()
+                        ours.removeFromSuperview()
+                        var ink = 0, apart = 0
+                        for i in a.indices {
+                            if a[i] < 195 { ink += 1 }
+                            if abs(Int(a[i]) - Int(b[i])) > 60 { apart += 1 }
+                        }
+                        let share = Double(apart) / Double(max(1, ink))
+                        // Twenty icons leave the last words a part of a pixel off.
+                        if share > (block.contains("~~") || key == "many" ? 0.02 : 0.01) { off.append("\(id): \(String(format: "%.1f", share * 100))% of the ink is elsewhere") }
+                    }
+                }
+            }
+        }
+        XCTAssert(off.isEmpty, "\(off.count) apart:\n" + off.joined(separator: "\n"))
+    }
+
+    /// An icon that comes is drawn where it had its room.
+    func testAnIconThatComesMovesNothing() throws {
+        defer { Favicons.shared.put(nil, for: "one.invalid") }
+        Favicons.shared.put(nil, for: "one.invalid")
+        let m = ProseMetrics.of(17, .large)
+        let doc = try XCTUnwrap(ProseDoc.make(MarkdownCache.rewritten("Go to [Alma](https://one.invalid) now"), size: 17, metrics: m))
+        let layout = ProseLayout(doc, width: 300, metrics: m, scale: 3), size = CGSize(width: 300, height: layout.height.rounded(.up))
+        let ground = UIView(frame: CGRect(origin: .zero, size: size))
+        ground.backgroundColor = .white
+        let view = ProseUIView(frame: ground.bounds)
+        ground.addSubview(view)
+        window.rootViewController!.view.addSubview(ground)
+        defer { ground.removeFromSuperview() }
+        view.show(layout, ProseInk(front: Double(doc.units)))
+        window.layoutIfNeeded()
+        let before = bitmap(ground, size)
+        Favicons.shared.put(square(.black), for: "one.invalid")
+        view.came("one.invalid")
+        let after = bitmap(ground, size)
+        let changed = before.indices.filter { abs(Int(before[$0]) - Int(after[$0])) > 60 }, columns = changed.map { $0 % 900 }
+        let x = layout.lines[0].x(6) * 3
+        XCTAssertGreaterThan(changed.count, 1000)
+        XCTAssertGreaterThanOrEqual(CGFloat(try XCTUnwrap(columns.min())), x - 1)
+        XCTAssertLessThanOrEqual(CGFloat(try XCTUnwrap(columns.max())), x + 13 * 3 + 1)
+    }
+
     func testWhatWeDoNotDrawIsLeftToMarkdownUI() {
         let m = ProseMetrics.of(17, .large)
-        for block in ["| a | b |\n|---|---|\n| 1 | 2 |", "- [ ] task", "![x](https://a.b/c.png)", "- item\n\n  ```\n  code\n  ```", "---", "[a](https://example.com)"] {
+        for block in ["| a | b |\n|---|---|\n| 1 | 2 |", "- [ ] task", "![x](https://a.b/c.png)", "- item\n\n  ```\n  code\n  ```", "---",
+                      // Icons where MarkdownUI is the one to draw them after.
+                      "see [all **of** it](https://one.invalid)", "> see https://one.invalid/a", "- [a](https://one.invalid)\n\n1. b",
+                      "[![x](https://a.b/c.png)](https://one.invalid)"] {
             XCTAssertNil(ProseDoc.make(MarkdownCache.rewritten(block), size: 17, metrics: m), block)
         }
     }

@@ -48,7 +48,7 @@ final class ProseUIView: UIView {
         (marks + bars).forEach { $0?.removeFromSuperlayer() }
         marks = Array(repeating: nil, count: new.marks.count)
         bars = Array(repeating: nil, count: new.bars.count)
-        accessibilityLabel = new.doc.string
+        accessibilityLabel = new.doc.sites.isEmpty ? new.doc.string : new.doc.string.replacingOccurrences(of: "\u{FFFC}", with: "")
         apply(ink)
         CATransaction.commit()
     }
@@ -59,6 +59,11 @@ final class ProseUIView: UIView {
         CATransaction.setDisableActions(true)
         apply(ink)
         CATransaction.commit()
+    }
+
+    /// The icon of `site` is here: only the lines with it are drawn again.
+    func came(_ site: String) {
+        for l in lines { if let l, l.has(site) { l.setNeedsDisplay() } }
     }
 
     private func apply(_ ink: ProseInk) {
@@ -165,6 +170,15 @@ private final class LineLayer: CALayer {
         MainActor.assumeIsolated { me.paint(ctx) }
     }
 
+    @MainActor func has(_ site: String) -> Bool {
+        guard let text = line?.text else { return false }
+        var found = false
+        text.enumerateAttribute(ProseLook.site, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+            if value as? String == site { found = true; stop.pointee = true }
+        }
+        return found
+    }
+
     @MainActor private func paint(_ ctx: CGContext) {
         guard let line else { return }
         traits.performAsCurrent {
@@ -182,6 +196,13 @@ private final class LineLayer: CALayer {
                 ctx.fill(CGRect(x: r.minX / s, y: r.minY / s, width: r.width / s, height: r.height / s))
             }
             f.draw(at: at, in: ctx)
+            // On the baseline, as Text stands a picture.
+            f.attributedString.enumerateAttribute(ProseLook.site, in: f.characterRange) { value, range, _ in
+                guard let site = value as? String, let icon = Favicons.shared.cached(site) else { return }
+                for i in range.location..<NSMaxRange(range) {
+                    icon.draw(at: CGPoint(x: at.x + f.locationForCharacter(at: i).x, y: at.y + f.glyphOrigin.y - icon.size.height))
+                }
+            }
         }
     }
 

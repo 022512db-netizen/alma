@@ -33,6 +33,48 @@ final class ProseFlowTests: XCTestCase {
         XCTAssertTrue(f.rows.allSatisfy { $0.show == .done })
     }
 
+    // MARK: links
+
+    /// What is out of a block drawn by us.
+    private func out(_ live: ProseLive) -> String { String(decoding: Array(live.doc.string.utf16).prefix(Int(live.ink.front.rounded(.up))), as: UTF16.self) }
+
+    /// Wherever the chunks end, what shows only ever gets longer: a link is
+    /// not seen as its source first, nor gets its icon once it is out.
+    func testALinkIsNeverSeenHalfWritten() {
+        for text in ["改动写在[发布说明](https://one.invalid/notes)里，细节看 [the ledger notes](https://two.invalid/wiki/Foo_(bar) \"a title\")，还有 https://one.invalid/a 和 <https://two.invalid/b>。",
+                     "[Alma](https://one.invalid) first, **[bold](https://two.invalid/x)** after.",
+                     "- [one](https://one.invalid/1)：第一条\n- [two](https://two.invalid/2)：第二条"] {
+            for chars in 1...17 {
+                var last = "", seen = 0
+                let f = play(text, chars: chars, every: 0.05) { f, _ in
+                    for row in f.rows where row.block.id == 0 {
+                        guard let live = row.prose else {
+                            if case .cut(let shown, _) = row.show { XCTFail("\(chars) at a time: the old way at \(shown.debugDescription)") }
+                            continue
+                        }
+                        seen += 1
+                        let now = self.out(live)
+                        if !now.hasPrefix(last) { XCTFail("\(chars) at a time: \(last.debugDescription) went to \(now.debugDescription)") }
+                        last = now
+                    }
+                }
+                XCTAssertTrue(f.settled)
+                XCTAssertGreaterThan(seen, 10)
+            }
+        }
+    }
+
+    func testWhatLooksLikeALinkComesOutWhenTheReplyEnds() {
+        let f = ProseFlow()
+        f.set("see [the not", streaming: true, whole: false, native: true, typeSize: .large, now: 0)
+        for i in 1...60 { f.tick(1.0 / 60, now: Double(i) / 60) }
+        XCTAssertEqual(f.liveBlock(0).map(out), "see")
+        f.set("see [the not", streaming: false, whole: false, native: true, typeSize: .large, now: 1)
+        XCTAssertEqual(f.liveBlock(0)?.doc.string, "see [the not")
+        for i in 61...180 { f.tick(1.0 / 60, now: Double(i) / 60) }
+        XCTAssertTrue(f.settled)
+    }
+
     /// Every finished reply scrolled in has one of these: it does nothing.
     func testAReplyThatStandsHasNoFlowUntilItGoesOn() {
         let f = ProseFlow()

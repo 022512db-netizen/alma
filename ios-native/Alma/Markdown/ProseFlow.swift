@@ -64,15 +64,31 @@ final class ProseLive {
     /// Counts the texts it has had.
     private(set) var version = 0
 
-    init(_ doc: ProseDoc, metrics: ProseMetrics, front: Double) {
+    /// Sites whose icons are on their way.
+    @ObservationIgnored private var asked: Set<String> = []
+
+    init(_ doc: ProseDoc, metrics: ProseMetrics, front: Double, growing: String? = nil) {
         self.doc = doc
         self.metrics = metrics
         ink = ProseInk(front: front)
+        icons(but: growing)
     }
 
-    func set(_ doc: ProseDoc, metrics: ProseMetrics) {
+    /// Asks for the icons there are none of yet, but for the site whose name
+    /// may not be all here.
+    private func icons(but growing: String?) {
+        for site in doc.sites where site != growing && Favicons.shared.cached(site) == nil && asked.insert(site).inserted {
+            Task { [weak self] in
+                _ = await Favicons.shared.glyph(for: site)
+                self?.view?.came(site)
+            }
+        }
+    }
+
+    func set(_ doc: ProseDoc, metrics: ProseMetrics, growing: String? = nil) {
         self.doc = doc
         self.metrics = metrics
+        icons(but: growing)
         if let l = layout { layout = ProseLayout(doc, width: l.width, metrics: metrics, scale: scale, last: metrics.size == l.metrics.size ? l : nil) }
         version += 1
         draw()
@@ -158,6 +174,8 @@ final class ProseFlow {
     @ObservationIgnored private var owed = 0.0
     @ObservationIgnored private var idleFor = 0.0
     @ObservationIgnored private var cutAt = 0.0
+    /// The text ends in the middle of a link, which waits for the rest.
+    @ObservationIgnored private var held = false
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var ticked = 0.0
@@ -186,7 +204,7 @@ final class ProseFlow {
         self.typeSize = typeSize
         if self.streaming, !streaming { pace.finish(at: now) }
         self.streaming = streaming
-        if first || new != text || look { take(new, now: now) }
+        if first || new != text || look || (held && !streaming) { take(new, now: now) }
         if first, whole {
             jump()
         } else if !streaming {
@@ -228,12 +246,12 @@ final class ProseFlow {
     /// The front's block again, its text or look having changed, `done`
     /// characters of its source out.
     private func refresh(from done: Double) {
-        if let doc = doc(at) {
+        if let (doc, growing) = doc(at) {
             if let live = lives[at] {
                 if live.ink.front > Double(doc.units) { live.ink.place(Double(doc.units)) }
-                live.set(doc, metrics: metrics)
+                live.set(doc, metrics: metrics, growing: growing)
             } else {
-                lives[at] = ProseLive(doc, metrics: metrics, front: (min(1, done / max(1, sizes[at])) * Double(doc.units)).rounded(.up))
+                lives[at] = ProseLive(doc, metrics: metrics, front: (min(1, done / max(1, sizes[at])) * Double(doc.units)).rounded(.up), growing: growing)
             }
         } else if lives.removeValue(forKey: at) != nil {
             cut = ProseInk(front: min(sizes[at], done.rounded(.up)))
@@ -244,17 +262,31 @@ final class ProseFlow {
 
     private var metrics: ProseMetrics { .of(typeSize.markdownBody, typeSize) }
 
-    private func doc(_ i: Int) -> ProseDoc? {
+    /// Block `i` drawn by us, but for a link it ends in the middle of, and
+    /// the site whose name it ends in.
+    private func doc(_ i: Int) -> (ProseDoc, growing: String?)? {
+        held = false
         guard native, blocks[i].kind == .prose else { return nil }
-        return ProseDoc.make(MarkdownCache.rewritten(blocks[i].text), size: typeSize.markdownBody, metrics: metrics)
+        let all = blocks[i].text, metrics = metrics
+        guard streaming, i == blocks.count - 1 else {
+            return ProseDoc.make(MarkdownCache.rewritten(all), size: metrics.size, metrics: metrics).map { ($0, nil) }
+        }
+        let (text, growing) = WebLinks.unfinished(all)
+        // A marker with nothing after it yet: nothing shows until it has.
+        if text.allSatisfy({ $0.isWhitespace || "-*+#.)0123456789".contains($0) }) {
+            held = true
+            return (ProseDoc(), nil)
+        }
+        held = text.utf8.count < all.utf8.count
+        return ProseDoc.make(MarkdownCache.rewritten(text), size: metrics.size, metrics: metrics).map { ($0, growing) }
     }
 
     /// Starts on block `i`, `front` (0…1) of it out already.
     private func enter(_ i: Int, front: Double) {
         at = i
         cut = ProseInk()
-        if let doc = doc(i) {
-            lives[i] = ProseLive(doc, metrics: metrics, front: (front * Double(doc.units)).rounded(.up))
+        if let (doc, growing) = doc(i) {
+            lives[i] = ProseLive(doc, metrics: metrics, front: (front * Double(doc.units)).rounded(.up), growing: growing)
         } else {
             lives[i] = nil
             cut = ProseInk(front: (front * sizes[i]).rounded(.up))
@@ -343,6 +375,7 @@ final class ProseFlow {
         out.reserveCapacity(at + 1)
         for i in blocks.indices.prefix(at + 1) {
             if let live = lives[i] {
+                if live.doc.units == 0 { break }
                 out.append(Row(block: blocks[i], show: .live(live), written: i < at))
             } else if i < at || settled {
                 out.append(Row(block: blocks[i], show: .done, written: true))
