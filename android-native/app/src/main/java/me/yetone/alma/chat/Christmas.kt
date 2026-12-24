@@ -198,7 +198,9 @@ internal fun ChristmasSnow(model: ThreadModel) {
     val scan = remember(model) { Christmas.Scan() }
     val falls = state.isAtLeast(Lifecycle.State.STARTED) && Christmas.snow && !plainEffects && Christmas.isNear() &&
         // The messages first: read, they bring this back when a reply lands.
-        scan.finds(model.messages) && Christmas.isOn()
+        // Not with each step of its words, which looked through the whole
+        // chat again; the marker opens a reply, and those are in [ChatShape].
+        scan.finds(model.shape.messages) && Christmas.isOn()
     AnimatedVisibility(falls, enter = fadeIn(tween(250, easing = Motion.enter)), exit = fadeOut(tween(160, easing = Motion.enter))) {
         Snowfall(LocalDark.current)
     }

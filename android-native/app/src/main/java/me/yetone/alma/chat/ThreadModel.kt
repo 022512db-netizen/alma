@@ -4,6 +4,7 @@
 
 package me.yetone.alma.chat
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,10 @@ class ThreadModel private constructor(
             messagesState = value
             recomputeHasSubagents(value)
         }
+    /** [messages] for the page around the rows: kept while a reply only gets more words. */
+    val shape: ChatShape by derivedStateOf(ChatShape) { ChatShape(messagesState, isGenerating) }
+    /** The last message of [shape] with the words it has by now. */
+    fun asWritten(m: ChatMessage): ChatMessage = messagesState.lastOrNull()?.takeIf { it.id == m.id } ?: m
     private var subagentCacheValid = false
     private var cachedSubagentCalls: List<Part> = emptyList()
     /** Short-circuit check for UI chrome (cached so pure text streaming never scans all messages). */

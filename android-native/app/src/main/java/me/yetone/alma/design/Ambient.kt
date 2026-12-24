@@ -17,6 +17,7 @@ import androidx.compose.runtime.LongState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -68,6 +69,16 @@ private val beat = AmbientBeat()
 /** [onFrame] on the next frame marks of this [step] are drawn on. */
 suspend fun ambientFrame(step: Ambient, onFrame: (Long) -> Unit) {
     while (!withInfiniteAnimationFrameNanos { t -> beat.take(step, t).also { if (it) onFrame(t) } }) Unit
+}
+
+/**
+ * The same for what comes to an end by itself, words being written out: it
+ * steps on the frames the marks are drawn on instead of asking for frames of
+ * its own between them (postmortem 436). Unlike a mark it is something a
+ * Compose test waits for.
+ */
+suspend fun beatFrame(step: Ambient, onFrame: (Long) -> Unit) {
+    while (!withFrameNanos { t -> beat.take(step, t).also { if (it) onFrame(t) } }) Unit
 }
 
 /** [onFrame] with the frame's time, on every step for as long as the caller lives. */

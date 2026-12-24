@@ -67,7 +67,9 @@ fun TurnStatusCapsules(
     showsWorking: Boolean = true,
 ) {
     val generating = model.isGenerating
-    val subagents = runningSubagentCount(model.messages, generating)
+    // Which steps there are, not the words: a reply being written leaves this alone.
+    val messages = model.shape.messages
+    val subagents = runningSubagentCount(messages, generating)
     // The count the capsule last showed, kept while it leaves.
     val shownCount = remember { IntArray(1) }
     if (subagents > 0) shownCount[0] = subagents
@@ -85,7 +87,7 @@ fun TurnStatusCapsules(
             ) {
                 ThinkingOrb(14.dp)
                 T("Working", IosFont.footnote.semibold, Theme.Text.primary)
-                turnStartedAt(model.messages)?.let { ElapsedText(it, IosFont.footnote, Theme.Text.secondary) }
+                turnStartedAt(messages)?.let { ElapsedText(it, IosFont.footnote, Theme.Text.secondary) }
                 LiveSpeed(model.speed)
             }
         }

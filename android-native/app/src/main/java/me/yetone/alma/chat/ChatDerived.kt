@@ -1,5 +1,7 @@
 package me.yetone.alma.chat
 
+import androidx.compose.runtime.SnapshotMutationPolicy
+
 /**
  * What the chat list derives from the whole message list: row keys, turn
  * folds, recovery repeats, inline compactions, steer states, and whether a
@@ -100,5 +102,36 @@ class ChatDerived {
         }
 
         private val ChatMessage.hasWidget: Boolean get() = parts.any { it.widgetHTML != null }
+    }
+}
+
+/**
+ * A chat's messages as far as the page around them goes: which rows there
+ * are and what each is made of. A reply that only gets more words is the same
+ * page, so the page is not built again for each step of them; the row being
+ * written reads its words itself ([ThreadModel.asWritten], postmortem 436).
+ */
+class ChatShape(val messages: List<ChatMessage>, val generating: Boolean) {
+    companion object : SnapshotMutationPolicy<ChatShape> {
+        /** Under this many characters what a text says still counts: a reply of only "(no output)" is no row. */
+        private const val SETTLED = 64
+
+        override fun equivalent(a: ChatShape, b: ChatShape): Boolean {
+            if (a.generating != b.generating) return false
+            if (a.messages === b.messages) return true
+            return b.generating && ChatDerived.tailOnly(a.messages, b.messages) && moreWords(a.messages.last(), b.messages.last())
+        }
+
+        private fun moreWords(a: ChatMessage, b: ChatMessage): Boolean {
+            if (a.parts.size != b.parts.size || a.createdAt != b.createdAt || a.metadata != b.metadata) return false
+            for (i in a.parts.indices) {
+                val p = a.parts[i]
+                val q = b.parts[i]
+                if (p === q) continue
+                if (p.kind != PartKind.Text && p.kind != PartKind.Reasoning) return false
+                if (p.text.length <= SETTLED || q.text.length <= SETTLED || p.copy(text = q.text) != q) return false
+            }
+            return true
+        }
     }
 }

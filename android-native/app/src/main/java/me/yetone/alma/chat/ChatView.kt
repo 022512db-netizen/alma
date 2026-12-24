@@ -414,7 +414,6 @@ fun ChatView(
 
     val ws = model.workspace
     val workspaceId = model.thread?.artifactWorkspace
-    val messages = model.messages
     // A widget is a WebView, and the blur source is drawn a second time
     // into the bars' blur, an offscreen layer: on a Vulkan renderer the
     // WebView's draw there trips Chromium (SIGTRAP in drawVk on the
@@ -430,6 +429,10 @@ fun ChatView(
     // speaking capsule over the composer is its one status line.
     val botRoom = app.bots.room(model.threadId)
     val imChat = !personalChat && (botRoom != null || app.bots.dmBot(model.threadId) != null)
+    // A messenger's bubbles and her stamps are made from the words; elsewhere
+    // the page only follows which rows there are, and the last row reads its
+    // own words (postmortem 436).
+    val messages = if (imChat || personalChat) model.messages else model.shape.messages
     val imRows = remember(messages, imChat) { if (imChat) BotIMChat.rows(messages) else emptyList() }
     // The composer's More menu asks for these when it opens. One lambda for
     // the page's life, reading the latest chatMenu: a list or a fresh lambda
@@ -783,16 +786,17 @@ fun ChatView(
         }
     }
 
-    // Never under a finger: a pin mid-drag fights the reader. Observed via
-    // snapshotFlow so streaming ticks never recompose ChatView.
-    PinOnTick({ model.streamTick }, listState, { follow && !memo.dragging }, ::pinIndex)
+    // Never under a finger: a pin mid-drag fights the reader. Neither of
+    // these recomposes ChatView as a reply streams.
+    val stepPin = remember(model) { StepPin() }
+    PinOnTick({ model.streamTick }, listState, { follow && !memo.dragging }, ::pinIndex, stepPin)
     // The words are still being written out after the last of them arrived.
     // A pin gliding there is left to land and is aimed again, not cut off.
-    PinOnTick({ TextPace.steps }, listState, {
+    PinOnStep(listState, {
         val gliding = memo.pinJob?.isActive == true
         if (gliding) memo.pinAgain = true
         follow && !memo.dragging && !gliding
-    }, ::pinIndex)
+    }, ::pinIndex) { stepPin.tick = model.streamTick }
 
     // Re-runs the landing once the page has a loaded conversation.
     val landingKey = "${app.landOnAnswerThreadId == model.threadId}-${model.loaded}-${messages.isEmpty()}"
@@ -921,7 +925,7 @@ fun ChatView(
     // VoiceOut.kt: with Read Alma's replies aloud on, the reply to a
     // message sent here is read out once her turn is over, in any chat.
     run {
-        val spokenLastId = model.messages.lastOrNull()?.id
+        val spokenLastId = messages.lastOrNull()?.id
         LaunchedEffect(model, model.isGenerating, spokenLastId) {
             if (model.isGenerating || !VoiceOut.isAwaitingReply(model.threadId)) return@LaunchedEffect
             // Let the last streamed words land first.
@@ -1068,8 +1072,8 @@ fun ChatView(
                 if (!arrival.begun) return@LazyColumn
                 val lastIdx = messages.lastIndex
                 val messageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit = { i ->
-                    val m = messages[i]
                     val isLast = i == lastIdx
+                    val m = if (isLast) model.asWritten(messages[i]) else messages[i]
                     Box(
                         Modifier
                             .then(if (isLast) Modifier.onGloballyPositioned { memo.lastRowTop = it.positionInRoot().y } else Modifier)
@@ -1090,7 +1094,7 @@ fun ChatView(
                             if (imRow != null) BotIMRowView(imRow, group = botRoom != null, live = live)
                         } else {
                             val rowGenerating = (isLast || (m.metadata.versionCount ?: 1) > 1) && model.isGenerating
-                            androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalLongReplyRows provides if (longRows.getOrNull(i) != null) tailMemo[m] else null) {
+                            androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalLongReplyRows provides if (longRows.getOrNull(i) != null) tailMemo[messages[i]] else null) {
                                 MessageRow(m, isLast, rowGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
                             }
                         }
@@ -1384,7 +1388,7 @@ fun ChatView(
                             Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            me.yetone.alma.personal.BotSpeakingCapsule(speakers, turnStartedAt(model.messages))
+                            me.yetone.alma.personal.BotSpeakingCapsule(speakers, turnStartedAt(messages))
                         }
                     }
                     // A background run of Alma's waiting on Allow / Deny (Discord: fan).
@@ -1851,25 +1855,35 @@ private class WorkspaceUriHandler(
 }
 
 /**
- * Keeps [state] on [index] in the same frame that [tick] changes. Through an
- * effect and a launched scrollToItem the list first measured the longer
- * streamed text from the old offset, so the newest line went under the
- * composer for a frame and then snapped back: with a fast stream (DeepSeek's
- * thinking) the last line looked stuck and the page shook (Discord:
- * tangcuyu). requestScrollToItem is applied by the very next measure.
+ * Keeps [state] on [index] in the very frame a reveal writes its next words
+ * in. Asked for once that frame was drawn, the list first laid the longer
+ * text out from the old offset: the newest line went under the composer for
+ * a frame and then snapped back (Discord: tangcuyu), and every step had the
+ * whole page drawn twice (postmortem 436). requestScrollToItem is applied by
+ * the next measure, and here that is still to come. [pinned] hears of it.
  */
 @Composable
-internal fun PinOnTick(tick: Int, state: LazyListState, enabled: () -> Boolean, index: () -> Int) {
-    val seen = remember { intArrayOf(tick) }
-    SideEffect {
-        if (seen[0] == tick) return@SideEffect
-        seen[0] = tick
-        if (enabled()) state.requestScrollToItem(index())
+internal fun PinOnStep(state: LazyListState, enabled: () -> Boolean, index: () -> Int, pinned: () -> Unit = {}) {
+    val enabledNow by rememberUpdatedState(enabled)
+    val indexNow by rememberUpdatedState(index)
+    val pinnedNow by rememberUpdatedState(pinned)
+    DisposableEffect(state) {
+        val stop = TextPace.follow {
+            if (enabledNow()) {
+                state.requestScrollToItem(indexNow())
+                pinnedNow()
+            }
+        }
+        onDispose { stop() }
     }
 }
 
+/** The last tick [PinOnStep] already followed. */
+internal class StepPin { var tick = -1 }
+
+/** Keeps [state] on [index] as [tick] moves: what arrives between frames. */
 @Composable
-internal fun PinOnTick(tick: () -> Int, state: LazyListState, enabled: () -> Boolean, index: () -> Int) {
+internal fun PinOnTick(tick: () -> Int, state: LazyListState, enabled: () -> Boolean, index: () -> Int, step: StepPin? = null) {
     val enabledNow by rememberUpdatedState(enabled)
     val indexNow by rememberUpdatedState(index)
     LaunchedEffect(state) {
@@ -1879,6 +1893,10 @@ internal fun PinOnTick(tick: () -> Int, state: LazyListState, enabled: () -> Boo
                 first = false
                 return@collect
             }
+            // Moved by a step, and that step's pin did hold the end: another
+            // would only have the page drawn once more. Not at the end after
+            // all when the step brought a row the list did not have yet.
+            if (step?.tick == it && !state.canScrollForward) return@collect
             if (enabledNow()) state.requestScrollToItem(indexNow())
         }
     }

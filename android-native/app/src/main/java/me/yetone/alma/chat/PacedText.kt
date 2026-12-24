@@ -7,8 +7,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.beatFrame
 import me.yetone.alma.support.Haptics
 
 /**
@@ -25,7 +28,7 @@ object TextPace {
     const val MIN_CPS = 45.0
     /** A backlog is cleared within about this long. */
     const val CATCH_UP_S = 0.6
-    /** At most ~30 steps a second: each step lays the markdown out again. */
+    /** 30 steps a second ([Ambient.Fade]): each step lays the markdown out again. */
     const val STEP_MS = 33L
 
     /** One reveal's speed: it only rises while there is a backlog. */
@@ -57,15 +60,24 @@ object TextPace {
     @Synchronized fun reach(key: String, n: Int) { reached[key] = n }
 
     /**
-     * Moves with every step of any reveal on screen. The words go on being
-     * written out after the last of them arrived, so a list that follows
-     * its end follows this as well as the stream: with the stream alone the
-     * last lines of a reply that came at once ended under the composer.
+     * Lists that follow their end ([PinOnStep]). The words go on being
+     * written out after the last of them arrived, so such a list follows
+     * the writing as well as the stream: with the stream alone the last
+     * lines of a reply that came at once ended under the composer.
      */
-    var steps by mutableIntStateOf(0)
-        private set
+    private val followers = ArrayList<() -> Unit>()
 
-    fun stepped() { steps += 1 }
+    /** Main thread only, as [stepped] is. */
+    fun follow(onStep: () -> Unit): () -> Unit {
+        followers += onStep
+        return { followers -= onStep }
+    }
+
+    /**
+     * A reveal on screen wrote its next words: called in the frame that
+     * draws them, before the page is laid out.
+     */
+    fun stepped() { for (i in followers.indices) followers.getOrNull(i)?.invoke() }
 
     // Replies whose first words have been felt: one soft tap a reply, not
     // one per paragraph between its tool calls.
@@ -119,6 +131,7 @@ object TextPace {
 @Composable
 fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null, watchedIn: String? = null, onStep: ((more: Boolean) -> Unit)? = null): String {
     val reduce = LocalReduceMotion.current
+    val view = LocalView.current
     var shown by remember(key) {
         val fresh = live || (watchedIn != null && TextPace.watched(watchedIn))
         mutableIntStateOf(if (reduce) Int.MAX_VALUE else TextPace.reached(key) ?: if (fresh) 0 else Int.MAX_VALUE)
@@ -134,18 +147,27 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
     LaunchedEffect(key, behind, caughtUp) {
         if (!behind) return@LaunchedEffect
         val pacer = TextPace.Pacer()
-        var last = System.nanoTime()
+        var last = 0L
         if (shown == 0 && reply != null && TextPace.feel(reply)) Haptics.impact(Haptics.Impact.Soft)
         while (shown < latest.length) {
-            delay(TextPace.STEP_MS)
-            val now = System.nanoTime()
-            shown = pacer.next(shown, latest.length, (now - last) / 1e9)
-            last = now
-            TextPace.reach(key, shown)
-            TextPace.stepped()
-            step?.invoke(shown < latest.length)
+            // On the frames the orb and the capsule beside it are drawn on:
+            // on a clock of its own most steps were one more frame of the
+            // whole page between two of theirs (postmortem 436).
+            beatFrame(Ambient.Fade) { t ->
+                // Compose measures a change that leaves the page's own size
+                // alone while it draws, and layers changed there ask for one
+                // more frame: every step was drawn twice. Asked for a layout,
+                // it is measured before the drawing starts.
+                view.requestLayout()
+                shown = pacer.next(shown, latest.length, if (last == 0L) TextPace.STEP_MS / 1e3 else (t - last) / 1e9)
+                last = t
+                TextPace.reach(key, shown)
+                step?.invoke(shown < latest.length)
+                TextPace.stepped()
+                if (shown >= latest.length) caughtUp += 1
+            }
+            delay(Ambient.Fade.restMs)
         }
-        caughtUp += 1
     }
     return if (shown >= text.length) text else text.substring(0, TextPace.safeCut(text, shown))
 }
