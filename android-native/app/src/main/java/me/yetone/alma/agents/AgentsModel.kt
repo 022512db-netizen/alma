@@ -878,17 +878,32 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         call("pane.send_keys", mapOf("pane_id" to pane.id, "keys" to keys), keyed = true)
     }
 
-    /** Stops the agent's turn (Esc). Claude Code, stopped before it
-     *  answers, puts the prompt back in its input box: that text is taken
-     *  out of the box and returned, for the phone's own field. Left there,
-     *  the next message would be typed onto its end and sent with it.
+    /** Stops the agent's turn (Esc). The first Esc may go to something else
+     *  on the screen (an open menu, vim's insert mode), so an agent whose
+     *  screen still shows it at work gets it again. Throws when the first
+     *  never reached the computer. Returns what [takeBack] does. */
+    suspend fun stop(pane: HerdrPane, sent: List<String>, look: List<Long> = listOf(2_000L, 2_500L)): String? {
+        sendKeys(pane, listOf("esc"))
+        if (pane.agent == "claude") takeBack(pane, sent)?.let { return it }
+        for (wait in look) {
+            delay(wait)
+            val now = quietly { screen(pane, ansi = false) } ?: return null
+            if (AgentStatusLine.parse(now)?.live != true) return null
+            quietly { sendKeys(pane, listOf("esc")) }
+        }
+        return null
+    }
+
+    private suspend fun <T> quietly(f: suspend () -> T): T? =
+        try { f() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+
+    /** Claude Code, stopped before it answers, puts the prompt back in its
+     *  input box: that text is taken out of the box and returned, for the
+     *  phone's own field. Left there, the next message would be typed onto
+     *  its end and sent with it.
      *  `sent`: the user's latest messages, oldest first, to give the
      *  prompt back as written rather than as the terminal wrapped it. */
-    suspend fun stop(pane: HerdrPane, sent: List<String>): String? {
-        suspend fun <T> quietly(f: suspend () -> T): T? =
-            try { f() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        quietly { sendKeys(pane, listOf("esc")) }
-        if (pane.agent != "claude") return null
+    private suspend fun takeBack(pane: HerdrPane, sent: List<String>): String? {
         for (wait in listOf(300L, 500L, 700L, 1000L, 1500L)) {
             delay(wait)
             val before = quietly { screen(pane, ansi = true) } ?: continue

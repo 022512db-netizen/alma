@@ -765,17 +765,32 @@ final class AgentsModel {
         _ = try await call("pane.send_keys", ["pane_id": .string(pane.id), "keys": .array(keys.map { .string($0) })], keyed: true)
     }
 
-    /// Stops the agent's turn (Esc). Claude Code, stopped before it
-    /// answers, puts the prompt back in its input box: that text is taken
-    /// out of the box and returned, for the phone's own field. Left there,
-    /// the next message would be typed onto its end and sent with it.
+    /// Stops the agent's turn (Esc). The first Esc may go to something
+    /// else on the screen (an open menu, vim's insert mode), so an agent
+    /// whose screen still shows it at work gets it again. Throws when the
+    /// first never reached the computer. Returns what `takeBack` does.
+    func stop(_ pane: HerdrPane, sent: [String], look: [Double] = [2, 2.5]) async throws -> String? {
+        try await sendKeys(pane, ["esc"])
+        if pane.agent == "claude", let text = await takeBack(pane, sent: sent) { return text }
+        for delay in look {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let now = try? await screen(pane, ansi: false),
+                  AgentStatusLine.parse(now)?.live == true, !Task.isCancelled else { return nil }
+            try? await sendKeys(pane, ["esc"])
+        }
+        return nil
+    }
+
+    /// Claude Code, stopped before it answers, puts the prompt back in its
+    /// input box: that text is taken out of the box and returned, for the
+    /// phone's own field. Left there, the next message would be typed onto
+    /// its end and sent with it.
     /// `sent`: the user's latest messages, oldest first, to give the
     /// prompt back as written rather than as the terminal wrapped it.
-    func stop(_ pane: HerdrPane, sent: [String]) async -> String? {
-        try? await sendKeys(pane, ["esc"])
-        guard pane.agent == "claude" else { return nil }
+    private func takeBack(_ pane: HerdrPane, sent: [String]) async -> String? {
         for delay in [0.3, 0.5, 0.7, 1.0, 1.5] {
             try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return nil }
             guard let before = try? await self.screen(pane, ansi: true),
                   let rows = ClaudeInput.typedRows(ansi: before) else { continue }
             // ⌃U clears a row, and one more each joins it to the row above.

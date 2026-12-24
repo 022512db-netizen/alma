@@ -181,6 +181,7 @@
 "Couldn't save" = "无法保存";
 "Couldn't send" = "无法发送";
 "Couldn't start the agent" = "无法启动 Agent";
+"Couldn't stop the agent" = "没能停止 Agent";
 "Couldn't start the conversation" = "无法开始对话";
 "Create" = "创建";
 "Custom model" = "自定义模型";

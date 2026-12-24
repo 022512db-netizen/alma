@@ -1348,6 +1348,10 @@ private struct AgentChatView: View {
     @State private var planDismissedSig = ""
     /// Stop was pressed and the agent hasn't stopped yet.
     @State private var stopping = false
+    /// The latest tap on Stop, and what it is doing.
+    @State private var stopTap: Date?
+    @State private var stopRun: Task<Void, Never>?
+    @State private var stopFailure: String?
     /// The bubble wrap is out, since this turn's start.
     @State private var bubbles: Date?
     /// The working bar has been at it long enough to offer them…
@@ -1647,6 +1651,9 @@ private struct AgentChatView: View {
         }
         #endif
         .alert(Text(scheduleFailure ?? ""), isPresented: Binding(get: { scheduleFailure != nil }, set: { if !$0 { scheduleFailure = nil } })) {}
+        .alert("Couldn't stop the agent", isPresented: Binding(get: { stopFailure != nil }, set: { if !$0 { stopFailure = nil } })) {} message: {
+            Text(stopFailure ?? "")
+        }
         .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: true, sheetShown: $leadShown)
         .legion(legion, context: legionContext, sheetShown: $legionShown)
         let banded = content
@@ -2083,12 +2090,25 @@ private struct AgentChatView: View {
     private func stop() {
         Haptics.impact(.light)
         withAnimation(Motion.snappy) { stopping = true }
-        let sent = model.items.filter { $0.kind == .user }.suffix(6).compactMap(\.text) + model.queued.map(\.text)
+        let tap = Date()
+        stopTap = tap
+        // Counted from the tap, not from the last answer of a slow link: an
+        // agent that ignored it can be stopped again.
         Task {
-            if let text = await agents.stop(pane, sent: sent) { restoredPrompt = RestoredPrompt(text: text) }
-            // An agent that ignored it can be stopped again.
             try? await Task.sleep(for: .seconds(8))
-            if stopping { withAnimation(Motion.snappy) { stopping = false } }
+            if stopTap == tap, stopping { withAnimation(Motion.snappy) { stopping = false } }
+        }
+        let sent = model.items.filter { $0.kind == .user }.suffix(6).compactMap(\.text) + model.queued.map(\.text)
+        stopRun?.cancel()
+        stopRun = Task {
+            do {
+                if let text = try await agents.stop(pane, sent: sent) { restoredPrompt = RestoredPrompt(text: text) }
+            } catch {
+                guard stopTap == tap, !Task.isCancelled else { return }
+                Haptics.notify(.error)
+                withAnimation(Motion.snappy) { stopping = false }
+                stopFailure = error.localizedDescription
+            }
         }
     }
 

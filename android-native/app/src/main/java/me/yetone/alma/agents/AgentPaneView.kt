@@ -108,6 +108,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -937,15 +938,24 @@ private fun AgentChatView(
     val optionKey = remember { mutableStateOf<((String) -> Boolean)?>(null) }
     /** Stops the turn; a prompt Claude Code gives back goes into the
      *  message field, once, to edit and send again. */
+    val stopRun = remember { mutableStateOf<Job?>(null) }
     fun stop() {
         Haptics.impact(Haptics.Impact.Light)
         stopping = true
         val sent = model.items.filter { it.kind == HerdrChatItem.Kind.User }.takeLast(6).mapNotNull { it.text } + model.queued.map { it.text }
-        pageScope.launch {
-            agents.stop(pane, sent)?.let { restoredPrompt = RestoredPrompt(it) }
-            // An agent that ignored it can be stopped again.
-            delay(8_000)
-            stopping = false
+        stopRun.value?.cancel()
+        stopRun.value = pageScope.launch {
+            // Counted from the tap, not from the last answer of a slow link:
+            // an agent that ignored it can be stopped again.
+            launch { delay(8_000); stopping = false }
+            try {
+                agents.stop(pane, sent)?.let { restoredPrompt = RestoredPrompt(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                stopping = false
+                restoredPrompt = RestoredPrompt("", replace = true, error = L10n.tr("Couldn't stop the agent") + ": " + HerdrResend.errorText(e))
+            }
         }
     }
     var insetHeight by remember { mutableIntStateOf(0) }
