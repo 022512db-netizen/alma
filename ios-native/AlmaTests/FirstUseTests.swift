@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 @testable import Alma
 
-/// What is made ahead of a launch's first chat (postmortem/465).
+/// What is made ahead of a launch's first chat (postmortem/467).
 @MainActor
 final class FirstUseTests: XCTestCase {
     /// A name the system does not know would be asked for in vain.

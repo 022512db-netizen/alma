@@ -5,7 +5,7 @@ import UIKit
 /// for it. The first symbol opens the system's symbol catalogue, the first
 /// text view loads TextKit, and the first page with a bar at its foot put
 /// the keyboard's guide into the window and laid the whole window out for
-/// it, all inside the frame the page was to slide in (postmortem/465).
+/// it, all inside the frame the page was to slide in (postmortem/467).
 @MainActor
 enum FirstUse {
     private static var begun = false
