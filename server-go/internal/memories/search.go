@@ -276,11 +276,8 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		return nil, &errDimMismatch{stored: len(stored) / 4, query: len(vec)}
 	}
 	fetch := o.limit
-	var ranker *projectRanker
-	if o.project.id != "" || o.onlyProject != "" {
-		ranker = &projectRanker{q: tx, byThrd: map[string]memProject{}, current: o.project}
-	}
-	if (o.botScoped || ranker != nil) && fetch > 0 {
+	narrowed := o.botScoped || o.byProject()
+	if narrowed && fetch > 0 {
 		// Other agents' memories are dropped below, or other projects'
 		// ranked down: look further.
 		fetch *= 4
@@ -344,8 +341,25 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 			hits = hits[:want]
 		}
 	}
+	limit := int64(0)
+	if narrowed {
+		limit = o.limit // the further look, taken back
+	}
+	return resultsTx(tx, hits, o, limit)
+}
+
+// byProject: the search ranks by project, or keeps to one.
+func (o searchOpts) byProject() bool { return o.project.id != "" || o.onlyProject != "" }
+
+// resultsTx is the memories behind hits: those o lets through, best first,
+// at most limit of them (0 = all), each counted as accessed.
+func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, error) {
 	if len(hits) == 0 {
 		return []any{}, nil
+	}
+	var ranker *projectRanker
+	if o.byProject() {
+		ranker = &projectRanker{q: tx, byThrd: map[string]memProject{}, current: o.project}
 	}
 	scores := make(map[string]float64, len(hits))
 	marks := make([]string, len(hits))
@@ -430,8 +444,8 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		}
 		return 0
 	})
-	if (o.botScoped || ranker != nil) && o.limit > 0 && int64(len(results)) > o.limit {
-		results = results[:o.limit]
+	if limit > 0 && int64(len(results)) > limit {
+		results = results[:limit]
 	}
 	now := dbrow.Now()
 	for _, m := range results {
@@ -509,7 +523,20 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return httpx.ErrDefer
 	}
 	if probe.NoProvider {
-		httpx.Error(w, r, 400, noProviderMsg)
+		if !anyMemory(ctx, db) {
+			httpx.Error(w, r, 400, noProviderMsg)
+			return nil
+		}
+		// Kept without vectors (words.go): found by their words.
+		results, err := s.searchWords(ctx, db, jsonx.TrimJS(query), opts)
+		if err != nil {
+			return err
+		}
+		out := jsonx.NewObject()
+		out.Set("results", results)
+		out.Set("originalQuery", jsonx.TrimJS(query))
+		out.Set("byWords", true)
+		httpx.JSON(w, r, 200, out)
 		return nil
 	}
 	rewrite, err := shouldRewrite(db, in.Val("rewriteQuery"))

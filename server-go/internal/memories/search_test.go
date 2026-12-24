@@ -82,6 +82,7 @@ func TestSearchInputs(t *testing.T) {
 	}
 	wantErr(t, e.reg, "POST", "/api/memories/search", `{"query":"boom","rewriteQuery":false}`, 500, `{"error":"Failed to search memories","details":"kaboom"}`)
 	wantWriteDefer(t, e.reg, "POST", "/api/memories/search", `{"query":"weird","rewriteQuery":false}`)
+	// Without a provider: Node's answer while nothing is stored, else words.
 	e.f.noProvider = true
 	wantErr(t, e.reg, "POST", "/api/memories/search", `{"query":"x"}`, 400, `{"error":"`+noProviderMsg+`"}`)
 	if len(e.rewrites) != 0 {

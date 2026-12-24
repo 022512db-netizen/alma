@@ -17,7 +17,6 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/store"
 )
 
 // activitySource is metadata.activitySource of the analyzer's memories.
@@ -120,26 +119,8 @@ func (s *Service) activitySearch(ctx context.Context, db *sql.DB, req retrieveRe
 	opts.onlyActivity = true
 	// They come on top of the server's own.
 	opts.limit = max((opts.limit+1)/2, 1)
-	emb, err := s.embed(ctx, req.Message)
-	switch {
-	case err != nil:
-		return none, err
-	case emb.NoProvider:
-		return none, errors.New("no embedding model")
-	case emb.Failed:
-		return none, errors.New(emb.Text)
-	}
-	vec, ok := queryVector(emb.JSON)
-	if !ok || len(vec) != emb.Dims {
-		return none, errors.New("the embedding can't be read")
-	}
-	var results []any
-	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
-		return store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(db, tx, vec, opts)
-			return err
-		})
-	}); err != nil || len(results) == 0 {
+	results, err := s.searchText(ctx, db, req.Message, opts)
+	if err != nil || len(results) == 0 {
 		return none, err
 	}
 	text, ok := formatMemoriesForContext(results)

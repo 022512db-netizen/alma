@@ -1312,13 +1312,14 @@ func (s *Sleep) merge(ctx context.Context, prompt string) (text string, in, out 
 		return "", nil, nil, false, rerr
 	default:
 		m, _ := tm.Val("model").(string)
-		if !jsonx.Truthy(tm.Val("model")) {
-			log.Printf("[MemorySleep] Layer 3 skipped — no tool model configured")
-			return "", nil, nil, false, nil
-		}
 		var pok bool
 		providerID, modelID, pok = embeddings.ParseModelString(m)
+		if !pok && s.Gen != nil && InGo() {
+			// Only custom providers and no tool model: a chat's own.
+			providerID, modelID, pok = s.Gen.ChatModel(ctx, "", "")
+		}
 		if !pok {
+			log.Printf("[MemorySleep] Layer 3 skipped — no tool model configured")
 			return "", nil, nil, false, nil
 		}
 	}
@@ -1429,14 +1430,6 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 			if s.svc.Embed == nil {
 				return 0, nil
 			}
-			probe, err := s.svc.Embed(ctx, nil)
-			if err != nil {
-				return 0, err
-			}
-			if probe.NoProvider {
-				log.Printf("[MemorySleep] Layer 3 synthesis requested but no embedding provider; skipping cluster")
-				return 0, nil
-			}
 			ranked, err := sortByRank(cluster, false)
 			if err != nil {
 				return 0, err
@@ -1478,20 +1471,18 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 	return s.archive(ctx, deleteIDs, "llm_merge", runID, survivor)
 }
 
-// insertSynthesis is generateEmbedding + addMemory for one synthesis.
+// insertSynthesis is generateEmbedding + addMemory for one synthesis. One
+// that can't be embedded now is stored without a vector (words.go): the
+// memories it stands for are archived either way.
 func (s *Sleep) insertSynthesis(ctx context.Context, cluster []*sleepMemory, rep *sleepMemory, it synthItem) (string, error) {
 	content := it.content
 	emb, err := s.svc.Embed(ctx, &content)
 	if err != nil {
 		return "", err
 	}
-	switch {
-	case emb.Failed:
-		return "", errors.New(emb.Text)
-	case emb.NoProvider:
-		return "", errors.New("no embedding provider")
-	case emb.Unusual:
-		return "", errors.New("unusual embedding")
+	if emb.Failed || emb.NoProvider || emb.Unusual {
+		log.Printf("[MemorySleep] Synthesis stored without a vector: %s", emb.Text)
+		emb = nil
 	}
 	meta, _, err := buildSynthesisMetadata(cluster, rep, it.durability)
 	if err != nil {

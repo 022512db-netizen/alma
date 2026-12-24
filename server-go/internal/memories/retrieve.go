@@ -180,21 +180,38 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	if err != nil {
 		return none, errDefer
 	}
-	if probe.NoProvider {
-		log.Printf("No embedding provider available for memory retrieval")
-		// Said, not just logged: the app shows a setup hint (X: Xezn_w — a
-		// gateway with no embedding model left memory silently off).
-		progress("ready", "No embedding model", []Memory{}, "noEmbeddingModel", true)
-		return none, nil
-	}
 	opts, ok := s.turnSearchOpts(ctx, db, req)
 	if !ok {
 		return none, errDefer
 	}
 	opts.skipActivity = !activityInChats(db)
-	failed := func(reason string) (retrieval, error) {
-		progress("ready", "Memory retrieval failed", []Memory{}, "error", reason)
+	// byWords finds what it can without vectors (words.go), with the user's
+	// own words; what it says when it finds nothing is empty, and note goes
+	// with either.
+	byWords := func(empty string, note ...any) (retrieval, error) {
+		results, err := s.searchWords(ctx, db, req.Message, opts)
+		if err != nil {
+			log.Printf("[Memory] Searching by words: %v", err)
+		}
+		if err == nil && len(results) > 0 {
+			if text, ok := formatMemoriesForContext(results); ok {
+				log.Printf("Retrieved %d relevant memories for context, by words", len(results))
+				used := memoriesOf(results)
+				progress("ready", "Memories retrieved", used, note...)
+				return retrieval{context: text, used: used}, nil
+			}
+		}
+		progress("ready", empty, []Memory{}, note...)
 		return none, nil
+	}
+	failed := func(reason string) (retrieval, error) {
+		return byWords("Memory retrieval failed", "error", reason)
+	}
+	if probe.NoProvider {
+		log.Printf("No embedding provider available for memory retrieval")
+		// Said, not just logged: the app shows a setup hint (X: Xezn_w — a
+		// gateway with no embedding model left memory silently off).
+		return byWords("No embedding model", "noEmbeddingModel", true)
 	}
 
 	progress("retrieving", "Retrieving memories...", nil)
@@ -203,6 +220,11 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	// searches as before.
 	var one int
 	if err := db.QueryRowContext(ctx, `SELECT 1 FROM memory_embeddings LIMIT 1`).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+		if anyMemory(ctx, db) {
+			// Stored while nothing could embed them; now something can.
+			go s.fillVectors(context.WithoutCancel(ctx))
+			return byWords("No memories found")
+		}
 		progress("ready", "No memories found", []Memory{})
 		return none, nil
 	}

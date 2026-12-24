@@ -34,13 +34,16 @@ func (s *Server) newSoulGrowth() *soulgrow.Service {
 			if err != nil {
 				return "", err
 			}
-			if res == nil {
-				return "", soulgrow.ErrNoModel
+			var model string
+			if res != nil {
+				model, _ = res.Val("model").(string)
 			}
-			model, _ := res.Val("model").(string)
 			pid, mid, ok := embeddings.ParseModelString(model)
 			if !ok {
-				return "", soulgrow.ErrNoModel
+				// Only custom providers and no tool model: a chat's own.
+				if pid, mid, ok = gen.ChatModel(ctx, "", ""); !ok {
+					return "", soulgrow.ErrNoModel
+				}
 			}
 			raw, _, err := gen.Text(ctx, pid, mid, system, prompt, toolgen.Usage{Purpose: "tool", MinReasoning: true})
 			if errors.Is(err, toolgen.ErrNode) && s.Bridge != nil {

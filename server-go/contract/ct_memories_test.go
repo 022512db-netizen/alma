@@ -85,15 +85,28 @@ func TestMemoriesValidationWithoutEmbedder(t *testing.T) {
 	// route: POST /api/memories
 	errContains(t, c.post("/api/memories", map[string]any{}).Want(400), "Content is required")
 	errContains(t, c.post("/api/memories", map[string]any{"content": "   "}).Want(400), "Content is required")
-	r := c.post("/api/memories", map[string]any{"content": "ct no embedder"}).Want(400)
-	errContains(t, r, "No embedding provider configured")
+	// Node refuses to store a memory it can't embed; Go keeps its text and
+	// finds it by words (TestMemoryWithoutAnEmbedder).
+	create := func(content string) {
+		t.Helper()
+		if ctServer() == "node" {
+			errContains(t, c.post("/api/memories", map[string]any{"content": content}).Want(400), "No embedding provider configured")
+			return
+		}
+		m := c.post("/api/memories", map[string]any{"content": content}).Want(201).Obj()
+		if m["content"] != content {
+			t.Fatalf("stored %v", m)
+		}
+		c.del("/api/memories/" + str(m["id"])).Want(204)
+	}
+	create("ct no embedder")
 
 	// route: POST /api/memories/search
 	errContains(t, c.post("/api/memories/search", map[string]any{}).Want(400), "Query is required")
 	errContains(t, c.post("/api/memories/search", map[string]any{"query": "x", "rewriteQuery": false}).Want(400), "No embedding provider configured")
 
 	// route: POST /api/memories/rebuild
-	r = c.post("/api/memories/rebuild", map[string]any{}).Want(400)
+	r := c.post("/api/memories/rebuild", map[string]any{}).Want(400)
 	assertShape(t, "rebuild without provider", r.Obj(), obj{"error": "No embedding provider available", "details": "string"})
 
 	// route: POST /api/memories/archive/:id/restore
@@ -103,7 +116,7 @@ func TestMemoriesValidationWithoutEmbedder(t *testing.T) {
 	// A custom provider alone is not used for embeddings until a model is named.
 	llm := ctLLM(t)
 	ctProvider(t, c, llm, "custom")
-	errContains(t, c.post("/api/memories", map[string]any{"content": "ct custom unnamed"}).Want(400), "No embedding provider configured")
+	create("ct custom unnamed")
 	if n := len(llm.RequestsOf(mockllm.KindEmbeddings)); n != 0 {
 		t.Fatalf("custom provider without embeddingModel was asked for %d embeddings", n)
 	}

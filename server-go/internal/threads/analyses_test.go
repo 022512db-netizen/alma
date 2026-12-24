@@ -85,6 +85,27 @@ func TestTurnAnalysesSections(t *testing.T) {
 	}
 }
 
+// Why the memory search came up short reaches the app: both were dropped
+// here, so a server with no embedding model never said so (Discord: fan).
+func TestTurnAnalysesMemoryHints(t *testing.T) {
+	s := &Service{Analyses: &TurnAnalyses{Memory: func(_ context.Context, _ []byte, emit func(*jsonx.Object)) {
+		emit(analysesObj("type", "progress", "stage", "ready", "message", "a", "retrievedMemories", []any{}, "noEmbeddingModel", true))
+		emit(analysesObj("type", "progress", "stage", "ready", "message", "b", "retrievedMemories", []any{}, "error", "HTTP 404"))
+		emit(analysesObj("type", "result", "result", nil))
+	}}}
+	in, _ := jsonx.Parse([]byte(`{"memory":{"message":"hi","threadId":"t1"}}`))
+	var got []string
+	s.runTurnAnalyses("t1", in.(*jsonx.Object), func(_ context.Context, _ string, data *jsonx.Object) error {
+		got = append(got, jsonx.MarshalString(data))
+		return nil
+	})
+	want := `{"threadId":"t1","stage":"ready","message":"a","retrievedMemories":[],"noEmbeddingModel":true}
+{"threadId":"t1","stage":"ready","message":"b","retrievedMemories":[],"error":"HTTP 404"}`
+	if g := strings.Join(got, "\n"); g != want {
+		t.Fatalf("broadcasts:\n%s", g)
+	}
+}
+
 // The tool and skill picks are a head start: the reply waits for them
 // analysisHeadStart (or the frame's waitMs), not the full cap, while the
 // memory retrieval it needs keeps the cap (X: @Xezn_w). A slow tool model is

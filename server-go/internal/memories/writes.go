@@ -197,14 +197,16 @@ func nullable(s string) any {
 // insertMemory is memoryService.addMemory inside tx: ensureVectorTableDimensions,
 // the row (an FK failure on a threadId retries with null), the vector.
 func insertMemory(tx *sql.Tx, content string, emb *nodebridge.MemoryEmbedding, o addOpts) (*jsonx.Object, error) {
-	if emb.Dims <= 0 {
+	if emb != nil && emb.Dims <= 0 {
 		return nil, errDefer // FLOAT[0]: vec0's error text
 	}
 	id := generateID()
 	now := dbrow.Now()
 	meta := string(jsonx.Marshal(buildMetadata(o.metadata)))
-	if err := ensureVectorTableDimensions(tx, emb.Dims); err != nil {
-		return nil, err
+	if emb != nil {
+		if err := ensureVectorTableDimensions(tx, emb.Dims); err != nil {
+			return nil, err
+		}
 	}
 	insert := func(threadID string) error {
 		_, err := tx.Exec(`INSERT INTO "memories" ("id", "content", "metadata", "thread_id", "message_id", "user_id", "created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -223,6 +225,9 @@ func insertMemory(tx *sql.Tx, content string, emb *nodebridge.MemoryEmbedding, o
 	row, err := memoriesTable.One(tx, `WHERE "id" = ?`, id)
 	if err != nil || row == nil {
 		return nil, errDefer
+	}
+	if emb == nil {
+		return row, nil
 	}
 	if _, err := tx.Exec(`INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?)`, id, emb.JSON); err != nil {
 		return nil, err
@@ -268,7 +273,8 @@ func (s *Service) embed(ctx context.Context, text string) (*nodebridge.MemoryEmb
 	return e, nil
 }
 
-// create ports createMemory.
+// create ports createMemory. With no embedding model Node refuses; here the
+// memory is kept without a vector (words.go).
 func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	// Express does not stop a handler when the client goes away.
 	ctx := context.WithoutCancel(r.Context())
@@ -298,10 +304,8 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return err
 	}
 	if emb.NoProvider {
-		httpx.Error(w, r, 400, noProviderMsg)
-		return nil
-	}
-	if emb.Failed {
+		emb = nil
+	} else if emb.Failed {
 		out := jsonx.NewObject()
 		out.Set("error", "Failed to create memory")
 		out.Set("details", emb.Details)
@@ -319,7 +323,8 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	return nil
 }
 
-// update ports updateMemory (the route and the service method).
+// update ports updateMemory (the route and the service method). With no
+// embedding model a changed text loses its vector, which was the old text's.
 func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	ctx := context.WithoutCancel(r.Context())
 	id := router.Param(r, "id")
@@ -368,10 +373,8 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return err
 	}
 	if emb.NoProvider {
-		httpx.Error(w, r, 400, noProviderMsg)
-		return nil
-	}
-	if emb.Failed {
+		emb = nil
+	} else if emb.Failed {
 		httpx.Error(w, r, 500, "Failed to update memory: "+emb.Text)
 		return nil
 	}
@@ -404,7 +407,12 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if row, err = memoriesTable.One(tx, `WHERE "id" = ?`, id); err != nil || row == nil {
 			return errDefer
 		}
-		_, err = tx.Exec(`UPDATE memory_embeddings SET embedding = ? WHERE memory_id = ?`, emb.JSON, id)
+		switch {
+		case emb != nil:
+			_, err = tx.Exec(`UPDATE memory_embeddings SET embedding = ? WHERE memory_id = ?`, emb.JSON, id)
+		case newContent != oldContent:
+			_, err = tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id = ?`, id)
+		}
 		if err == nil {
 			invalidateEmbedCache()
 		}
@@ -529,7 +537,8 @@ func (s *Service) clear(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 
 const restoreNoProviderMsg = "No embedding provider configured. Restore needs to recompute the embedding."
 
-// restore ports restoreMemoryArchiveEntry (and restoreFromArchive).
+// restore ports restoreMemoryArchiveEntry (and restoreFromArchive). With no
+// embedding model an entry that is there comes back without a vector.
 func (s *Service) restore(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	ctx := context.WithoutCancel(r.Context())
 	id := router.Param(r, "id")
@@ -540,10 +549,6 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	probe, err := s.Embed(ctx, nil)
 	if err != nil {
 		return httpx.ErrDefer
-	}
-	if probe.NoProvider {
-		httpx.Error(w, r, 400, restoreNoProviderMsg)
-		return nil
 	}
 	// memoryService.listArchive({limit: 200_000}).find(e => e.id === id):
 	// every row is mapped (an unparsable one throws in Node).
@@ -559,6 +564,10 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		}
 	}
 	if entry == nil {
+		if probe.NoProvider {
+			httpx.Error(w, r, 400, restoreNoProviderMsg)
+			return nil
+		}
 		httpx.Error(w, r, 404, "Archive entry not found")
 		return nil
 	}
@@ -571,10 +580,8 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return err
 	}
 	if emb.NoProvider {
-		httpx.Error(w, r, 400, restoreNoProviderMsg)
-		return nil
-	}
-	if emb.Failed {
+		emb = nil
+	} else if emb.Failed {
 		httpx.Error(w, r, 500, "Failed to restore: "+emb.Restore)
 		return nil
 	}

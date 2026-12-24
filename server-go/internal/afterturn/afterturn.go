@@ -314,5 +314,8 @@ func (s *Service) memory(threadID string, at *nodebridge.TurnAfterTurn) {
 		s.toNodeWake(ctx, StepMemory, threadID, at.MessageID, err.Error(), memoryWakeWhy(err))
 		return
 	}
+	if patch == nil {
+		return // nothing could be asked: the message isn't marked as extracted
+	}
 	s.write(ctx, threadID, at.MessageID, patch)
 }

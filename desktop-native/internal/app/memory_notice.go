@@ -3,9 +3,9 @@ package app
 // Memory that cannot search says so. A provider with no embedding model
 // (a custom gateway, X: Xezn_w) left semantic memory off without a word:
 // the server's memory_retrieval_progress only reached the typing row, and
-// that row never shows a "ready" stage. The server now tells why it found
-// nothing (noEmbeddingModel, error); the app raises it once and Settings →
-// Memory keeps showing it under the model picker until it clears.
+// that row never shows a "ready" stage. The server now tells why it had to
+// look by words alone (noEmbeddingModel, error); the app raises it once and
+// Settings → Memory keeps showing it under the model picker until it clears.
 
 import (
 	"encoding/json"
@@ -48,7 +48,7 @@ func (a *App) memRetrievalNotice(data json.RawMessage) {
 		n.missing, n.err = false, d.Error
 		if !n.errToasted {
 			n.errToasted = true
-			a.memNoticeToast(i18n.T("settings.memory.embeddingFailed", "Memory search failed"),
+			a.memNoticeToast(i18n.T("settings.memory.embeddingFailed", "Memory's embedding model failed"),
 				i18n.T("settings.memory.embeddingFailedDesc", d.Error))
 		}
 	default:
@@ -74,7 +74,7 @@ func (a *App) memNoticeText() (title, detail string) {
 		return i18n.T("settings.memory.embeddingMissing", "Memory has no embedding model"),
 			i18n.T("settings.memory.embeddingMissingDesc", "")
 	case n.err != "":
-		return i18n.T("settings.memory.embeddingFailed", "Memory search failed"), n.err
+		return i18n.T("settings.memory.embeddingFailed", "Memory's embedding model failed"), n.err
 	}
 	return "", ""
 }

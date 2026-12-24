@@ -14,13 +14,14 @@ package threads
 // and an analysis it does not run at all, to itself). Go runs them in
 // parallel, pushes each one's progress as Node's broadcast
 // (tool_analysis_progress {threadId, stage, message, selectedTools?},
-// memory_retrieval_progress {…, retrievedMemories?}, skill_analysis_progress
-// {…, selectedSkills?}), caps each as prepareTurnRequest does (its "… timed
-// out" broadcast): the memory retrieval at 30 s (PRE_TURN_ANALYSIS_TIMEOUT_MS),
-// the tool and skill picks at the frame's "waitMs":{"tools":ms,"skills":ms},
-// 2 s without one (ANALYSIS_HEAD_START_MS, electron/pre-turn-analysis.ts:
-// the reply no longer waits on the tool model, X: @Xezn_w), and answers,
-// after all of those broadcasts,
+// memory_retrieval_progress {…, retrievedMemories?, noEmbeddingModel?,
+// error?}, skill_analysis_progress {…, selectedSkills?}), caps each as
+// prepareTurnRequest does (its "… timed out" broadcast): the memory
+// retrieval at 30 s (PRE_TURN_ANALYSIS_TIMEOUT_MS), the tool and skill
+// picks at the frame's "waitMs":{"tools":ms,"skills":ms}, 2 s without one
+// (ANALYSIS_HEAD_START_MS, electron/pre-turn-analysis.ts: the reply no
+// longer waits on the tool model, X: @Xezn_w), and answers, after all of
+// those broadcasts,
 //
 //	{"type":"__alma_go","op":"turn_analyses_done","reqId":"…",
 //	 "<section>":{"result":…}|{"fallback":"…"}|{"timeout":true}, …}
@@ -265,6 +266,13 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 			data.Set("message", ev.Val("message"))
 			if l := ev.Val(sec.list); l != nil {
 				data.Set(sec.list, l)
+			}
+			// Why a memory search found nothing, or only by words: the app
+			// says it once and in Settings → Memory.
+			for _, k := range []string{"noEmbeddingModel", "error"} {
+				if v := ev.Val(k); v != nil {
+					data.Set(k, v)
+				}
 			}
 			pushMu.Lock()
 			broadcast(data)

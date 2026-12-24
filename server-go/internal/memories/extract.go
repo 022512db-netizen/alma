@@ -92,10 +92,14 @@ var RunPeople = runPeople
 
 // AfterTurn runs the extraction and returns finalizeTurn's metadata patch
 // {memoryExtracted, memoryExtractedAt, createdMemories?, deletedMemories?},
-// written even when the extraction skipped.
+// written even when the extraction skipped; nil when no model could be asked,
+// which used to mark the message as extracted all the same (Discord: fan).
 func (s *Service) AfterTurn(ctx context.Context, in TurnMemory) (*jsonx.Object, error) {
 	// The extraction's model calls name the turn's chat as x-session-id.
 	created, deleted, err := s.summarizeAndStore(toolgen.WithSession(ctx, in.ThreadID), in)
+	if errors.Is(err, errNoMemoryModel) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +126,9 @@ func (s *Service) AfterTurn(ctx context.Context, in TurnMemory) (*jsonx.Object, 
 	return patch, nil
 }
 
+// errNoMemoryModel: no tool model, and no chat model to stand in for it.
+var errNoMemoryModel = errors.New("no model to extract memories with")
+
 type extracted struct{ id, content string }
 
 type memoryOp struct {
@@ -139,6 +146,7 @@ type memoryRun struct {
 	botID    string // the bot whose memories these are ("" = Alma's)
 	botDir   string // its memory folder, for people facts
 	scoped   bool   // ThreadBot is set: dedup against this agent's alone
+	byWords  bool   // nothing can embed here: search by words, store the text
 	clock    func(time.Time) string
 	loc      *time.Location
 	created  []extracted
@@ -198,13 +206,14 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if err != nil {
 		return nil, nil, toNode("embedding")
 	}
-	if probe.NoProvider {
-		log.Print("[Memory] No embedding provider available for memory storage")
-		return nil, nil, nil
-	}
-	res, err := toolmodel.Resolve(db, true)
-	if err != nil {
-		return nil, nil, toNode("tool model")
+	res, resolveErr := toolmodel.Resolve(db, true)
+	if resolveErr != nil {
+		// Node's plugin providers may have one; but with nothing to embed
+		// with, Node stores nothing.
+		if !probe.NoProvider {
+			return nil, nil, toNode("tool model")
+		}
+		res = jsonx.NewObject()
 	}
 	var model string
 	switch m := res.Val("model").(type) {
@@ -214,22 +223,31 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	default:
 		return nil, nil, toNode("model value")
 	}
-	if model == "" {
-		log.Print("[ToolModel] No tool model available for memory extraction")
-		return nil, nil, nil
-	}
 	pid, mid, ok := embeddings.ParseModelString(model)
+	if ok {
+		lm, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{})
+		if err != nil {
+			return nil, nil, toNode("generator")
+		}
+		ok = lm != nil
+	}
 	if !ok {
-		log.Print("[ToolModel] Invalid tool model format for memory extraction")
-		return nil, nil, nil
+		// No tool model (custom providers are not looked through for one), or
+		// one whose provider is gone: the model the chat itself runs on.
+		if pid, mid, ok = s.Gen.ChatModel(ctx, in.ThreadID, in.MessageID); !ok {
+			if resolveErr != nil {
+				return nil, nil, toNode("tool model")
+			}
+			log.Print("[Memory] Nothing extracted: no tool model is set, and this chat's model can't be asked for it")
+			return nil, nil, errNoMemoryModel
+		}
+		model = pid + ":" + mid
 	}
-	lm, err := s.Gen.Model(ctx, pid, mid, toolgen.Usage{})
-	if err != nil {
-		return nil, nil, toNode("generator")
-	}
-	if lm == nil {
-		log.Print("[ToolModel] Tool model provider not found, disabled, or not authenticated for memory extraction")
-		return nil, nil, nil
+	if probe.NoProvider {
+		log.Print("[Memory] No embedding model: memories are stored without vectors")
+	} else {
+		// What was stored without one takes part in the search for duplicates.
+		s.fillVectors(ctx)
 	}
 	clock, ok := localClock(in.TimeSamples)
 	if !ok {
@@ -267,7 +285,7 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if hasMapping && (!platform.Valid || !extUser.Valid || !chatID.Valid) {
 		return nil, nil, toNode("mapping nulls") // null in a template literal or startsWith
 	}
-	run := &memoryRun{s: s, db: db, pid: pid, mid: mid, in: in, clock: clock, loc: loc}
+	run := &memoryRun{s: s, db: db, pid: pid, mid: mid, in: in, clock: clock, loc: loc, byWords: probe.NoProvider}
 	memPlatform := ""
 	if hasMapping {
 		memPlatform = platform.String
@@ -460,19 +478,50 @@ func (r *memoryRun) embedVec(ctx context.Context, text string) (*nodebridge.Memo
 	return emb, vec, nil
 }
 
-// search is memoryService.searchMemories.
+// find is generateEmbedding, then memoryService.searchMemories: the memories
+// nearest to text, and text's own vector to store it with. Where nothing
+// embeds (no model, a failing one, vectors of another model), the memories
+// that share its words, and no vector: from there on for the whole run.
 // skipActivity leaves out screen activity's memories.
-func (r *memoryRun) search(ctx context.Context, vec []float32, limit int64, threshold float64, skipActivity bool) ([]*sleepMemory, error) {
-	var results []any
-	err := writeTx(ctx, r.db, func(tx *sql.Tx) error {
-		return store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(r.db, tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID, skipActivity: skipActivity})
-			return err
-		})
-	})
-	if err != nil {
-		return nil, err
+func (r *memoryRun) find(ctx context.Context, text string, limit int64, threshold float64, skipActivity bool) (*nodebridge.MemoryEmbedding, []*sleepMemory, error) {
+	opts := searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID, skipActivity: skipActivity}
+	if !r.byWords {
+		emb, vec, err := r.embedVec(ctx, text)
+		if err == nil {
+			var results []any
+			var mismatch *errDimMismatch
+			err = writeTx(ctx, r.db, func(tx *sql.Tx) error {
+				err := store.WithScanCache(tx, func() (err error) {
+					results, err = searchTx(r.db, tx, vec, opts)
+					return err
+				})
+				errors.As(err, &mismatch)
+				return err
+			})
+			if mismatch == nil {
+				if err != nil {
+					return nil, nil, err
+				}
+				ms, err := sleepMemories(results)
+				return emb, ms, err
+			}
+			err = mismatch
+		}
+		if ctx.Err() != nil {
+			return nil, nil, err
+		}
+		log.Printf("[Memory] Stored without vectors for now, compared by words: %v", err)
+		r.byWords = true
 	}
+	results, err := r.s.searchWords(ctx, r.db, text, opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	ms, err := sleepMemories(results)
+	return nil, ms, err
+}
+
+func sleepMemories(results []any) ([]*sleepMemory, error) {
 	out := make([]*sleepMemory, 0, len(results))
 	for _, v := range results {
 		m, err := toSleepMemory(v)
@@ -520,11 +569,7 @@ var indexSpan = regexp.MustCompile(`\[[\d,` + jsSpace + `]*\]`)
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 func (r *memoryRun) deleteOp(ctx context.Context, op memoryOp) error {
-	_, vec, err := r.embedVec(ctx, jsonx.TrimJS(op.content))
-	if err != nil {
-		return err
-	}
-	candidates, err := r.search(ctx, vec, 10, 0, false)
+	_, candidates, err := r.find(ctx, jsonx.TrimJS(op.content), 10, 0, false)
 	if err != nil {
 		return err
 	}
@@ -692,10 +737,6 @@ var objectSpan = regexp.MustCompile(`\{[\s\S]*\}`)
 // addOp is the ADD branch: generateEmbedding, then addMemoryWithLLMDedup.
 func (r *memoryRun) addOp(ctx context.Context, op memoryOp, anchors []any) error {
 	trimmed := jsonx.TrimJS(op.content)
-	emb, vec, err := r.embedVec(ctx, trimmed)
-	if err != nil {
-		return err
-	}
 	meta := jsonx.NewObject()
 	meta.Set("source", "auto")
 	meta.Set("tags", []any{"conversation-summary"})
@@ -703,7 +744,7 @@ func (r *memoryRun) addOp(ctx context.Context, op memoryOp, anchors []any) error
 	meta.Set("originAnchors", anchors)
 	// With screen activity's memories kept out of chats, one of them must
 	// not stand in for what this chat learned.
-	candidates, err := r.search(ctx, vec, 5, 0.3, !activityInChats(r.db))
+	emb, candidates, err := r.find(ctx, trimmed, 5, 0.3, !activityInChats(r.db))
 	if err != nil {
 		return err
 	}
@@ -774,11 +815,7 @@ func (r *memoryRun) cleanupTemporary(ctx context.Context, conversation string) {
 }
 
 func (r *memoryRun) cleanup(ctx context.Context, conversation string) error {
-	_, vec, err := r.embedVec(ctx, conversation)
-	if err != nil {
-		return err
-	}
-	related, err := r.search(ctx, vec, 20, 0.3, false)
+	_, related, err := r.find(ctx, conversation, 20, 0.3, false)
 	if err != nil {
 		return err
 	}

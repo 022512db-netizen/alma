@@ -82,6 +82,8 @@ type Service struct {
 	ThreadBot func(ctx context.Context, threadID string) (botID, memoryDir string)
 	// mcpWait is the MCP search's timeout (tests); 0 is 8s.
 	mcpWait time.Duration
+	// fill is fillVectors' state.
+	fill vectorFill
 }
 
 // memories table (database-schema.ts), Drizzle column order.

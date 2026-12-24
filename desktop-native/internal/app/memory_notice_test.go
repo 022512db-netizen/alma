@@ -67,10 +67,10 @@ func TestMemoryNoticeFailure(t *testing.T) {
 	fail := `{"threadId":"t1","stage":"ready","message":"Memory retrieval failed","retrievedMemories":[],"error":"404 model not found"}`
 	a.handleEvent(api.Event{Type: "memory_retrieval_progress", Data: json.RawMessage(fail)})
 	a.handleEvent(api.Event{Type: "memory_retrieval_progress", Data: json.RawMessage(fail)})
-	if len(a.toasts) != 1 || a.toasts[0].title != "Memory search failed" {
+	if len(a.toasts) != 1 || a.toasts[0].title != "Memory's embedding model failed" {
 		t.Fatalf("toasts %d", len(a.toasts))
 	}
-	if title, detail := a.memNoticeText(); title != "Memory search failed" || detail != "404 model not found" {
+	if title, detail := a.memNoticeText(); title != "Memory's embedding model failed" || detail != "404 model not found" {
 		t.Fatalf("settings panel %q %q", title, detail)
 	}
 	// Picking another model clears it, and its own failure is news again.

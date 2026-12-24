@@ -150,8 +150,12 @@ func TestCreate(t *testing.T) {
 		t.Fatalf("vectors = %d", n)
 	}
 
+	// With no embedding model the text is kept, without a vector.
 	f.noProvider = true
-	wantErr(t, reg, "POST", "/api/memories", `{"content":"x"}`, 400, `{"error":"`+noProviderMsg+`"}`)
+	o = routetest.Obj(t, reg, "POST", "/api/memories", `{"content":"x"}`, 201)
+	if id, _ := o.Val("id").(string); id == "" || o.Val("content") != "x" || vecOf(t, db, id) != "<none>" {
+		t.Fatalf("no provider = %s", jsonx.Marshal(o))
+	}
 }
 
 func TestUpdateDeleteClear(t *testing.T) {
@@ -230,6 +234,12 @@ func TestRestore(t *testing.T) {
 		t.Fatalf("plain restore = %s", jsonx.Marshal(o))
 	}
 
+	// With no embedding model an entry that is there comes back without a
+	// vector; one that isn't gets Node's answer.
 	f.noProvider = true
+	o = routetest.Obj(t, reg, "POST", "/api/memories/archive/r3/restore", "", 200)
+	if m, _ := jsonx.AsObject(o.Val("memory")); m == nil || vecOf(t, db, m.Val("id").(string)) != "<none>" {
+		t.Fatalf("restore without a provider = %s", jsonx.Marshal(o))
+	}
 	wantErr(t, reg, "POST", "/api/memories/archive/r3/restore", "", 400, `{"error":"`+restoreNoProviderMsg+`"}`)
 }
