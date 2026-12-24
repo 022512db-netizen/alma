@@ -7813,6 +7813,7 @@
         "archive": "归档",
         "unarchive": "取消归档",
         "openThread": "打开",
+        "askChanged": "问题已经变了，没有发送任何内容。",
         "more": "更多",
         "handoff": {
             "menu": "交接…",

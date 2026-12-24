@@ -15,8 +15,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,6 +37,8 @@ import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.networking.LeadApi
 import me.yetone.alma.networking.LeadJson
 import me.yetone.alma.networking.LeadLinksReply
+import me.yetone.alma.support.JsonValue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +63,9 @@ class LeadShotTest {
     }
 
     private object Computer : Backend {
+        /** The thread's row now, and the last answer sent. */
+        var asking = "{}"
+        var answered = ""
         override val displayName = "test"
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
@@ -65,6 +76,12 @@ class LeadShotTest {
                      "computers":[{"id":"a1b2c3d4e5f60718","label":"MacBook Pro","state":"online"},{"id":"ffff000011112222","label":"Mac mini","state":"online"}],
                      "cwd":"/Users/me/src/site","projectId":null,"defaultAgent":"claude"}
                 """
+                path.startsWith("/api/lead/detail") -> """{"child":$asking,"says":${JsonValue.Str(SAYS).text},"pr":$PR}"""
+                path == "/api/lead/answer" -> {
+                    answered = String(body!!)
+                    """{"ref":"$P9","n":2,"agent":"claude","kind":"herdr","computer":{"id":"ffff000011112222","label":"Mac mini"},"title":"Redirects for old docs URLs",
+                        "origin":"spawn","state":"working","updatedAt":${System.currentTimeMillis()},"archived":false,"open":{"pane":"p9"}}""".also { asking = it }
+                }
                 else -> return HttpResponse(404, emptyMap(), "{}".toByteArray())
             }
             return HttpResponse(200, mapOf("content-type" to "application/json"), json.toByteArray())
@@ -76,7 +93,7 @@ class LeadShotTest {
 
     @Test fun stripPanelBanners() {
         val now = System.currentTimeMillis()
-        val reply = LeadJson.links(me.yetone.alma.support.JsonValue.parse(leadFixture(now))) as LeadLinksReply.Full
+        val reply = LeadJson.links(JsonValue.parse(leadFixture(now))) as LeadLinksReply.Full
         val model = LeadLinksModel("alma:t1")
         model.apply(reply.links)
         val app = AppModel()
@@ -100,6 +117,85 @@ class LeadShotTest {
         }
     }
 
+    private fun row(ask: String) = """{"ref":"$P9","n":2,"agent":"claude","kind":"herdr","computer":{"id":"ffff000011112222","label":"Mac mini"},
+        "title":"Redirects for old docs URLs","origin":"spawn","state":"needs_you","updatedAt":${System.currentTimeMillis() - 180_000},"archived":false,
+        "open":{"pane":"p9","computer":{"id":"ffff000011112222","label":"Mac mini"}},"ask":$ask}"""
+
+    private fun showPanel(model: LeadLinksModel, dark: () -> Boolean) {
+        val app = AppModel()
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark(), LocalApp provides app) {
+                ProvideGlass {
+                    Column(Modifier.fillMaxSize().background(Theme.Surface.background).statusBarsPadding()) {
+                        LeadPanel(model, LeadApi(Computer), modeSwitch = true, onOpen = {}, Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun links(ask: String): LeadLinksModel {
+        Computer.asking = row(ask)
+        val reply = LeadJson.links(JsonValue.parse(leadFixture(System.currentTimeMillis()))) as LeadLinksReply.Full
+        return LeadLinksModel("alma:t1").also {
+            it.apply(reply.links)
+            it.take(LeadJson.child(JsonValue.parse(Computer.asking))!!)
+        }
+    }
+
+    /** The card says what the thread asks; a tap opens the thread in the
+     *  panel, and an option there answers it. */
+    @Test fun threadAnswered() {
+        val model = links(QUESTION)
+        var dark by mutableStateOf(false)
+        showPanel(model) { dark }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-list-ask-$scheme")
+        }
+        rule.onNodeWithText("Where should /docs/v1/* go?").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("leadPR")).fetchSemanticsNodes().isNotEmpty() }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-thread-question-$scheme")
+        }
+        rule.onNodeWithText("The docs home").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("leadAsk")).fetchSemanticsNodes().isEmpty() }
+        save("lead-thread-answered")
+        val sent = JsonValue.parse(Computer.answered)
+        assertEquals(JsonValue.parse("""{"lead":"alma:t1","child":"$P9","ask":"q1","answers":[{"selected":[2]}]}"""), sent)
+    }
+
+    @Test fun threadOwnWords() {
+        val model = links(MULTI)
+        var dark by mutableStateOf(false)
+        showPanel(model) { dark }
+        rule.onNodeWithText("Redirects for old docs URLs").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("leadAsk")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("leadAskSubmit").assertIsNotEnabled()
+        rule.onAllNodes(hasTestTag("leadAskOwn"))[0].performTextInput("A page of its own")
+        rule.onNodeWithText("German").performClick()
+        save("lead-thread-multi-light")
+        rule.onNodeWithTag("leadAskSubmit").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("leadAsk")).fetchSemanticsNodes().isEmpty() }
+        assertEquals(
+            JsonValue.parse("""{"lead":"alma:t1","child":"$P9","ask":"m1","answers":[{"selected":[],"text":"A page of its own"},{"selected":[1,2]}]}"""),
+            JsonValue.parse(Computer.answered),
+        )
+    }
+
+    @Test fun threadApproval() {
+        val model = links(APPROVAL)
+        var dark by mutableStateOf(false)
+        showPanel(model) { dark }
+        rule.onNodeWithText("Redirects for old docs URLs").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("leadPR")).fetchSemanticsNodes().isNotEmpty() }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-thread-approval-$scheme")
+        }
+    }
+
     @Test fun handOff() {
         val app = AppModel()
         var dark by mutableStateOf(false)
@@ -118,6 +214,26 @@ class LeadShotTest {
         }
     }
 }
+
+private const val P9 = "herdr:ffff000011112222/p9"
+
+private const val SAYS = "The old site has 140 pages under `/docs/v1`. 122 have a page with the same slug in the new docs; the other 18 were merged.\n\n" +
+    "- Redirects for the 122 are written and tested.\n- The 18 need a target, and there is no page that covers all of them.\n\nChecked with `make test-redirects`: 122 of 122 answer 301."
+
+private const val PR = """{"number":412,"url":"https://github.com/acme/site/pull/412","title":"Redirect the old docs","state":"OPEN","draft":false,"branch":"docs-redirects","base":"main","checks":"pending"}"""
+
+private const val QUESTION = """{"id":"q1","source":"question","title":"","detail":"","code":"","questions":[
+  {"header":"Target","question":"Where should /docs/v1/* go?","multi":false,"custom":true,"options":[
+    {"label":"The matching page (Recommended)","description":"Needs a map of 140 pages; 18 have no match and go to the docs home."},
+    {"label":"The docs home","description":"One rule. Old deep links lose their place."}]}]}"""
+
+private const val MULTI = """{"id":"m1","source":"question","title":"","detail":"","code":"","questions":[
+  {"header":"","question":"Where do the 18 merged pages go?","multi":false,"custom":true,"options":[{"label":"The docs home","description":""},{"label":"The changelog","description":""}]},
+  {"header":"","question":"Which languages?","multi":true,"custom":false,"options":[{"label":"English","description":"","checked":true},{"label":"German","description":""}]}]}"""
+
+private const val APPROVAL = """{"id":"a1","source":"approval","title":"Allow Bash Command?","detail":"Publishes the redirect rules to the staging site.","code":"wrangler deploy --env staging --config infra/redirects.toml","danger":false,"questions":[
+  {"header":"","question":"","multi":false,"custom":false,"options":[
+    {"label":"Allow","description":"","kind":"allow_once"},{"label":"Allow in This Chat","description":"","kind":"allow_always"},{"label":"Deny","description":"","kind":"deny"}]}]}"""
 
 internal fun leadFixture(now: Long): String = """
 {"etag":"e7","ref":"alma:t1",

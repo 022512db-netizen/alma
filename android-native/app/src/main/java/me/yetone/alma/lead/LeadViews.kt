@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -84,6 +85,8 @@ import me.yetone.alma.design.IosToggle
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Motion
+import me.yetone.alma.design.NavPath
+import me.yetone.alma.design.NavStack
 import me.yetone.alma.design.NavTextButton
 import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sym
@@ -97,6 +100,7 @@ import me.yetone.alma.design.semibold
 import me.yetone.alma.design.sysFont
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.LeadApi
+import me.yetone.alma.networking.LeadAsk
 import me.yetone.alma.networking.LeadChild
 import me.yetone.alma.networking.LeadHandoffTo
 import me.yetone.alma.networking.LeadLinkRef
@@ -252,9 +256,20 @@ fun LeadStrip(links: LeadLinks, onOpen: () -> Unit) {
 
 @Composable
 fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: (LeadOpen) -> Unit, modifier: Modifier = Modifier) {
+    val path = remember { NavPath() }
+    NavStack(
+        path, modifier,
+        root = { LeadThreads(model, api, modeSwitch, onOpen, onPick = { c -> if (model.noDetail) onOpen(c.open) else path.push(c.ref) }) },
+        page = { ref -> LeadDetailPage(model, api, ref, onOpen) },
+    )
+}
+
+/** The lead's own fields and its threads; a tap on one opens it in place. */
+@Composable
+private fun LeadThreads(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: (LeadOpen) -> Unit, onPick: (LeadChild) -> Unit) {
     val l = model.links ?: return
     val scope = rememberCoroutineScope()
-    val leadRef = l.lead?.ref ?: model.ref
+    val leadRef = model.leadRef
     val sort = LeadPrefs.sort
     val shown = remember(l.children, sort) { l.shown(sort) }
     val archived = remember(l.children, sort) { l.archived(sort) }
@@ -263,7 +278,7 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: 
         scope.launch { model.call { api.archive(leadRef, c.ref, !c.archived) } }
         Unit
     }
-    LazyColumn(modifier.imePadding()) {
+    LazyColumn(Modifier.fillMaxSize().imePadding()) {
         item("head") { LeadPanelHead(model, l, api, modeSwitch) }
         if (l.children.isNotEmpty()) {
             item("threads-header") {
@@ -274,7 +289,7 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: 
         }
         items(shown, key = { it.ref }) { c ->
             Box(Modifier.animateItem()) {
-                LeadCard(c, onOpen = { onOpen(c.open) }, onArchive = { archive(c) })
+                LeadCard(c, model.ask(c), onPick = { onPick(c) }, onOpen = { onOpen(c.open) }, onArchive = { archive(c) })
             }
         }
         if (archived.isNotEmpty()) {
@@ -296,7 +311,7 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: 
                     exit = shrinkVertically(tween(160, easing = Motion.enter)) + fadeOut(tween(160, easing = Motion.enter)),
                 ) {
                     Column(Modifier.alpha(0.6f)) {
-                        archived.forEach { c -> LeadCard(c, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }) }
+                        archived.forEach { c -> LeadCard(c, model.ask(c), onPick = { onPick(c) }, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }) }
                     }
                 }
             }
@@ -407,16 +422,34 @@ private fun LeadPanelHead(model: LeadLinksModel, l: LeadLinks, api: LeadApi, mod
 
 private val leadWsRe = Regex("\\s+")
 
+/** `Claude Code · Mac mini · Needs you · 3m`, the state standing out when
+ *  the thread waits on the person. */
 @Composable
-fun LeadCard(c: LeadChild, onOpen: () -> Unit, onArchive: () -> Unit) {
+internal fun LeadMeta(c: LeadChild, modifier: Modifier = Modifier) {
+    val meta = Lead.meta(c)
+    val state = LeadL.state(c.state)
+    val text = buildAnnotatedString {
+        val i = meta.indexOf(state)
+        if (c.state == "needs_you" && i >= 0) {
+            append(meta.substring(0, i))
+            withStyle(SpanStyle(color = Theme.Palette.primary, fontWeight = FontWeight.SemiBold)) { append(state) }
+            append(meta.substring(i + state.length))
+        } else append(meta)
+    }
+    BasicText(text, modifier, style = sysFont(12).copy(color = Theme.Palette.mutedForeground), maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** One thread. [ask]: what it waits on the person for, shown in place of
+ *  the last thing it said. */
+@Composable
+fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit, onArchive: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val fg = Theme.Palette.foreground
     val muted = Theme.Palette.mutedForeground
-    val needs = c.state == "needs_you"
     Box {
         Column(
             Modifier.fillMaxWidth()
-                .pressableRow(onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true }, onClick = onOpen)
+                .pressableRow(onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true }, onClick = onPick)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -424,19 +457,14 @@ fun LeadCard(c: LeadChild, onOpen: () -> Unit, onArchive: () -> Unit) {
                 T(Lead.titleOf(c.title), sysFont(15, FontWeight.SemiBold), fg, maxLines = 1, modifier = Modifier.weight(1f))
                 LeadDot(c.state)
             }
-            val meta = Lead.meta(c)
-            val state = LeadL.state(c.state)
-            val text = buildAnnotatedString {
-                val i = meta.indexOf(state)
-                if (needs && i >= 0) {
-                    append(meta.substring(0, i))
-                    withStyle(SpanStyle(color = Theme.Palette.primary, fontWeight = FontWeight.SemiBold)) { append(state) }
-                    append(meta.substring(i + state.length))
-                } else append(meta)
-            }
-            BasicText(text, Modifier.padding(top = 3.dp), style = sysFont(12).copy(color = muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            c.lastReply?.let { r ->
-                T(r.replace(leadWsRe, " ").trim(), sysFont(13), muted, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+            LeadMeta(c, Modifier.padding(top = 3.dp))
+            val line = ask?.line ?: c.lastReply?.replace(leadWsRe, " ")?.trim()
+            if (!line.isNullOrEmpty()) {
+                BasicText(
+                    line, Modifier.padding(top = 4.dp),
+                    style = sysFont(13).copy(color = if (ask != null) fg.copy(alpha = 0.82f) else muted),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         Hairline(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp))

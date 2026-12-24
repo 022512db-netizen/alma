@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.networking.LeadApi
+import me.yetone.alma.networking.LeadAsk
 import me.yetone.alma.networking.LeadChild
 import me.yetone.alma.networking.LeadLinkRef
 import me.yetone.alma.networking.LeadLinks
@@ -30,15 +31,48 @@ class LeadLinksModel(val ref: String) {
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false); private set
     private val kick = Channel<Unit>(Channel.CONFLATED)
+    /** The computer's Alma can't open a thread here (it is from before
+     *  that): a card goes to its chat, as it did. */
+    var noDetail by mutableStateOf(false); private set
 
     fun apply(l: LeadLinks) { links = l }
 
     fun refresh() { kick.trySend(Unit) }
 
+    fun detailUnsupported() { noDetail = true }
+
+    /** The conversation leading the threads on screen. */
+    val leadRef: String get() = links?.lead?.ref ?: ref
+
+    /** A thread's row as another read gave it, before the next poll. */
+    fun take(child: LeadChild) {
+        val l = links?.with(child)
+        if (l != links) links = l
+    }
+
+    /** The ask just answered here: hidden while the thread still reads as
+     *  asking it. After [answeredHold] ms the answer didn't take, and it shows. */
+    private var answeredAsk by mutableStateOf<String?>(null)
+    private var answeredUntil = 0L
+    internal var answeredHold = 4_000L
+
+    /** What [child] asks now. */
+    fun ask(child: LeadChild): LeadAsk? = child.ask?.takeIf { child.state == "needs_you" && it.id != answeredAsk }
+
+    fun answered(ask: LeadAsk, child: LeadChild) {
+        answeredAsk = ask.id
+        answeredUntil = clock() + answeredHold
+        take(child)
+        refresh()
+    }
+
+    private fun clock() = System.nanoTime() / 1_000_000
+
     /** Every two seconds while there is a computer that answers (less often
      *  while nothing changes, up to every eight); every ten when it doesn't,
      *  or its Alma has no leads yet (404). */
     suspend fun run(api: LeadApi) {
+        noDetail = false
         var etag = ""
         val backoff = me.yetone.alma.support.PollBackoff(2_000, 8_000)
         while (currentCoroutineContext().isActive) {
@@ -53,6 +87,10 @@ class LeadLinksModel(val ref: String) {
                 throw e
             } catch (_: Throwable) {
                 wait = 10_000
+            }
+            if (answeredAsk != null) {
+                val left = answeredUntil - clock()
+                if (left <= 0) answeredAsk = null else wait = minOf(wait, left)
             }
             if (withTimeoutOrNull(wait) { kick.receive() } != null) { etag = ""; backoff.reset() }
         }
@@ -311,6 +349,15 @@ object LeadL {
         "ゴールを書いてください — リードがスレッドに分けます",
     )
     val now get() = p("now", "刚刚", "今")
+    val back get() = p("Back", "返回", "戻る")
+    val allow get() = p("Allow", "允许", "許可")
+    val allowInChat get() = p("Allow in Chat", "本对话允许", "このチャットで許可")
+    val deny get() = p("Deny", "拒绝", "拒否")
+    val submit get() = p("Submit", "提交", "送信")
+    val typeSomething get() = p("Type something", "输入内容", "入力してください")
+    val recommended get() = p("Recommended", "推荐", "おすすめ")
+    val askChanged get() = p("The question has changed. Nothing was sent.", "问题已经变了，没有发送任何内容。", "質問が変わりました。何も送信していません。")
+    fun notSent(why: String) = p("Not sent: $why", "未发送：$why", "送信できませんでした：$why")
 
     fun threads(n: Int) = p(if (n == 1) "1 thread" else "$n threads", "$n 条线程", "スレッド $n")
     fun needsYouCount(n: Int) = p("$n needs you", "$n 条等你", "$n 件あなた待ち")

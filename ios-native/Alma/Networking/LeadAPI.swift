@@ -104,6 +104,8 @@ struct LeadChild: Identifiable, Equatable, Sendable {
     let updatedAt: Date
     let archived: Bool
     let open: LeadOpen
+    /// What it waits on the person for; nil from an Alma that doesn't say.
+    let ask: LeadAsk?
 
     var isAlma: Bool { kind == "alma" }
 
@@ -123,6 +125,101 @@ struct LeadChild: Identifiable, Equatable, Sendable {
         updatedAt = Lead.date(j["updatedAt"])
         archived = j["archived"]?.bool ?? false
         open = LeadOpen(j["open"], ref: ref)
+        ask = LeadAsk(j["ask"])
+    }
+}
+
+/// What a thread asks the person: its question, an approval, or the choice
+/// on a coding agent's screen (docs/lead.md, The thread's ask). Answers name
+/// options by number, from 1.
+struct LeadAsk: Equatable, Sendable, Identifiable {
+    enum Source: String, Sendable { case question, approval, screen }
+
+    struct Option: Equatable, Sendable {
+        /// What an option does, where Alma knows.
+        enum Kind: String, Sendable { case allowOnce = "allow_once", allowAlways = "allow_always", deny, text }
+        let label: String
+        let detail: String
+        let kind: Kind?
+        let checked: Bool
+    }
+
+    struct Question: Equatable, Sendable {
+        let header: String
+        let text: String
+        let multi: Bool
+        /// Takes the person's own words.
+        let custom: Bool
+        let secret: Bool
+        let options: [Option]
+    }
+
+    let id: String
+    let source: Source
+    let title: String
+    let detail: String
+    let code: String
+    let danger: Bool
+    let questions: [Question]
+
+    init?(_ j: JSONValue?) {
+        guard let j, let id = j["id"]?.string, !id.isEmpty else { return nil }
+        self.id = id
+        source = j["source"]?.string.flatMap(Source.init(rawValue:)) ?? .question
+        func words(_ k: String) -> String { j[k]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        title = words("title")
+        detail = words("detail")
+        code = words("code")
+        danger = j["danger"]?.bool ?? false
+        questions = (j["questions"]?.array ?? []).map { q in
+            Question(header: q["header"]?.string ?? "",
+                     text: q["question"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                     multi: q["multi"]?.bool ?? false, custom: q["custom"]?.bool ?? false, secret: q["secret"]?.bool ?? false,
+                     options: (q["options"]?.array ?? []).map { o in
+                         Option(label: o["label"]?.string ?? "", detail: o["description"]?.string ?? "",
+                                kind: o["kind"]?.string.flatMap(Option.Kind.init(rawValue:)), checked: o["checked"]?.bool ?? false)
+                     })
+        }
+        guard !questions.isEmpty else { return nil }
+    }
+
+    /// One question with one answer: a tap on an option is all of it.
+    var atOnce: Bool { questions.count == 1 && !questions[0].multi }
+
+    /// The ask in one line, for the thread's card.
+    var line: String {
+        func one(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        if source == .question, let q = questions.first(where: { !$0.text.isEmpty }) { return one(q.text) }
+        let parts = [title, code].map(one).filter { !$0.isEmpty }
+        return parts.isEmpty ? one(questions[0].text) : parts.joined(separator: " · ")
+    }
+}
+
+/// One question's answer.
+struct LeadAskAnswer: Equatable, Sendable {
+    var selected: [Int] = []
+    var text = ""
+
+    var json: JSONValue {
+        var o: [String: JSONValue] = ["selected": .array(selected.map { .number(Double($0)) })]
+        if !text.isEmpty { o["text"] = .string(text) }
+        return .object(o)
+    }
+}
+
+/// A thread opened in the lead's sheet (GET /api/lead/detail).
+struct LeadDetail: Equatable, Sendable {
+    var child: LeadChild
+    /// Its last message, whole.
+    let says: String?
+    let pr: HerdrPR?
+
+    init?(_ j: JSONValue) {
+        guard let c = j["child"].flatMap(LeadChild.init) else { return nil }
+        child = c
+        let s = j["says"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        says = s?.isEmpty == false ? s : nil
+        pr = j["pr"].flatMap(HerdrPR.init)
     }
 }
 
@@ -174,7 +271,7 @@ struct LeadLinks: Equatable, Sendable {
     let etag: String
     let ref: String
     let lead: LeadInfo?
-    let children: [LeadChild]
+    private(set) var children: [LeadChild]
     let ledBy: LeadInfo?
     let handoffFrom: LeadLinkRef?
     let handoffTo: [LeadLinkRef]
@@ -188,6 +285,13 @@ struct LeadLinks: Equatable, Sendable {
         ledBy = LeadInfo(j["ledBy"])
         handoffFrom = LeadLinkRef(j["handoffFrom"])
         handoffTo = (j["handoffTo"]?.array ?? []).compactMap(LeadLinkRef.init)
+    }
+
+    /// The same links with one thread's row as an answer gave it.
+    func with(_ child: LeadChild) -> LeadLinks {
+        var l = self
+        l.children = children.map { $0.ref == child.ref ? child : $0 }
+        return l
     }
 
     /// The threads the cards show.
@@ -430,6 +534,21 @@ struct LeadAPI: Sendable {
     @discardableResult
     func archive(lead: String, child ref: String, archived: Bool = true) async throws -> LeadChild {
         try child(try await backend.post("/api/lead/archive", json: ["lead": .string(lead), "child": .string(ref), "archived": .bool(archived)]))
+    }
+
+    /// A thread as the sheet shows it opened.
+    func detail(lead: String, child: String) async throws -> LeadDetail {
+        let r = try await backend.get("/api/lead/detail" + AlmaAPI.query([("lead", lead), ("child", child)]))
+        guard let d = LeadDetail(try Self.check(r)) else { throw APIError(status: r.status, message: "Unexpected answer") }
+        return d
+    }
+
+    /// Answers what a thread asks, one answer per question. 409: it asks
+    /// something else by now, and nothing was sent.
+    func answer(lead: String, child ref: String, ask: String, answers: [LeadAskAnswer]) async throws -> LeadChild {
+        try child(try await backend.post("/api/lead/answer", json: [
+            "lead": .string(lead), "child": .string(ref), "ask": .string(ask), "answers": .array(answers.map(\.json)),
+        ]))
     }
 
     func handoff(from: String, to: LeadHandoffTarget, note: String? = nil) async throws -> LeadHandoffResult {

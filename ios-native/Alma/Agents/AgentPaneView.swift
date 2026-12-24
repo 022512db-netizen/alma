@@ -3524,11 +3524,12 @@ private struct PromptCardLayout: Layout {
 /// short without saying so: past `collapsed` lines it folds, with a toggle
 /// that says how many there are. A command whose start is above the screen
 /// opens with ⋯.
-private struct PromptCommandView: View {
+struct PromptCommandView: View {
     let command: String
     /// Its start is off the top of the screen, and the transcript hadn't it.
     var clipped = false
-    var showScreen: () -> Void
+    /// A tap on it shows the agent's screen, where there is one.
+    var showScreen: (() -> Void)? = nil
     @State private var expanded = false
     /// The command's height laid out whole, and as shown.
     @State private var fullHeight: CGFloat = 0
@@ -3583,11 +3584,11 @@ private struct PromptCommandView: View {
         .padding(.vertical, 8)
         .background(Theme.Text.primary.opacity(0.06), in: shape)
         .contentShape(shape)
-        .onTapGesture(perform: showScreen)
+        .onTapGesture { showScreen?() }
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
         }
-        .accessibilityHint("Shows the screen")
+        .accessibilityHint(showScreen == nil ? Text(verbatim: "") : Text("Shows the screen"))
     }
 
     private var text: some View {

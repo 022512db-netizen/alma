@@ -39,6 +39,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	get("/api/lead/all", func(r *http.Request, _ *jsonx.Object) (any, error) { return s.All(r.Context()), nil })
 	get("/api/lead/status", func(r *http.Request, q *jsonx.Object) (any, error) { return s.Status(r.Context(), q) })
 	get("/api/lead/read", func(r *http.Request, q *jsonx.Object) (any, error) { return s.Read(r.Context(), q) })
+	get("/api/lead/detail", func(r *http.Request, q *jsonx.Object) (any, error) { return s.Detail(r.Context(), q) })
 	get("/api/lead/targets", func(r *http.Request, q *jsonx.Object) (any, error) { return s.Targets(r.Context(), q), nil })
 	ok := http.StatusOK
 	post("/api/lead/start", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.StartLead(r.Context(), b) })
@@ -46,6 +47,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/lead/goal", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.SetGoal(r.Context(), b) })
 	post("/api/lead/spawn", http.StatusCreated, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Spawn(r.Context(), b) })
 	post("/api/lead/send", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Send(r.Context(), b) })
+	post("/api/lead/answer", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Answer(r.Context(), b) })
 	post("/api/lead/wait", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Wait(r.Context(), b) })
 	post("/api/lead/attach", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Attach(r.Context(), b) })
 	post("/api/lead/archive", ok, func(r *http.Request, b *jsonx.Object) (any, error) { return s.Archive(r.Context(), b) })

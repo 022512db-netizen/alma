@@ -189,8 +189,10 @@ struct LeadSheet: View {
     let model: LeadModel
     /// Lead mode: Alma chats and herdr chats.
     let allowsLeadMode: Bool
-    /// Opens a thread; the sheet goes first.
+    /// Opens a thread's chat; the sheet goes first.
     let open: (LeadChild) -> Void
+    /// The thread open over the list, by its ref.
+    @State private var path: [String]
     @Environment(\.dismiss) private var dismiss
     @AppStorage(LeadThreadSort.defaultsKey) private var sort = LeadThreadSort.default
     @State private var goal = ""
@@ -200,8 +202,15 @@ struct LeadSheet: View {
     /// Lead mode as last switched here, until the server agrees.
     @State private var modeOverride: Bool?
 
+    init(model: LeadModel, allowsLeadMode: Bool, thread: String? = nil, open: @escaping (LeadChild) -> Void) {
+        self.model = model
+        self.allowsLeadMode = allowsLeadMode
+        self.open = open
+        _path = State(initialValue: thread.map { [$0] } ?? [])
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 goalSection
                 if allowsLeadMode, model.links?.lead != nil || modeOverride != nil {
@@ -277,6 +286,9 @@ struct LeadSheet: View {
                 Button(String(localized: "OK"), role: .cancel) { model.error = nil }
             } message: {
                 Text(model.error ?? "")
+            }
+            .navigationDestination(for: String.self) { ref in
+                LeadDetailPage(model: model, ref: ref, open: open) { path.removeAll() }
             }
         }
         .onAppear { loadGoal() }
@@ -366,9 +378,9 @@ struct LeadSheet: View {
     private func card(_ c: LeadChild) -> some View {
         Button {
             Haptics.selection()
-            open(c)
+            if model.noDetail { open(c) } else { path.append(c.ref) }
         } label: {
-            LeadCard(child: c)
+            LeadCard(child: c, ask: model.ask(of: c))
         }
         .buttonStyle(.plain)
         .listRowBackground(Theme.Surface.background)
@@ -394,10 +406,11 @@ struct LeadSheet: View {
     }
 }
 
-/// A thread: its agent and title; `agent · computer · state · 3m`; its
-/// last reply in two muted lines.
+/// A thread: its agent and title; `agent · computer · state · 3m`; what it
+/// asks, else its last reply, in two lines.
 struct LeadCard: View {
     let child: LeadChild
+    var ask: LeadAsk?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -413,15 +426,11 @@ struct LeadCard: View {
                     LeadDot(state: child.state, size: 6)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
-                TimelineView(.periodic(from: .now, by: 30)) { tl in
-                    Text(meta(tl.date))
-                        .font(.caption)
-                        .lineLimit(1)
-                }
-                if let reply = child.lastReply {
-                    Text(reply)
+                LeadMeta(child: child)
+                if let line = ask?.line ?? child.lastReply {
+                    Text(line)
                         .font(.footnote)
-                        .foregroundStyle(Theme.Text.tertiary)
+                        .foregroundStyle(ask == nil ? Theme.Text.tertiary : Theme.Text.primary.opacity(0.82))
                         .lineLimit(2)
                         .padding(.top, 1)
                 }
@@ -429,16 +438,6 @@ struct LeadCard: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-
-    /// The state stands out when it waits on the person.
-    private func meta(_ now: Date) -> AttributedString {
-        var s = AttributedString(Lead.meta(child, now: now))
-        s.foregroundColor = Theme.Text.secondary
-        if child.state == .needsYou, let r = s.range(of: Lead.stateLabel(.needsYou)) {
-            s[r].foregroundColor = Theme.accent
-        }
-        return s
     }
 }
 
@@ -486,7 +485,7 @@ private struct LeadLinksHost: ViewModifier {
                 picked = nil
                 go(c.open)
             }) {
-                LeadSheet(model: model, allowsLeadMode: allowsLeadMode) { c in
+                LeadSheet(model: model, allowsLeadMode: allowsLeadMode, thread: thread) { c in
                     picked = c
                     sheetShown = false
                 }
@@ -509,9 +508,17 @@ private struct LeadLinksHost: ViewModifier {
             }
             #if DEBUG
             .onChange(of: model.showsStrip) { _, shows in
-                if shows, DevLeadFixture.autoOpen == "lead" { sheetShown = true }
+                if shows, ["lead", "thread"].contains(DevLeadFixture.autoOpen) { sheetShown = true }
             }
             #endif
+    }
+
+    /// The thread the sheet opens on; the list without one.
+    private var thread: String? {
+        #if DEBUG
+        if DevLeadFixture.autoOpen == "thread" { return model.links?.shown.first { $0.state == .needsYou }?.ref }
+        #endif
+        return nil
     }
 
     private var taskKey: String { "\(app.connectionGeneration)|\(context?.ref ?? "")|\(context?.scope ?? "")" }

@@ -8370,6 +8370,17 @@ Without --squad: the squad for this folder, or the only one.`;
                 }[c.agent] || c.agent
             }${c.computer ? ` on ${c.computer.label}` : ''}`;
         const line = c => `#${c.n} ${c.title} — ${label(c)}${c.isolated ? ' [isolated]' : ''} · ${c.state.replace('_', ' ')} · ${ago(c.updatedAt)}  (${c.ref})${c.archived ? ' [archived]' : ''}`;
+        // What a thread that needs the user asks, for the lead to pass on.
+        const asked = c => {
+            const a = c.state === 'needs_you' ? c.ask : null;
+            if (!a) return [];
+            const out = [a.title, a.detail, a.code].filter(Boolean).flatMap(t => t.split('\n'));
+            for (const x of a.questions || []) {
+                if (x.question) out.push(x.question);
+                (x.options || []).forEach((o, i) => out.push(`${i + 1}. ${o.label}${o.description ? ` — ${o.description.replace(/\n/g, ' ')}` : ''}`));
+            }
+            return out.length ? ['Asks the user:', ...out.map(t => `  ${t}`)] : [];
+        };
         const durationMs = v => {
             if (v === undefined) return undefined;
             const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)?$/.exec(String(v).trim());
@@ -8447,6 +8458,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.log(line(c));
                 const said = c.report || c.lastReply;
                 if (said && !['working', 'starting'].includes(c.state)) console.log(`  ${said.replace(/\n/g, '\n  ')}`);
+                for (const t of asked(c)) console.log(`  ${t}`);
             }
             if (o.timedOut) {
                 console.log(`(timed out; still running: ${o.children.filter(c => ['working', 'starting'].includes(c.state)).map(c => `#${c.n}`).join(' ')})`);
@@ -8463,7 +8475,10 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             console.log(`${o.lead.title}${o.lead.active ? ' (lead mode)' : ''}${o.lead.goal ? `\nGoal: ${o.lead.goal}` : ''}`);
             if (!o.children.length) console.log('No threads yet (alma lead spawn).');
-            for (const c of o.children) console.log(line(c));
+            for (const c of o.children) {
+                console.log(line(c));
+                for (const t of asked(c)) console.log(`  ${t}`);
+            }
             return;
         }
         if (sub === 'read') {

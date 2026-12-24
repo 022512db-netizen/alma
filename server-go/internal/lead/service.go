@@ -314,6 +314,10 @@ type liveRec struct {
 	LastReply, Report *string
 	Updated           int64
 	Title             string
+	// Ask is what a thread that needs the user waits for (ask.go), as read
+	// at askAt.
+	Ask   *Ask
+	askAt int64
 }
 
 type pendRec struct {
@@ -405,7 +409,10 @@ type Service struct {
 	live            map[string]*liveRec
 	// freshAt is when a herdr thread was last asked to start or given a
 	// message.
-	freshAt      map[string]int64
+	freshAt map[string]int64
+	// answeredAt is when the user last answered a thread from the panel.
+	answeredAt   map[string]int64
+	prs          map[string]*prLook
 	startedAt    int64
 	lastPolled   map[string]int64
 	woken        map[string]bool
@@ -430,6 +437,8 @@ func New(o Options) *Service {
 		leads:        map[string]*leadRec{},
 		live:         map[string]*liveRec{},
 		freshAt:      map[string]int64{},
+		answeredAt:   map[string]int64{},
+		prs:          map[string]*prLook{},
 		lastPolled:   map[string]int64{},
 		woken:        map[string]bool{},
 		pending:      map[string]*pendRec{},
@@ -1417,6 +1426,9 @@ func (s *Service) view(ctx context.Context, c *childRec) *jsonx.Object {
 		updated = lv.Updated
 	}
 	o.Set("lastReply", reply)
+	if lv != nil && lv.Ask != nil {
+		o.Set("ask", lv.Ask.json())
+	}
 	o.Set("updatedAt", updated)
 	o.Set("archived", c.Archived)
 	if c.Isolated {

@@ -30,6 +30,7 @@ type leadE2E struct {
 	links    map[string]map[string]any
 	archived map[string]bool
 	handoffs []map[string]any
+	answers  []map[string]any
 }
 
 func leadE2EKid(ref, agent, title, state string, mins int, computer, reply string, open map[string]any) map[string]any {
@@ -51,6 +52,13 @@ func leadE2EKid(ref, agent, title, state string, mins int, computer, reply strin
 // leadE2ELead is a lead at work: four threads (one needs the person), one
 // archived.
 func leadE2ELead(ref, title string, open map[string]any, notesOpen map[string]any) map[string]any {
+	flaky := leadE2EKid("herdr:ab12/w1:p4", "claude", "Fix the flaky upload test", "needs_you", 3, "Mac mini",
+		"It passes alone but fails in the full suite: two tests share the clock. Should I serialise the upload tests, or mock the clock?",
+		map[string]any{"pane": "w1:p4", "computer": map[string]any{"id": "ab12", "label": "Mac mini"}})
+	flaky["ask"] = map[string]any{"id": "q1", "source": "question", "title": "", "detail": "", "code": "", "questions": []map[string]any{{
+		"header": "Tests", "question": "Should I serialise the upload tests, or mock the clock?", "multi": false, "custom": true,
+		"options": []map[string]any{{"label": "Mock the clock (Recommended)", "description": "Each test gets its own time."},
+			{"label": "Serialise them", "description": "Slower by about 40 seconds."}}}}}
 	return map[string]any{
 		"ref": ref,
 		"lead": map[string]any{"ref": ref, "title": title, "active": true, "createdAt": time.Now().Add(-time.Hour).UnixMilli(), "open": open,
@@ -58,9 +66,7 @@ func leadE2ELead(ref, title string, open map[string]any, notesOpen map[string]an
 		"children": []map[string]any{
 			leadE2EKid("alma:notes", "alma", "Release notes", "working", 1, "",
 				"Drafting the highlights from the merged PRs — 14 of 22 summarised so far, grouping the fixes by area.", notesOpen),
-			leadE2EKid("herdr:ab12/w1:p4", "claude", "Fix the flaky upload test", "needs_you", 3, "Mac mini",
-				"It passes alone but fails in the full suite: two tests share the clock. Should I serialise the upload tests, or mock the clock?",
-				map[string]any{"pane": "w1:p4", "computer": map[string]any{"id": "ab12", "label": "Mac mini"}}),
+			flaky,
 			leadE2EKid("herdr:w1:p5", "codex", "Bump dependencies", "done", 12, "",
 				"All 31 packages updated; go test ./... and pnpm test pass. Two majors held back: react-router 8 and vite 9.", map[string]any{"pane": "w1:p5"}),
 			leadE2EKid("herdr:w1:p6", "pi", "Changelog screenshots", "starting", 0, "", "", map[string]any{"pane": "w1:p6"}),
@@ -72,6 +78,20 @@ func leadE2ELead(ref, title string, open map[string]any, notesOpen map[string]an
 
 func newLeadE2E() *leadE2E {
 	return &leadE2E{links: map[string]map[string]any{}, archived: map[string]bool{"herdr:w1:p7": true}}
+}
+
+// kid is a lead's thread; s.mu held.
+func (s *leadE2E) kid(ref string) map[string]any {
+	for _, l := range s.links {
+		if kids, ok := l["children"].([]map[string]any); ok {
+			for _, ch := range kids {
+				if ch["ref"] == ref {
+					return ch
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *leadE2E) handler() http.HandlerFunc {
@@ -131,6 +151,20 @@ func (s *leadE2E) handler() http.HandlerFunc {
 				"computers": []map[string]any{{"id": "ab12", "label": "Mac mini", "state": "online"}, {"id": "cd34", "label": "Studio", "state": "online"}},
 				"cwd":       "/Users/me/src/alma", "projectId": nil, "defaultAgent": "claude",
 			})
+		case "/api/lead/detail":
+			ch := s.kid(r.URL.Query().Get("child"))
+			var pr any
+			if ch["state"] == "needs_you" {
+				pr = map[string]any{"number": 213, "url": "https://github.com/acme/app/pull/213", "title": "Give each upload test its own clock", "state": "OPEN",
+					"draft": false, "branch": "fix/upload-clock", "base": "main", "checks": "failure", "mergeable": "MERGEABLE", "review": nil}
+			}
+			write(map[string]any{"child": ch, "says": ch["lastReply"], "pr": pr})
+		case "/api/lead/answer":
+			s.answers = append(s.answers, body)
+			ch := s.kid(body["child"].(string))
+			delete(ch, "ask")
+			ch["state"] = "working"
+			write(ch)
 		case "/api/lead/archive":
 			s.archived[body["child"].(string)] = body["archived"] == true
 			write(map[string]any{"ref": body["child"], "archived": body["archived"]})
@@ -268,8 +302,14 @@ func TestE2ELeadAlma(t *testing.T) {
 		}
 		x.wait(300 * time.Millisecond)
 
-		// A card opens its thread: the banners there.
+		// A card shows its thread in the panel; Open there goes to its
+		// chat: the banners.
 		leadE2EClickAt(t, tt, "Release notes", func(r ui.Rect) bool { return r.X > 900 }, false) // the card, not the sidebar row
+		until("the detail", func() bool { return a.leadHub().refs[lref].det.d != nil && !tt.HasText("Bump dependencies") })
+		if a.current != leadID {
+			t.Errorf("a card left the lead's chat")
+		}
+		leadE2EClickAt(t, tt, "Open", func(r ui.Rect) bool { return r.X > 900 && r.Y < 60 }, false)
 		until("the banners", func() bool {
 			return a.current == notesID && tt.HasText("Led by Ship 1.2") && tt.HasText("Continued from Collect the merged PRs")
 		})
@@ -360,6 +400,23 @@ func TestE2ELeadHerdr(t *testing.T) {
 			}
 			e.idle(500 * time.Millisecond)
 			shot(t, tt, "lead-herdr-panel-"+scheme)
+
+			// The thread that waits, answered in the panel; Esc goes back.
+			leadE2EClickAt(t, tt, "Fix the flaky upload test", func(r ui.Rect) bool { return r.X > 800 }, false)
+			e.until(t, "the question", func() bool { return tt.HasText("Serialise them") && tt.HasText("#213") })
+			tt.Move(640, 5)
+			e.idle(500 * time.Millisecond)
+			shot(t, tt, "lead-herdr-detail-"+scheme)
+			if err := tt.Click("Serialise them"); err != nil {
+				t.Fatal(err)
+			}
+			e.until(t, "the answer", func() bool { ls.mu.Lock(); defer ls.mu.Unlock(); return len(ls.answers) == 1 })
+			e.until(t, "the thread at work", func() bool { return !tt.HasText("Serialise them") })
+			e.idle(500 * time.Millisecond)
+			shot(t, tt, "lead-herdr-answered-"+scheme)
+			tt.Key(0, ui.KeyEscape)
+			e.until(t, "the list again", func() bool { return tt.HasText("Bump dependencies") })
+			e.idle(300 * time.Millisecond)
 			tt.Key(0, ui.KeyEscape)
 			e.idle(500 * time.Millisecond)
 			if e.a.leadHub().panelRef != "" {

@@ -6,6 +6,7 @@
 
 package me.yetone.alma.networking
 
+import me.yetone.alma.agents.HerdrPR
 import me.yetone.alma.support.JsonValue
 
 /** A computer as the server knows it; null in [LeadOpen]/[LeadChild] is the server's own. */
@@ -32,6 +33,66 @@ data class LeadChild(
     val updatedAt: Long,
     val archived: Boolean,
     val open: LeadOpen,
+    /** What it waits on the person for; null when it doesn't, or when the
+     *  computer's Alma doesn't say. */
+    val ask: LeadAsk? = null,
+)
+
+/** What a thread asks the person (docs/lead.md, The thread's ask). */
+data class LeadAsk(
+    val id: String,
+    val source: Source,
+    val title: String,
+    val detail: String,
+    val code: String,
+    val danger: Boolean,
+    val questions: List<Question>,
+) {
+    /** AskUserQuestion, a tool's approval, or the choice on an agent's screen. */
+    enum class Source(val raw: String) { Question("question"), Approval("approval"), Screen("screen") }
+
+    /** What an option does, where Alma knows. */
+    enum class Kind(val raw: String) { AllowOnce("allow_once"), AllowAlways("allow_always"), Deny("deny"), Text("text") }
+
+    data class Option(val label: String, val detail: String = "", val kind: Kind? = null, val checked: Boolean = false)
+
+    data class Question(
+        val header: String,
+        val text: String,
+        val multi: Boolean,
+        /** Takes the person's own words. */
+        val custom: Boolean,
+        val secret: Boolean,
+        val options: List<Option>,
+    )
+
+    /** One question with one answer: a tap on an option is all of it. */
+    val atOnce: Boolean get() = questions.size == 1 && !questions[0].multi
+
+    /** The ask in one line, for the thread's card. */
+    val line: String
+        get() {
+            fun one(s: String) = s.split(spaces).filter { it.isNotEmpty() }.joinToString(" ")
+            if (source == Source.Question) questions.firstOrNull { it.text.isNotEmpty() }?.let { return one(it.text) }
+            val parts = listOf(title, code).map(::one).filter { it.isNotEmpty() }
+            return if (parts.isEmpty()) one(questions[0].text) else parts.joinToString(" · ")
+        }
+
+    private companion object { val spaces = Regex("\\s+") }
+}
+
+/** One question's answer: the options picked (from 1) and the person's own words. */
+data class LeadAskAnswer(val selected: List<Int> = emptyList(), val text: String = "") {
+    val json: JsonValue
+        get() = if (text.isEmpty()) JsonValue.of("selected" to selected) else JsonValue.of("selected" to selected, "text" to text)
+}
+
+/** A thread opened in the lead's sheet: GET /api/lead/detail. */
+data class LeadDetail(
+    val child: LeadChild,
+    /** Its last message, whole. */
+    val says: String?,
+    val pr: HerdrPR?,
 )
 
 data class LeadInfo(val ref: String, val title: String, val goal: String, val active: Boolean, val createdAt: Long, val open: LeadOpen)
@@ -52,6 +113,11 @@ data class LeadLinks(
     val archived: List<LeadChild> get() = children.filter { it.archived }
     /** Something to show at all: threads, or a banner. */
     val isEmpty: Boolean get() = lead == null && children.isEmpty() && ledBy == null && handoffFrom == null && handoffTo.isEmpty()
+
+    /** The same links with one thread's row as an answer gave it. */
+    fun with(child: LeadChild): LeadLinks =
+        if (children.none { it.ref == child.ref && it != child }) this
+        else copy(children = children.map { if (it.ref == child.ref) child else it })
 }
 
 sealed class LeadLinksReply {
@@ -119,7 +185,40 @@ object LeadJson {
             updatedAt = j["updatedAt"]?.long ?: 0L,
             archived = j["archived"]?.bool ?: false,
             open = open(j["open"]),
+            ask = ask(j["ask"]),
         )
+    }
+
+    /** null: there is none, or it has nothing to answer. */
+    fun ask(j: JsonValue?): LeadAsk? {
+        if (j?.obj == null) return null
+        val id = j["id"].str() ?: return null
+        fun words(k: String) = j[k]?.string?.trim() ?: ""
+        val questions = j["questions"]?.array.orEmpty().map { q ->
+            LeadAsk.Question(
+                header = q["header"]?.string ?: "",
+                text = q["question"]?.string?.trim() ?: "",
+                multi = q["multi"]?.bool ?: false,
+                custom = q["custom"]?.bool ?: false,
+                secret = q["secret"]?.bool ?: false,
+                options = q["options"]?.array.orEmpty().map { o ->
+                    LeadAsk.Option(
+                        o["label"]?.string ?: "", o["description"]?.string ?: "",
+                        LeadAsk.Kind.entries.firstOrNull { it.raw == o["kind"]?.string }, o["checked"]?.bool ?: false,
+                    )
+                },
+            )
+        }
+        if (questions.isEmpty()) return null
+        return LeadAsk(
+            id, LeadAsk.Source.entries.firstOrNull { it.raw == j["source"]?.string } ?: LeadAsk.Source.Question,
+            words("title"), words("detail"), words("code"), j["danger"]?.bool ?: false, questions,
+        )
+    }
+
+    fun detail(j: JsonValue?): LeadDetail? {
+        val c = child(j?.get("child")) ?: return null
+        return LeadDetail(c, j?.get("says")?.string?.trim()?.takeIf { it.isNotEmpty() }, j?.get("pr")?.takeIf { it.obj != null }?.let(HerdrPR::from))
     }
 
     fun info(j: JsonValue?): LeadInfo? {
@@ -251,6 +350,17 @@ class LeadApi(val backend: Backend) {
 
     suspend fun read(child: String, limit: Int = 20): String =
         check(backend.get("/api/lead/read?child=" + q(child) + "&limit=$limit"))?.get("text")?.string ?: ""
+
+    /** One thread, with what it asks and its pull request. */
+    suspend fun detail(lead: String, child: String): LeadDetail =
+        LeadJson.detail(check(backend.get("/api/lead/detail?lead=" + q(lead) + "&child=" + q(child)))) ?: throw ApiError(0, "Unexpected answer")
+
+    /** Answers what a thread asks, one answer per question. 409: it asks
+     *  something else by now, and nothing was sent. */
+    suspend fun answer(lead: String, child: String, ask: String, answers: List<LeadAskAnswer>): LeadChild =
+        LeadJson.child(check(backend.post("/api/lead/answer", JsonValue.of(
+            "lead" to lead, "child" to child, "ask" to ask, "answers" to answers.map { it.json },
+        )))) ?: throw ApiError(0, "Unexpected answer")
 
     suspend fun attach(lead: String, child: String): LeadChild? = LeadJson.child(check(backend.post("/api/lead/attach", JsonValue.of("lead" to lead, "child" to child))))
 

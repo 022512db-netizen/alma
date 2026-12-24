@@ -592,6 +592,7 @@ type reportItem struct {
 	computer  string // "" = null
 	state     string
 	lastReply *string
+	asks      string // what it waits for ("" = not known)
 }
 
 var stateWords = map[string]string{
@@ -631,6 +632,9 @@ func reportText(items []reportItem, remaining int) string {
 		lines = append(lines, "", "#"+itoa(it.n)+" \""+it.title+"\" ("+where+") "+stateWords[it.state]+".")
 		if it.lastReply != nil && *it.lastReply != "" {
 			lines = append(lines, "Its last reply:\n"+clipEnds(*it.lastReply, reportShare(len(items))))
+		}
+		if it.asks != "" {
+			lines = append(lines, "It asks the user:\n"+clipEnds(it.asks, reportShare(len(items))))
 		}
 	}
 	left := "No other thread is working."

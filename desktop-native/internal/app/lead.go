@@ -44,6 +44,9 @@ type leadRef struct {
 	menuX, menuY float32
 	menuShown    string
 	menuPres     presence
+	det          leadDetailSt // the thread open in it (lead_detail.go)
+	pageShown    string       // the page last drawn: det.ref, "" for the list
+	pageDrawn    bool
 }
 
 type leadPoll struct {
@@ -95,6 +98,7 @@ type leadHub struct {
 	// unsupported: the server has no /api/lead (an older Alma); asked
 	// again after a while.
 	unsupportedAt time.Time
+	noDetail      *api.Client // this one's Alma has no /api/lead/detail
 
 	// The panel: the ref whose strip opened it, the one drawn while it
 	// leaves.
@@ -379,6 +383,10 @@ func (a *App) leadFrame() {
 		if r.poll != nil && r.want+1 < h.frame && time.Since(r.wantAt) > 3*time.Second {
 			r.poll.cancel()
 			r.poll = nil
+		}
+		if r.det.poll != nil && r.det.want+1 < h.frame && time.Since(r.det.wantAt) > 3*time.Second {
+			r.det.poll.cancel()
+			r.det.poll = nil
 		}
 	}
 	if a.client != nil && !h.allBusy && !h.unsupported() && time.Since(h.allAt) > 20*time.Second {

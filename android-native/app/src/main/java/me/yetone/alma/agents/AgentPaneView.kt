@@ -2603,9 +2603,10 @@ private const val PROMPT_COMMAND_LINES = 12
 
 /** The command a prompt asks about, whole: wrapped, never cut off unseen.
  *  A long one shows its first [PROMPT_COMMAND_LINES] rows and opens up
- *  under "Show all". `cutAbove`: its start is above the top of the screen. */
+ *  under "Show all". `cutAbove`: its start is above the top of the screen.
+ *  A tap runs [showAll], which goes to the screen; null: there is none here. */
 @Composable
-private fun PromptCommand(command: String, cutAbove: Boolean, showAll: () -> Unit) {
+internal fun PromptCommand(command: String, cutAbove: Boolean, showAll: (() -> Unit)?) {
     var copyMenu by remember { mutableStateOf(false) }
     var expanded by remember(command) { mutableStateOf(false) }
     /** Rows it takes laid out whole, and where the last row shown closed ends. */
@@ -2621,13 +2622,13 @@ private fun PromptCommand(command: String, cutAbove: Boolean, showAll: () -> Uni
                 Modifier.fillMaxWidth()
                     .contextMenuAnchor(anchor)
                     .clip(RoundedCornerShape(10.dp))
-                    .pressable(scale = 1f, onLongClick = {
+                    .pressable(scale = 1f, dim = if (showAll == null) 1f else 0.85f, onLongClick = {
                         Haptics.impact(Haptics.Impact.Medium)
                         copyMenu = true
-                    }) { showAll() }
+                    }) { showAll?.invoke() }
                     .background(Theme.Text.primary.copy(alpha = 0.06f))
                     .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .semantics { contentDescription = "Shows the screen" },
+                    .then(if (showAll == null) Modifier else Modifier.semantics { contentDescription = "Shows the screen" }),
             ) {
                 if (cutAbove) androidx.compose.material3.Text("⋯", style = style, color = Theme.Text.secondary)
                 val shown = cut

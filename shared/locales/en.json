@@ -7837,6 +7837,7 @@
         "archive": "Archive",
         "unarchive": "Unarchive",
         "openThread": "Open",
+        "askChanged": "The question has changed. Nothing was sent.",
         "more": "More",
         "handoff": {
             "menu": "Hand off…",

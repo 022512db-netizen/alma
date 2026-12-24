@@ -40,6 +40,66 @@ type LeadChild struct {
 	UpdatedAt int64         `json:"updatedAt"` // ms
 	Archived  bool          `json:"archived"`
 	Open      LeadOpen      `json:"open"`
+	// Ask is what it waits for the user for (needs_you); nil when the
+	// server can't tell, or is an older one.
+	Ask *LeadAsk `json:"ask,omitempty"`
+}
+
+// LeadAsk is a thread's question, a tool it wants allowed, or the choice
+// on a coding agent's screen, in one shape.
+type LeadAsk struct {
+	ID        string            `json:"id"`
+	Source    string            `json:"source"` // question | approval | screen
+	Title     string            `json:"title"`
+	Detail    string            `json:"detail"`
+	Code      string            `json:"code"`
+	Danger    bool              `json:"danger"`
+	Questions []LeadAskQuestion `json:"questions"`
+}
+
+// LeadAskQuestion is one question of an ask.
+type LeadAskQuestion struct {
+	Header   string          `json:"header"`
+	Question string          `json:"question"`
+	Multi    bool            `json:"multi"`
+	Custom   bool            `json:"custom"` // takes words of the user's own
+	Secret   bool            `json:"secret"`
+	Options  []LeadAskOption `json:"options"`
+}
+
+// LeadAskOption is one choice.
+type LeadAskOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Kind        string `json:"kind"` // allow_once | allow_always | deny | text | ""
+	Checked     bool   `json:"checked"`
+}
+
+// LeadAnswer answers one question: Selected are its options from 1.
+type LeadAnswer struct {
+	Selected []int  `json:"selected"`
+	Text     string `json:"text,omitempty"`
+}
+
+// LeadPR is the pull request of a thread's branch.
+type LeadPR struct {
+	Number    int    `json:"number"`
+	URL       string `json:"url"`
+	Title     string `json:"title"`
+	State     string `json:"state"` // OPEN | MERGED | CLOSED
+	Draft     bool   `json:"draft"`
+	Branch    string `json:"branch"`
+	Base      string `json:"base"`
+	Checks    string `json:"checks"` // pending | success | failure | ""
+	Mergeable string `json:"mergeable"`
+}
+
+// LeadDetail is GET /api/lead/detail: a thread for the panel. Says is what
+// it last said, whole where LeadChild.LastReply is its start.
+type LeadDetail struct {
+	Child LeadChild `json:"child"`
+	Says  *string   `json:"says"`
+	PR    *LeadPR   `json:"pr"`
 }
 
 // LeadInfo is a lead conversation.
@@ -370,6 +430,30 @@ func (c *Client) LeadTargetsFor(ctx context.Context, ref, computer string) (*Lea
 	}
 	var out LeadTargets
 	if err := c.do(ctx, http.MethodGet, p, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadDetail is one thread of a lead, for the panel.
+func (c *Client) LeadDetail(ctx context.Context, lead, child string) (*LeadDetail, error) {
+	var out LeadDetail
+	if err := c.do(ctx, http.MethodGet, "/api/lead/detail?"+url.Values{"lead": {lead}, "child": {child}}.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadAnswer sends the user's answers to a thread's ask, one a question;
+// the thread's row as it is after. A 409: it asks something else by now.
+func (c *Client) LeadAnswer(ctx context.Context, lead, child, ask string, answers []LeadAnswer) (*LeadChild, error) {
+	for i := range answers {
+		if answers[i].Selected == nil {
+			answers[i].Selected = []int{}
+		}
+	}
+	var out LeadChild
+	if err := c.do(ctx, http.MethodPost, "/api/lead/answer", map[string]any{"lead": lead, "child": child, "ask": ask, "answers": answers}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -176,7 +176,6 @@ func TestLeadRequests(t *testing.T) {
 	}
 }
 
-
 func TestLeadHandoffOutlivesDefaultClientTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -205,5 +204,59 @@ func TestLeadHandoffOutlivesDefaultClientTimeout(t *testing.T) {
 	}()
 	if _, err := c.LeadHandoff(ctx, "herdr:w1:p1", LeadTo{Agent: "pi"}, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled ctx: got err=%v, want context.Canceled", err)
+	}
+}
+
+// The panel's calls: a thread's detail with what it asks, and the answer.
+func TestLeadDetailAndAnswer(t *testing.T) {
+	var body map[string]any
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/lead/detail":
+			query = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"child":{"ref":"herdr:w1:p3","n":2,"agent":"claude","kind":"herdr","title":"Build","state":"needs_you","open":{"pane":"w1:p3"},
+				"ask":{"id":"screen-1","source":"screen","title":"","detail":"","code":"git push","questions":[{"header":"Branch","question":"Which branch?","multi":false,"custom":true,"options":[{"label":"main","description":"The default"},{"label":"Type something","description":"","kind":"text"}]}]}},
+				"says":"Which branch?","pr":{"number":12,"url":"https://github.com/o/r/pull/12","title":"Build","state":"OPEN","draft":false,"branch":"b","base":"main","checks":null,"mergeable":"MERGEABLE","review":null}}`))
+		case "POST /api/lead/answer":
+			body = nil
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["ask"] == "old" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":"it asks something else now"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"ref":"herdr:w1:p3","n":2,"state":"working","open":{"pane":"w1:p3"}}`))
+		}
+	}))
+	defer srv.Close()
+	c, ctx := NewClient(srv.URL), context.Background()
+	d, err := c.LeadDetail(ctx, "alma:t1", "herdr:w1:p3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != "child=herdr%3Aw1%3Ap3&lead=alma%3At1" {
+		t.Fatalf("query %q", query)
+	}
+	a := d.Child.Ask
+	if a == nil || a.ID != "screen-1" || a.Code != "git push" || len(a.Questions) != 1 || !a.Questions[0].Custom || a.Questions[0].Options[1].Kind != "text" {
+		t.Fatalf("ask %+v", a)
+	}
+	if d.Says == nil || *d.Says != "Which branch?" || d.PR == nil || d.PR.Number != 12 || d.PR.Checks != "" {
+		t.Fatalf("detail %+v", d)
+	}
+	ch, err := c.LeadAnswer(ctx, "alma:t1", "herdr:w1:p3", "screen-1", []LeadAnswer{{Selected: []int{1}}, {Text: "dev"}})
+	if err != nil || ch.State != "working" || ch.Ask != nil {
+		t.Fatalf("answer %+v %v", ch, err)
+	}
+	b, _ := json.Marshal(body)
+	if string(b) != `{"answers":[{"selected":[1]},{"selected":[],"text":"dev"}],"ask":"screen-1","child":"herdr:w1:p3","lead":"alma:t1"}` {
+		t.Fatalf("body %s", b)
+	}
+	_, err = c.LeadAnswer(ctx, "alma:t1", "herdr:w1:p3", "old", []LeadAnswer{{Selected: []int{1}}})
+	var ae *Error
+	if !errors.As(err, &ae) || ae.Status != http.StatusConflict {
+		t.Fatalf("old ask: %v", err)
 	}
 }

@@ -1,6 +1,13 @@
 package me.yetone.alma.lead
 
+import kotlinx.coroutines.runBlocking
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.networking.LeadAgentOption
+import me.yetone.alma.networking.LeadApi
+import me.yetone.alma.networking.LeadAsk
+import me.yetone.alma.networking.LeadAskAnswer
 import me.yetone.alma.networking.LeadChild
 import me.yetone.alma.networking.LeadComputer
 import me.yetone.alma.networking.LeadHandoffTo
@@ -318,5 +325,163 @@ class LeadTest {
         assertEquals("新しい順", LeadThreadSort.Newest.title)
         assertEquals("古い順", LeadThreadSort.Oldest.title)
         assertEquals("最近の更新順", LeadThreadSort.Recent.title)
+    }
+
+    // ---- The thread's ask ----
+
+    private fun ask(json: String): LeadAsk = LeadJson.ask(JsonValue.parse(json))!!
+
+    private val twoQuestions = """
+    {"id":"q1","source":"question","title":"","detail":"","code":"","questions":[
+      {"header":"Key","question":"Which key?","multi":false,"custom":true,"options":[
+        {"label":"The old one (Recommended)","description":"Trusted."},{"label":"A new one","description":""}]},
+      {"header":"","question":"Which platforms?","multi":true,"custom":true,"options":[
+        {"label":"iPhone","description":""},{"label":"iPad","description":"","checked":true}]}]}
+    """
+
+    private val approval = """
+    {"id":"a1","source":"approval","title":"Allow Bash Command?","detail":"","code":"rm -rf\n  build","danger":true,"questions":[
+      {"header":"","question":"","multi":false,"custom":false,"options":[
+        {"label":"Allow","description":"","kind":"allow_once"},{"label":"Allow in This Chat","description":"","kind":"allow_always"},
+        {"label":"Deny","description":"","kind":"deny"}]}]}
+    """
+
+    @Test fun decodesAsk() {
+        val a = ask(twoQuestions)
+        assertEquals(LeadAsk.Source.Question, a.source)
+        assertFalse("two questions wait for Submit", a.atOnce)
+        assertEquals("Which key?", a.line)
+        val first = a.questions[0].options[0]
+        assertTrue(first.recommended)
+        assertEquals("The old one", first.title)
+        assertTrue(a.questions[1].options[1].checked)
+
+        val ok = ask(approval)
+        assertTrue(ok.danger)
+        assertTrue(ok.atOnce)
+        assertEquals("Allow Bash Command? · rm -rf build", ok.line)
+        assertEquals(listOf(LeadAsk.Kind.AllowOnce, LeadAsk.Kind.AllowAlways, LeadAsk.Kind.Deny), ok.questions[0].options.map { it.kind })
+        assertEquals(listOf("Allow", "Allow in Chat", "Deny"), ok.questions[0].options.map { it.title })
+        Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+        assertEquals(listOf("允许", "本对话允许", "拒绝"), ok.questions[0].options.map { it.title })
+    }
+
+    /** An Alma from before the ask, and anything that can't be answered: none. */
+    @Test fun noAsk() {
+        assertTrue(links(fixture).children.all { it.ask == null })
+        for (j in listOf("null", """{"id":"x","source":"question","questions":[]}""", """{"id":"","questions":[{"question":"?"}]}"""))
+            assertNull(j, LeadJson.ask(JsonValue.parse(j)))
+    }
+
+    @Test fun draftOfTwoQuestions() {
+        val a = ask(twoQuestions)
+        var d = LeadAskDraft.of(a)
+        assertTrue("what is ticked on the screen starts ticked", d.picked(2, 1))
+        assertNull("the first has no answer", d.answers(a))
+        d = d.pick(1, 0, false).pick(2, 0, false).pick(1, 1, true)
+        assertEquals(listOf(LeadAskAnswer(listOf(2)), LeadAskAnswer(listOf(1, 2))), d.answers(a))
+        // Own words are the answer where one is wanted, and go with the rest
+        // where several are.
+        d = d.write(" both ", 0, false).write("Vision", 1, true)
+        assertEquals(listOf(LeadAskAnswer(emptyList(), "both"), LeadAskAnswer(listOf(1, 2), "Vision")), d.answers(a))
+        d = d.pick(1, 0, false)
+        assertEquals("", d.text(0))
+        // Nothing ticked is no answer to a question asked in a chat.
+        d = d.write("", 1, true).pick(1, 1, true).pick(2, 1, true)
+        assertNull(d.answers(a))
+    }
+
+    @Test fun draftOfAScreenWithBoxes() {
+        val a = ask("""{"id":"s1","source":"screen","questions":[{"question":"Which?","multi":true,"custom":false,"options":[{"label":"A"},{"label":"B"}]}]}""")
+        assertEquals("none ticked is an answer on a screen", listOf(LeadAskAnswer(emptyList(), "")), LeadAskDraft.of(a).answers(a))
+    }
+
+    private class Asked(val method: String, val path: String, val body: JsonValue?)
+
+    private class Server(var status: Int = 200, var json: String = "{}") : Backend {
+        val calls = mutableListOf<Asked>()
+        override val displayName = "test"
+        override val isEncrypted = false
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            calls += Asked(method, path, body?.let { JsonValue.parse(String(it)) })
+            return HttpResponse(status, mapOf("content-type" to "application/json"), json.toByteArray())
+        }
+        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = throw IllegalStateException("offline")
+        override suspend fun socket(path: String): BackendSocket = throw IllegalStateException("offline")
+        override suspend fun shutdown() {}
+    }
+
+    private val pr = """{"number":7,"url":"https://github.com/a/b/pull/7","title":"Fix","state":"OPEN","draft":false,"branch":"x","base":"main","checks":"failure"}"""
+
+    @Test fun detailAndAnswerRequests() = runBlocking {
+        val s = Server(json = """{"child":{"ref":"herdr:p1","n":1,"agent":"claude","state":"needs_you","ask":$approval},"says":" Done. ","pr":$pr}""")
+        val api = LeadApi(s)
+        val d = api.detail("alma:c1", "herdr:a1b2c3d4e5f60718/w2:p7")
+        assertEquals("Done.", d.says)
+        assertEquals(7, d.pr?.number)
+        assertEquals("a1", d.child.ask?.id)
+        assertEquals("GET", s.calls.last().method)
+        assertEquals("lead=alma:c1&child=herdr:a1b2c3d4e5f60718/w2:p7", java.net.URLDecoder.decode(s.calls.last().path.substringAfter("?"), "UTF-8"))
+
+        s.json = """{"ref":"herdr:p1","n":1,"agent":"claude","state":"working"}"""
+        val row = api.answer("alma:c1", "herdr:p1", "a1", listOf(LeadAskAnswer(listOf(2)), LeadAskAnswer(text = "x")))
+        assertEquals("working", row.state)
+        assertEquals("/api/lead/answer", s.calls.last().path)
+        assertEquals(
+            JsonValue.parse("""{"lead":"alma:c1","child":"herdr:p1","ask":"a1","answers":[{"selected":[2]},{"selected":[],"text":"x"}]}"""),
+            s.calls.last().body,
+        )
+    }
+
+    /** What the page does with an answer: the row it gave shows at once and
+     *  the question goes; a refused one stays, with why. */
+    @Test fun answersFromThePage() = runBlocking {
+        val asking = """{"ref":"herdr:p1","n":1,"agent":"claude","state":"needs_you","ask":$approval}"""
+        val list = LeadLinksModel("alma:c1")
+        list.apply(links("""{"etag":"1","ref":"alma:c1","children":[$asking]}"""))
+        val row = list.links!!.children[0]
+        assertEquals("a1", list.ask(row)?.id)
+
+        val s = Server(409, """{"error":"it no longer waits for this answer"}""")
+        val page = LeadDetailModel("herdr:p1")
+        val a = row.ask!!
+        assertFalse(page.answer(a, listOf(LeadAskAnswer(listOf(1))), 1, LeadApi(s), list))
+        assertEquals("The question has changed. Nothing was sent.", page.failure)
+        assertNull(page.sending)
+        s.status = 502; s.json = """{"error":"herdr did not answer"}"""
+        assertFalse(page.answer(a, listOf(LeadAskAnswer(listOf(1))), 1, LeadApi(s), list))
+        assertEquals("Not sent: herdr did not answer", page.failure)
+        assertEquals("a1", list.ask(row)?.id)
+
+        // The thread still reads as asking it: hidden all the same.
+        s.status = 200; s.json = asking
+        assertTrue(page.answer(a, listOf(LeadAskAnswer(listOf(1))), 1, LeadApi(s), list))
+        assertNull(page.failure)
+        assertNull(list.ask(list.links!!.children[0]))
+        // The next question shows.
+        list.take(LeadJson.child(JsonValue.parse("""{"ref":"herdr:p1","n":1,"state":"needs_you","ask":{"id":"a2","questions":[{"question":"?"}]}}"""))!!)
+        assertEquals("a2", list.ask(list.links!!.children[0])?.id)
+    }
+
+    /** Alma from before this has no such route; a thread that left the lead
+     *  is a 404 too, in the lead's own words. */
+    @Test fun detailEnds() = runBlocking {
+        for ((json, end) in listOf(
+            """{"error":{"message":"Route not found"}}""" to LeadDetailModel.End.Unsupported,
+            """{"error":"no such thread"}""" to LeadDetailModel.End.Gone,
+        )) {
+            val page = LeadDetailModel("herdr:p1")
+            page.run(LeadApi(Server(404, json)), LeadLinksModel("alma:c1"))
+            assertEquals(end, page.end)
+        }
+    }
+
+    @Test fun linksTakeARow() {
+        val l = links(fixture)
+        val row = LeadJson.child(JsonValue.parse("""{"ref":"alma:t2","n":1,"agent":"alma","title":"Copy","state":"done"}"""))!!
+        val after = l.with(row)
+        assertEquals("done", after.children[0].state)
+        assertEquals(l.children.size, after.children.size)
+        assertEquals("a row not there adds none", l, l.with(row.copy(ref = "herdr:gone")))
     }
 }

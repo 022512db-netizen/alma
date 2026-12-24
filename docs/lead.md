@@ -69,7 +69,18 @@ type Child = {
   state: State; lastReply: string | null;      // ≤ 600 chars, the thread's last answer
   updatedAt: number;                           // ms, last state change
   archived: boolean; open: Open;
+  ask?: Ask;                                   // needs_you: what it waits for ("Needs you"); absent when it can't be told
 };
+type Ask = {
+  id: string;                                  // names this question: an answer to another one is refused
+  source: 'question' | 'approval' | 'screen';  // AskUserQuestion, a tool approval, the choice on a coding agent's screen
+  title: string; detail: string; code: string; // what it is about, why, the command or rows as they are; '' for none
+  danger?: true;
+  questions: { header: string; question: string; multi: boolean; custom: boolean; secret?: true;
+    options: { label: string; description: string; kind?: 'allow_once' | 'allow_always' | 'deny' | 'text'; checked?: true }[] }[];
+};
+type PR = { number: number; url: string; title: string; state: 'OPEN' | 'MERGED' | 'CLOSED'; draft: boolean; branch: string; base: string;
+  checks: 'pending' | 'success' | 'failure' | null; mergeable: string; review: string | null };
 type LeadInfo = { ref: string; title: string; goal: string; active: boolean; createdAt: number; open: Open };
 type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Computer; title: string; at: number; open: Open };
 ```
@@ -88,6 +99,8 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | POST | `/api/lead/send` | `{child, text, lead?}` | `{ok:true, steered?:bool}`; 409 when the herdr chat is mid-turn. |
 | POST | `/api/lead/wait` | `{children: string[], any?: bool, timeoutMs?: number ≤ 280000, lead?}` | `{children: Child[], timedOut: bool}` — returns when all (or, with `any`, one) of them stopped. Marks the returned states reported. A stopped child whose reply is longer than `lastReply` also has `report` (≤ 6000 chars, its start and its end). |
 | GET | `/api/lead/read` | `child`, `limit?` (messages, default 20) | `{ref, title, state, text}` — plain text transcript excerpt, newest last. |
+| GET | `/api/lead/detail` | `lead`, `child` | `{child: Child, says: string\|null, pr: PR\|null}` — a thread for the panel: its row, what it last said (≤ 6000 chars, its start and its end; its reply so far while it works) and the pull request of its branch. Poll every 2 s while it is open. `pr` is looked up in the background, so the first answer may not have it yet. |
+| POST | `/api/lead/answer` | `{lead?, child, ask: string, answers: {selected?: number[], text?: string}[]}` | `Child` — the user's answer to the thread's `ask`: one entry a question, `selected` its options from 1, `text` words of their own where `custom`. 400 for an answer the question can't take, 409 when it asks something else by now or nothing, 501 where the server can't answer threads. |
 | POST | `/api/lead/attach` | `{lead, child}` | `Child` (an existing thread joins the lead) |
 | POST | `/api/lead/archive` | `{lead, child, archived?: bool=true}` | `Child` (hidden from the cards; nothing is stopped) |
 | POST | `/api/lead/handoff` | `{from, to: {agent, computer?, cwd?, workspace?, projectId?, model?}, note?}` | `{target: LinkRef, child: Child\|null}` — starts the target with a brief made from the source and the note, records the handoff (source ↔ target), and when the source belongs to a lead, the target joins that lead (origin `handoff`). |
@@ -97,6 +110,24 @@ State mapping:
 
 - Alma chat: run-status `running` → `working` (`starting` before its first reply), `done` → `done`, `idle` → `idle`, `error` → `error`, `stopped` → `stopped`; a pending tool approval or AskUserQuestion → `needs_you`.
 - herdr chat: `working` → `working`, `blocked` → `needs_you`, `done` → `done`, `idle` → `idle` (or `starting` right after spawn), pane gone → `missing`.
+
+### Needs you
+
+A thread that waits for the user says for what in `ask`: an Alma chat's
+AskUserQuestion or tool approval, or the choice on a coding agent's screen,
+all in one shape, so a client draws one card for the three and the user
+answers from the lead's panel without leaving it. The report to the lead and
+`alma lead status` / `wait` carry the question too.
+
+- The answer is the user's. There is no `alma lead` command for it, and the
+  skill says so: a lead tells the user what its threads ask.
+- The thread is looked at again before an answer goes in, and an answer to a
+  question that is no longer there is refused (409), so a tap never lands on
+  the next question.
+- A client labels `allow_once`, `allow_always` and `deny` in its own words.
+- `ask`, `detail` and `answer` are the Go server's (`server-go/internal/lead/ask.go`).
+  The Node server has none of them; a client then shows the thread without
+  the question, and Open.
 
 ### Report back
 

@@ -36,10 +36,12 @@ func (s *Service) setLive(ref, state string, lastReply *string, title string) {
 		return
 	}
 	updated := s.now()
+	var ask *Ask
+	var askAt int64
 	if prev != nil && prev.State == state {
-		updated = prev.Updated
+		updated, ask, askAt = prev.Updated, prev.Ask, prev.askAt
 	}
-	s.live[ref] = &liveRec{State: state, LastReply: reply, Report: report, Updated: updated, Title: title}
+	s.live[ref] = &liveRec{State: state, LastReply: reply, Report: report, Updated: updated, Title: title, Ask: ask, askAt: askAt}
 }
 
 // liveState is a thread's state as last seen this run, else def; s.mu held.
@@ -267,9 +269,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 			w, err := h.WaitsOnUser(ctx, p.ThreadID)
 			waits = err == nil && w
 		}
-		s.lock()
-		s.setLive(ref, almaState(st.State, waits, st.Answered, false), st.Reply, "")
-		s.mu.Unlock()
+		s.setSeen(ctx, ref, p, almaState(st.State, waits, st.Answered, false), st.Reply, "")
 		return
 	}
 	s.lock()
@@ -316,9 +316,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 				reply = lastAssistant(body)
 			}
 		}
-		s.lock()
-		s.setLive(ref, state, reply, chat.title)
-		s.mu.Unlock()
+		s.setSeen(ctx, ref, p, state, reply, chat.title)
 		return
 	}
 	hd := h.Herdr()
@@ -340,9 +338,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 			reply = r
 		}
 	}
-	s.lock()
-	s.setLive(ref, state, reply, title)
-	s.mu.Unlock()
+	s.setSeen(ctx, ref, p, state, reply, title)
 }
 
 // Sweep refreshes active/unsettled threads and reports stops to their leads.
@@ -459,7 +455,7 @@ func (s *Service) Sweep(ctx context.Context) {
 				if now.Title != "" && now.Title != it.c.Title && it.c.Origin != "spawn" {
 					it.c.Title = now.Title
 				}
-				if before == nil || before.State != now.State || !sameReply(before.LastReply, now.LastReply) {
+				if before == nil || before.State != now.State || !sameReply(before.LastReply, now.LastReply) || before.askID() != now.askID() {
 					markTouched(it.l.Ref)
 				}
 				it.c.LastState = now.State
@@ -516,7 +512,7 @@ func (s *Service) Sweep(ctx context.Context) {
 				it.c.Title = now.Title
 			}
 			unchangedSettled := it.settledState != "" && rs.before == nil && now.State == it.settledState && now.LastReply == nil
-			if !unchangedSettled && (rs.before == nil || rs.before.State != now.State || !sameReply(rs.before.LastReply, now.LastReply)) {
+			if !unchangedSettled && (rs.before == nil || rs.before.State != now.State || !sameReply(rs.before.LastReply, now.LastReply) || rs.before.askID() != now.askID()) {
 				markTouched(it.l.Ref)
 			}
 			it.c.LastState = now.State
@@ -633,7 +629,7 @@ func (s *Service) deliverReports(ctx context.Context) {
 				} else if lr, ok := v.Val("lastReply").(string); ok {
 					reply = &lr
 				}
-				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply})
+				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks()})
 				break
 			}
 		}

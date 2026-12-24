@@ -36,6 +36,9 @@ final class LeadModel {
     @ObservationIgnored private(set) var backend: (any Backend)?
     @ObservationIgnored private(set) var ref = ""
     @ObservationIgnored private let nap = PollNap()
+    /// The computer's Alma can't open a thread here (it is from before
+    /// that): a card goes to its chat, as it did.
+    private(set) var noDetail = false
 
     /// The strip shows once one thread isn't archived, or while Lead mode
     /// is on: switching it from a menu must leave something on screen.
@@ -48,6 +51,7 @@ final class LeadModel {
         if ref != self.ref { links = nil }
         self.backend = backend
         self.ref = ref
+        noDetail = false
         var etag = ""
         var backoff = PollBackoff(base: 2, cap: 8)
         while !Task.isCancelled {
@@ -78,6 +82,39 @@ final class LeadModel {
 
     /// Fetches again at once.
     func refresh() { nap.kick() }
+
+    /// The conversation leading the threads on screen.
+    var leadRef: String { links?.lead?.ref ?? ref }
+
+    /// A thread's row as another read gave it, before the next poll.
+    func take(_ child: LeadChild) {
+        let l = links?.with(child)
+        if l != links { links = l }
+    }
+
+    /// The ask just answered here: hidden while the thread still reads as
+    /// asking it.
+    private var answeredAsk: String?
+    @ObservationIgnored private var answeredClear: Task<Void, Never>?
+
+    /// What `child` asks now.
+    func ask(of child: LeadChild) -> LeadAsk? {
+        guard child.state == .needsYou, let ask = child.ask, ask.id != answeredAsk else { return nil }
+        return ask
+    }
+
+    func answered(_ ask: LeadAsk, _ child: LeadChild) {
+        answeredAsk = ask.id
+        take(child)
+        answeredClear?.cancel()
+        answeredClear = Task { [weak self] in
+            // Still asked after this: the answer didn't take, and it shows.
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { self?.answeredAsk = nil }
+        }
+    }
+
+    func detailUnsupported() { noDetail = true }
 
     private var api: LeadAPI? { backend.map(LeadAPI.init) }
 

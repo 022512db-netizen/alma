@@ -136,6 +136,134 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(Lead.place(of: "0123456789abcdef", context: nil, current: nil, peers: peers), .unpaired)
     }
 
+    // MARK: The thread's ask
+
+    private func ask(_ json: String) throws -> LeadAsk {
+        try XCTUnwrap(LeadAsk(JSONValue.parse(Data(json.utf8))))
+    }
+
+    private static let twoQuestions = """
+    {"id":"q1","source":"question","title":"","detail":"","code":"","questions":[
+      {"header":"Key","question":"Which key?","multi":false,"custom":true,"options":[
+        {"label":"The old one (Recommended)","description":"Trusted."},{"label":"A new one","description":""}]},
+      {"header":"","question":"Which platforms?","multi":true,"custom":true,"options":[
+        {"label":"iPhone","description":""},{"label":"iPad","description":"","checked":true}]}]}
+    """
+
+    private static let approval = """
+    {"id":"a1","source":"approval","title":"Allow Bash Command?","detail":"","code":"rm -rf\\n  build","danger":true,"questions":[
+      {"header":"","question":"","multi":false,"custom":false,"options":[
+        {"label":"Allow","description":"","kind":"allow_once"},{"label":"Allow for this chat","description":"","kind":"allow_always"},
+        {"label":"Deny","description":"","kind":"deny"}]}]}
+    """
+
+    func testDecodesAsk() throws {
+        let a = try ask(Self.twoQuestions)
+        XCTAssertEqual(a.source, .question)
+        XCTAssertFalse(a.atOnce, "two questions wait for Submit")
+        XCTAssertEqual(a.line, "Which key?")
+        let first = a.questions[0].options[0]
+        XCTAssertTrue(first.recommended)
+        XCTAssertEqual(first.title, "The old one")
+        XCTAssertTrue(a.questions[1].options[1].checked)
+
+        let ok = try ask(Self.approval)
+        XCTAssertTrue(ok.danger)
+        XCTAssertTrue(ok.atOnce)
+        XCTAssertEqual(ok.line, "Allow Bash Command? · rm -rf build")
+        XCTAssertEqual(ok.questions[0].options.map(\.kind), [.allowOnce, .allowAlways, .deny])
+        XCTAssertEqual(ok.questions[0].options.map(\.title), [w("Allow", "允许"), w("Allow in Chat", "本对话允许"), w("Deny", "拒绝")])
+    }
+
+    /// An Alma from before the ask, and anything that can't be answered: none.
+    func testNoAsk() throws {
+        XCTAssertTrue(try links().children.allSatisfy { $0.ask == nil })
+        XCTAssertNil(LeadAsk(nil))
+        XCTAssertNil(LeadAsk(.null))
+        XCTAssertNil(LeadAsk(["id": "x", "source": "question", "questions": []]))
+        XCTAssertNil(LeadAsk(["id": "", "questions": [["question": "?"]]]))
+    }
+
+    func testDraftOfTwoQuestions() throws {
+        let a = try ask(Self.twoQuestions)
+        var d = LeadAskDraft(a)
+        XCTAssertTrue(d.picked(2, in: 1), "what is ticked on the screen starts ticked")
+        XCTAssertNil(d.answers(a), "the first has no answer")
+        d.pick(1, in: 0, multi: false)
+        d.pick(2, in: 0, multi: false)
+        d.pick(1, in: 1, multi: true)
+        XCTAssertEqual(d.answers(a), [LeadAskAnswer(selected: [2]), LeadAskAnswer(selected: [1, 2])])
+        // Own words are the answer where one is wanted, and go with the rest
+        // where several are.
+        d.write(" both ", in: 0, multi: false)
+        d.write("Vision", in: 1, multi: true)
+        XCTAssertEqual(d.answers(a), [LeadAskAnswer(selected: [], text: "both"), LeadAskAnswer(selected: [1, 2], text: "Vision")])
+        d.pick(1, in: 0, multi: false)
+        XCTAssertEqual(d.text(0), "")
+        // Nothing ticked is no answer to a question asked in a chat.
+        d.write("", in: 1, multi: true)
+        d.pick(1, in: 1, multi: true)
+        d.pick(2, in: 1, multi: true)
+        XCTAssertNil(d.answers(a))
+    }
+
+    func testDraftOfAScreenWithBoxes() throws {
+        let a = try ask("""
+        {"id":"s1","source":"screen","questions":[{"question":"Which?","multi":true,"custom":false,"options":[{"label":"A"},{"label":"B"}]}]}
+        """)
+        XCTAssertEqual(LeadAskDraft(a).answers(a), [LeadAskAnswer()], "none ticked is an answer on a screen")
+    }
+
+    func testDetailAndAnswerRequests() async throws {
+        let backend = StubLeadBackend()
+        backend.answer = (200, try XCTUnwrap(JSONValue.parse(Data("""
+        {"child":{"ref":"herdr:p1","n":1,"agent":"claude","state":"needs_you","ask":\(Self.approval)},"says":" Done. ",
+         "pr":{"number":7,"url":"https://github.com/a/b/pull/7","title":"Fix","state":"OPEN","draft":false,"branch":"x","base":"main","checks":"failure"}}
+        """.utf8))))
+        let api = LeadAPI(backend: backend)
+        let d = try await api.detail(lead: "alma:c1", child: "herdr:a1b2c3d4e5f60718/w2:p7")
+        XCTAssertEqual(d.says, "Done.")
+        XCTAssertEqual(d.pr?.number, 7)
+        XCTAssertEqual(d.child.ask?.id, "a1")
+        let asked = try XCTUnwrap(backend.calls.last)
+        XCTAssertEqual(asked.method, "GET")
+        let query = URLComponents(string: asked.path)?.queryItems ?? []
+        XCTAssertEqual(query.first { $0.name == "lead" }?.value, "alma:c1")
+        XCTAssertEqual(query.first { $0.name == "child" }?.value, "herdr:a1b2c3d4e5f60718/w2:p7")
+
+        backend.answer = (200, ["ref": "herdr:p1", "n": 1, "agent": "claude", "state": "working"])
+        let row = try await api.answer(lead: "alma:c1", child: "herdr:p1", ask: "a1", answers: [LeadAskAnswer(selected: [2]), LeadAskAnswer(text: "x")])
+        XCTAssertEqual(row.state, .working)
+        let sent = try XCTUnwrap(backend.calls.last)
+        XCTAssertEqual(sent.path, "/api/lead/answer")
+        XCTAssertEqual(sent.body, ["lead": "alma:c1", "child": "herdr:p1", "ask": "a1",
+                                   "answers": [["selected": [2]], ["selected": [], "text": "x"]]])
+    }
+
+    /// The row an answer gave shows at once, and its question goes; the ask
+    /// a thread keeps after that comes back.
+    func testAnsweredAskGoes() throws {
+        let model = LeadModel()
+        let a = try ask(Self.approval)
+        let asking = try XCTUnwrap(LeadChild(["ref": "herdr:p1", "n": 1, "state": "needs_you", "ask": try XCTUnwrap(JSONValue.parse(Data(Self.approval.utf8)))]))
+        XCTAssertEqual(model.ask(of: asking)?.id, "a1")
+        model.answered(a, asking)
+        XCTAssertNil(model.ask(of: asking))
+        var working = try XCTUnwrap(LeadChild(["ref": "herdr:p1", "n": 1, "state": "working"]))
+        XCTAssertNil(model.ask(of: working))
+        working = try XCTUnwrap(LeadChild(["ref": "herdr:p1", "n": 1, "state": "needs_you", "ask": ["id": "a2", "questions": [["question": "?"]]]]))
+        XCTAssertEqual(model.ask(of: working)?.id, "a2", "the next question shows")
+    }
+
+    func testLinksTakeARow() throws {
+        let l = try links()
+        let row = try XCTUnwrap(LeadChild(["ref": "alma:t9", "n": 1, "agent": "alma", "title": "Notes", "state": "working"]))
+        let after = l.with(row)
+        XCTAssertEqual(after.children[0].state, .working)
+        XCTAssertEqual(after.children.count, l.children.count)
+        XCTAssertEqual(l.with(try XCTUnwrap(LeadChild(["ref": "herdr:gone", "n": 9]))), l, "a row not there adds none")
+    }
+
     func testTargets() throws {
         let t = LeadTargets(try XCTUnwrap(JSONValue.parse(Data("""
         {"agents":[{"id":"alma","label":"Alma","installed":true},{"id":"claude","label":"Claude Code","installed":true},{"id":"pi","label":"pi","installed":false}],

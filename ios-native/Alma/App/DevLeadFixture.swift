@@ -7,14 +7,19 @@ import Foundation
 /// ALMA_DEV_LEAD=1: every chat leads five threads (one archived, one
 /// waiting on the person). =child: every chat is led, and was handed off
 /// from and to another one (the banners). =both: both.
-/// ALMA_DEV_LEAD_SHEET=lead|handoff opens that sheet; ALMA_DEV_LEAD_NEW=1
-/// opens a new lead on the chats surface.
+/// ALMA_DEV_LEAD_SHEET=lead|handoff opens that sheet, =thread the lead's on
+/// the thread that waits; ALMA_DEV_LEAD_NEW=1 opens a new lead on the chats
+/// surface. ALMA_DEV_LEAD_ASK=question|approval|multi|screen|none: what that
+/// thread asks (question by default; none: it waits and doesn't say).
+/// ALMA_DEV_LEAD_OLD=1: an Alma that can't open a thread in the sheet.
 enum DevLeadFixture {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var archived: Set<String> = ["alma:lead-c5"]
     nonisolated(unsafe) private static var goal = "Ship 0.4.1200: the iOS archive green on CI, the ledger tests in Go, release notes drafted."
     nonisolated(unsafe) private static var active = true
     nonisolated(unsafe) private static var revision = 1
+    /// What the waiting thread was answered; it works on since.
+    nonisolated(unsafe) private static var answered = false
 
     static var mode: String { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD"] ?? "" }
     static var enabled: Bool { !mode.isEmpty }
@@ -23,6 +28,8 @@ enum DevLeadFixture {
     /// shown, as its menu would (without ALMA_DEV_LEAD the routes 404, as an
     /// Alma from before Lead answers).
     static var switchesOn: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_SWITCH"] == "1" }
+    static var askKind: String { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_ASK"] ?? "question" }
+    static var isOld: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_OLD"] == "1" }
     static var opensNewLead: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_NEW"] == "1" }
 
     /// A computer of the user's that isn't paired with this phone.
@@ -54,6 +61,16 @@ enum DevLeadFixture {
                 active = route.hasSuffix("start")
                 revision += 1
                 return (200, info(ref: input?["ref"]?.string ?? ""))
+            case ("GET", "/api/lead/detail") where !isOld:
+                guard let c = children().first(where: { $0["ref"]?.string == q("child") }) else { return (404, ["error": "No such thread"]) }
+                return (200, ["child": c, "says": .string(says(c)), "pr": c["n"]?.int == 1 ? pr : .null])
+            case ("POST", "/api/lead/answer") where !isOld:
+                guard let ask, input?["ask"] == ask["id"] else { return (409, ["error": "The thread asks something else now"]) }
+                answered = true
+                revision += 1
+                return (200, children()[0])
+            case (_, "/api/lead/detail"), (_, "/api/lead/answer"):
+                return (404, ["error": "Route not found"])
             case ("GET", "/api/lead/targets"):
                 return (200, [
                     "agents": [["id": "alma", "label": "Alma", "installed": true], ["id": "claude", "label": "Claude Code", "installed": true],
@@ -81,6 +98,58 @@ enum DevLeadFixture {
         ["ref": .string(ref), "title": "Ship 0.4.1200", "goal": .string(goal), "active": .bool(active), "createdAt": now(3600), "open": .object([:])]
     }
 
+    /// What the waiting thread asks.
+    private static var ask: JSONValue? {
+        guard !answered, !isOld else { return nil }
+        func option(_ label: String, _ detail: String = "", _ more: [String: JSONValue] = [:]) -> JSONValue {
+            .object(["label": .string(label), "description": .string(detail)].merging(more) { $1 })
+        }
+        func ask(_ source: String, title: String = "", detail: String = "", code: String = "", _ questions: [JSONValue]) -> JSONValue {
+            ["id": .string("ask-\(askKind)"), "source": .string(source), "title": .string(title), "detail": .string(detail), "code": .string(code), "questions": .array(questions)]
+        }
+        func question(_ text: String, multi: Bool = false, custom: Bool = true, _ options: [JSONValue]) -> JSONValue {
+            ["header": "", "question": .string(text), "multi": .bool(multi), "custom": .bool(custom), "options": .array(options)]
+        }
+        switch askKind {
+        case "none": return nil
+        case "approval":
+            return ask("approval", title: "Allow Bash Command?", detail: "Checks the signed archive before it is uploaded.",
+                       code: "xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build/export",
+                       [question("", custom: false, [option("Allow", "", ["kind": "allow_once"]), option("Allow for this chat", "", ["kind": "allow_always"]),
+                                                     option("Deny", "", ["kind": "deny"])])])
+        case "multi":
+            return ask("question", [
+                question("Which key should CI sign with?", [option("The one in 1Password (Recommended)", "Already trusted by App Store Connect."), option("A new key for CI")]),
+                question("Which platforms should the archive cover?", multi: true, [option("iPhone"), option("iPad"), option("Apple Watch", "Adds about four minutes.")]),
+            ])
+        case "screen":
+            return ask("screen", title: "Do you want to proceed?", code: "security unlock-keychain build.keychain",
+                       [question("", [option("Yes"), option("Yes, and don't ask again for security commands"), option("No, and tell Claude what to do differently", "", ["kind": "text"])])])
+        default:
+            return ask("question", [question("The archive step needs the App Store Connect key. Which one should CI use?",
+                                             [option("The one in 1Password (Recommended)", "Already trusted by App Store Connect; nothing to set up."),
+                                              option("A new key for CI", "Can be revoked on its own, but you have to create it."),
+                                              option("Skip signing for now")])])
+        }
+    }
+
+    private static let pr: JSONValue = [
+        "number": 412, "url": "https://github.com/acme/alma/pull/412", "title": "Sign the iOS archive on CI", "state": "OPEN", "draft": false,
+        "branch": "fix/ios-archive", "base": "main", "checks": "failure", "mergeable": "MERGEABLE", "review": .null,
+    ]
+
+    private static func says(_ c: JSONValue) -> String {
+        guard c["n"]?.int == 1 else { return c["lastReply"]?.string ?? "" }
+        return """
+        The archive builds, and stops at signing: the CI keychain has no **App Store Connect** key.
+
+        - The profile and the certificate are in place.
+        - `ExportOptions.plist` asks for automatic signing, which needs the key.
+
+        The rest of the job is ready. Once the key is chosen I'll run the archive again and check the build in TestFlight.
+        """
+    }
+
     private static func children() -> [JSONValue] {
         func child(_ n: Int, _ ref: String, _ agent: String, _ title: String, _ state: String, _ ago: TimeInterval,
                    computer: JSONValue = .null, reply: String?, open: JSONValue) -> JSONValue {
@@ -88,9 +157,14 @@ enum DevLeadFixture {
              "computer": computer, "title": .string(title), "origin": "spawn", "state": .string(state),
              "lastReply": reply.map(JSONValue.string) ?? .null, "updatedAt": now(ago), "archived": .bool(archived.contains(ref)), "open": open]
         }
+        var first = child(1, "herdr:p1", "claude", "Fix the iOS archive on CI", answered ? "working" : "needs_you", answered ? 1 : 120,
+                          reply: "The archive step needs the App Store Connect key. Use the one in 1Password, or make a new one for CI?", open: ["pane": "p1"])
+        if case .object(var o) = first, let ask {
+            o["ask"] = ask
+            first = .object(o)
+        }
         return [
-            child(1, "herdr:p1", "claude", "Fix the iOS archive on CI", "needs_you", 120,
-                  reply: "The archive step needs the App Store Connect key. Use the one in 1Password, or make a new one for CI?", open: ["pane": "p1"]),
+            first,
             child(2, "herdr:a1b2c3d4e5f60718/p5", "codex", "Port the ledger tests to Go", "working", 40, computer: studio,
                   reply: "31 of 42 ledger tests pass in Go. The tombstone cases are next.", open: ["pane": "p5", "computer": studio]),
             child(3, "alma:c3", "alma", "Draft the release notes", "done", 900,

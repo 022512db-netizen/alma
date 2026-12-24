@@ -224,7 +224,13 @@ func (h *leadHub) panelFollow() (*leadRef, bool) {
 }
 
 // panelClose closes the panel by the person's hand: it stays closed.
-func (h *leadHub) panelClose() { h.panelRef, h.panelBack = "", "" }
+// It opens on its list the next time.
+func (h *leadHub) panelClose() {
+	if r := h.refs[h.panelRef]; r != nil {
+		r.detailClose()
+	}
+	h.panelRef, h.panelBack = "", ""
+}
 
 // leadPanelW is the Lead panel's target width in the window's row (0 while closed).
 func (a *App) leadPanelW() float32 {
@@ -265,7 +271,11 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	}
 	r = h.panelShown
 	if open && !h.sortMenu.open && r.menu == "" && c.Shortcut(0, ui.KeyEscape) {
-		h.panelClose()
+		if r.det.ref != "" {
+			r.detailClose() // back to the list first
+		} else {
+			h.panelClose()
+		}
 	}
 	box := ui.Column(c.Key("lead-panel")).FillHeight().Shrink(0).Clip()
 	if h.panelPres.entering {
@@ -307,7 +317,17 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	h := a.leadHub()
 	l := r.links
-	li := l.Lead
+	// A thread open in the panel; the list keeps its place under it.
+	kid := r.child(r.det.ref)
+	if r.det.ref != "" && kid == nil {
+		r.detailClose() // it left the lead
+	}
+	if kid != nil {
+		a.leadDetailWant(r)
+		if r.det.d != nil {
+			kid = &r.det.d.Child
+		}
+	}
 	// The window's own controls sit over the panel's top-right corner on
 	// Windows and Linux while nothing is open to its right: its X ran under
 	// the window's close, which got the click (Discord: WuSix, Windows 11).
@@ -319,8 +339,12 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	// controls and the chat's title are: a top padding of chromeTop put
 	// its title and X 5.6px under Minimize and Close (Discord: WuSix).
 	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(0, padR, topBarH-2*chromeMid, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
-		ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
-		ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
+		if kid != nil {
+			a.leadDetailHead(c, p, r, kid)
+		} else {
+			ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
+		}
 		if g3GhostIcon(c, p, gwmPanelCloseIcon(ctl, luX), 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
 			h.panelClose()
 		}
@@ -330,6 +354,24 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	})
 	sortMode := h.threadSort()
 	live, archived := leadKidsSorted(l, sortMode)
+	turned := r.pageShown != r.det.ref
+	first := !r.pageDrawn
+	r.pageShown, r.pageDrawn = r.det.ref, true
+	list := ui.Column(c.Key("list")).FillWidth().Grow(1).MinHeight(0).Hidden(kid != nil)
+	leadSwap(c, list, turned && !first && kid == nil, -10)
+	list.Children(func() { a.leadListBody(c, p, r, live, archived, sortMode) })
+	if kid != nil {
+		page := ui.Column(c.Key("page")).FillWidth().Grow(1).MinHeight(0)
+		leadSwap(c, page, turned && !first, 10)
+		page.Children(func() { a.leadDetailBody(c, p, r, kid) })
+	}
+	a.leadCardMenu(c, p, r)
+	a.leadSortMenu(c, p, h)
+}
+
+// leadListBody is the panel's list: the goal, Lead mode, the threads.
+func (a *App) leadListBody(c *ui.Context, p *theme.Palette, r *leadRef, live, archived []api.LeadChild, sortMode leadThreadSort) {
+	h, li := a.leadHub(), r.links.Lead
 	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c.Key("col")).FillWidth().Padding(0, 9.75, 19.5, 9.75).Children(func() {
 			a.leadGoalView(c, p, r, li)
@@ -360,8 +402,6 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 			}
 		})
 	})
-	a.leadCardMenu(c, p, r)
-	a.leadSortMenu(c, p, h)
 }
 
 func leadSortIcon(mode leadThreadSort) *ui.SVG {
@@ -558,9 +598,25 @@ func leadCardStateBadge(c *ui.Context, p *theme.Palette, state, label string, ph
 	}
 }
 
+// leadMetaRow is agent · computer · state · 3m.
+func leadMetaRow(c *ui.Context, p *theme.Palette, ch api.LeadChild, now time.Time, phase float64) {
+	before, state, after := leadMeta(ch, now)
+	agentPart := strings.TrimSuffix(before, " · ")
+	agoPart := strings.TrimPrefix(after, " · ")
+	ui.Row(c.Key("meta")).Grow(1).MinWidth(0).Height(18).AlignItems(ui.Center).Gap(4.5).Children(func() {
+		ui.Text(c.Key("ag"), agentPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c.Key("s1"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
+		leadCardStateBadge(c, p, ch.State, state, phase)
+		if agoPart != "" {
+			ui.Text(c.Key("s2"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
+			ui.Text(c.Key("tm"), agoPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.72)).SingleLine().Shrink(0)
+		}
+	})
+}
+
 // leadCard is one thread: agent mark and title; agent · computer · state
-// · 3m; the last reply in two muted lines. A click opens it; ⋯ or a right
-// click, its menu.
+// · 3m; what it asks, else its last reply, in two lines. A click opens it
+// in the panel; ⋯ or a right click, its menu.
 func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadChild, now time.Time, phase float64, dim bool) {
 	wrap := ui.Box(c).FillWidth() // the caller keys it
 	hover := wrap.Hovered() || r.menu == ch.Ref
@@ -593,31 +649,27 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 					leadDotView(c.Key("dot"), p, ch.State, 6.5, phase)
 				}
 			})
-			before, state, after := leadMeta(ch, now)
-			agentPart := strings.TrimSuffix(before, " · ")
-			agoPart := strings.TrimPrefix(after, " · ")
 			// Fixed 18px meta row height prevents vertical shift when a thread transitions working -> done.
-			ui.Row(c.Key("m")).FillWidth().Height(18).AlignItems(ui.Center).Gap(4.5).Padding(0, 0, 0, 20.5).Children(func() {
-				ui.Text(c.Key("ag"), agentPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				ui.Text(c.Key("s1"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
-				leadCardStateBadge(c, p, ch.State, state, phase)
-				if agoPart != "" {
-					ui.Text(c.Key("s2"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
-					ui.Text(c.Key("tm"), agoPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.72)).SingleLine().Shrink(0)
-				}
+			ui.Row(c.Key("m")).FillWidth().Height(18).AlignItems(ui.Center).Padding(0, 0, 0, 20.5).Children(func() {
+				leadMetaRow(c, p, ch, now, phase)
 			})
-			if ch.LastReply != nil {
-				if s := strings.Join(strings.Fields(*ch.LastReply), " "); s != "" {
-					ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(replyCol).MaxLines(2).Ellipsis("…").FillWidth().
-						Padding(1.625, 0, 0, 20.5).TextAlign(ui.Start)
-				}
+			// What it asks, while it waits; else its last reply.
+			s := leadAskLine(r.leadAskOf(&ch))
+			if s != "" {
+				replyCol = p.Foreground.Alpha(.82)
+			} else if ch.LastReply != nil {
+				s = strings.Join(strings.Fields(*ch.LastReply), " ")
+			}
+			if s != "" {
+				ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(replyCol).MaxLines(2).Ellipsis("…").FillWidth().
+					Padding(1.625, 0, 0, 20.5).TextAlign(ui.Start)
 			}
 		})
 		if railCol, ok := leadCardRailColor(p, ch.State); ok && !dim {
 			ui.Box(c.Key("rail")).Absolute().Left(2).Top(9).Bottom(9).Width(2).Radius(1).Background(railCol).IgnoreInput(true)
 		}
 		if b.Clicked() {
-			a.leadOpen(ch.Open)
+			a.leadDetailOpen(r, ch)
 		}
 		if b.RightClicked() {
 			bb := b.Bounds()

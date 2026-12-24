@@ -152,25 +152,7 @@ private struct QuestionBlock: View {
                         }
                         .font(.subheadline)
                         .focused(focus, equals: question.id)
-                        // Return on a hardware keyboard answers and moves on;
-                        // Shift-Return breaks the line. Left to SwiftUI, a
-                        // vertical field just let go of the cursor. Return
-                        // while an input method composes commits the word.
-                        .onKeyPress(.return, phases: .down) { press in
-                            guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
-                            if TextComposition.isComposing {
-                                TextComposition.commitComposition()
-                                return .handled
-                            }
-                            if press.modifiers.contains(.shift) {
-                                guard !question.isSecret else { return .handled }
-                                TextComposition.keepEditing()
-                                TextComposition.insertNewline()
-                                return .handled
-                            }
-                            onReturn()
-                            return .handled
-                        }
+                        .answersOnReturn(secret: question.isSecret, onReturn)
                         .onChange(of: answer.custom) { _, v in if !v.isEmpty, !question.multiSelect { answer.selected = [] } }
                     }
                     .padding(.horizontal, 10)
@@ -194,6 +176,29 @@ private struct QuestionBlock: View {
                 answer.custom = ""
                 if customFocused { focus.wrappedValue = nil }
             }
+        }
+    }
+}
+
+extension View {
+    /// Return on a hardware keyboard answers and moves on; Shift-Return
+    /// breaks the line. Left to SwiftUI, a vertical field just let go of the
+    /// cursor. Return while an input method composes commits the word.
+    func answersOnReturn(secret: Bool, _ onReturn: @escaping () -> Void) -> some View {
+        onKeyPress(.return, phases: .down) { press in
+            guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
+            if TextComposition.isComposing {
+                TextComposition.commitComposition()
+                return .handled
+            }
+            if press.modifiers.contains(.shift) {
+                guard !secret else { return .handled }
+                TextComposition.keepEditing()
+                TextComposition.insertNewline()
+                return .handled
+            }
+            onReturn()
+            return .handled
         }
     }
 }
