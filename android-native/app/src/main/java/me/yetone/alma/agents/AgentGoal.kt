@@ -9,11 +9,6 @@ package me.yetone.alma.agents
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -66,6 +61,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.AlertButton
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosSheet
@@ -78,11 +74,13 @@ import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientSwing
 import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.monospaced
 import me.yetone.alma.design.pressable
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -395,11 +393,8 @@ fun GoalLoopChip(detail: HerdrGoalLoop, skew: Long = 0L, modifier: Modifier = Mo
 @Composable
 private fun BreathingDot() {
     val reduce = LocalReduceMotion.current
-    val alpha = if (reduce) 0.6f else {
-        val t = rememberInfiniteTransition(label = "goal-breath")
-        t.animateFloat(0.35f, 0.75f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Reverse), label = "goal-breath-a").value
-    }
-    Box(Modifier.size(5.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(Theme.Text.primary))
+    val at = rememberAmbient(Ambient.Fade, running = !reduce)
+    Box(Modifier.size(5.dp).graphicsLayer { alpha = if (reduce) 0.6f else 0.35f + 0.4f * ambientSwing(at.longValue, 1200) }.clip(CircleShape).background(Theme.Text.primary))
 }
 
 /** The small mark on a chat's row in the agents list: `◎` for a goal,

@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
@@ -45,15 +44,7 @@ fun ThinkingOrb(size: Dp = 16.dp) {
             // scrolling at 120, and 120 redrew the window twice as often for
             // a 16dp dot. `now` is read only in the canvas's draw, so a frame
             // is a redraw, never a recomposition.
-            var last = 0L
-            while (true) {
-                withFrameNanos { t ->
-                    if (t - last >= Motion.FRAME_60_NANOS) {
-                        last = t
-                        now = (System.nanoTime() - OrbSolving.start) / 1e9
-                    }
-                }
-            }
+            ambientFrames(Ambient.Move) { now = (System.nanoTime() - OrbSolving.start) / 1e9 }
         }
     }
     Canvas(Modifier.size(size).alpha(0.8f).clearAndSetSemantics {}) {

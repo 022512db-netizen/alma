@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.LocalReduceMotion
 import kotlin.math.PI
@@ -42,6 +43,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
+import me.yetone.alma.design.ambientFrames
 
 enum class BotMood { IDLE, THINKING, NOTIFY, ERROR, SLEEP }
 
@@ -345,7 +347,10 @@ internal fun BotLiveFace(spec: BotAvatarSpec, body: Color, size: Dp, mood: BotMo
         clock = t
         if (still) return@LaunchedEffect
         while (anim.moving(clock)) {
-            withFrameNanos { clock = it / 1e9 }
+            // A change of mood at the screen's rate; then, thinking, its dots
+            // only pulse: 30 a second, as on iOS.
+            if (mood != BotMood.THINKING || clock - anim.since < BotLive.MORPH_SEC) withFrameNanos { clock = it / 1e9 }
+            else ambientFrames(Ambient.Fade) { clock = it / 1e9 }
         }
     }
     val path = remember { Path() }

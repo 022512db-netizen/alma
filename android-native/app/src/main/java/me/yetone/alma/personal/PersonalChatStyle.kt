@@ -12,15 +12,17 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalReduceMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.floor
@@ -42,12 +44,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +67,7 @@ import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientFrames
 import me.yetone.alma.design.pressable
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
@@ -301,15 +301,9 @@ fun PersonalTypingBubble(modifier: Modifier = Modifier) {
             // 60 fps is plenty for three dots; `t` is read only in the
             // draw, so a frame is a redraw, never a recomposition.
             var start = -1L
-            var last = 0L
-            while (true) {
-                withFrameNanos { n ->
-                    if (start < 0) start = n
-                    if (n - last >= me.yetone.alma.design.Motion.FRAME_60_NANOS) {
-                        last = n
-                        t = (n - start) / 1e9f
-                    }
-                }
+            ambientFrames(Ambient.Move) { n ->
+                if (start < 0) start = n
+                t = (n - start) / 1e9f
             }
         }
     }

@@ -1,10 +1,6 @@
 package me.yetone.alma.agents
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +20,9 @@ import me.yetone.alma.chat.ComposerBar
 import me.yetone.alma.chat.ComposerBarLayout
 import me.yetone.alma.chat.ComposerTools
 import me.yetone.alma.design.*
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.ambientSwing
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.personal.personalGlass
 
 // An agent's composer, the same card Alma's own conversations have: the
@@ -64,10 +63,7 @@ internal fun AgentAttachButton(menu: MenuToggle, enabled: Boolean = true) {
  *  breathing while a message is on its way. */
 @Composable
 internal fun AgentSendButton(canSend: Boolean, sending: Boolean, onSend: () -> Unit) {
-    // Only while sending: an infinite transition asks for a frame every
-    // vsync for as long as it exists, used or not.
-    val pulse = if (sending) rememberInfiniteTransition(label = "sending")
-        .animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p") else null
+    val at = rememberAmbient(Ambient.Fade, running = sending)
     Box(
         Modifier.size(ComposerTools.sendSize).clip(CircleShape)
             .background(Theme.Personal.primary.copy(alpha = if (canSend || sending) 1f else 0.35f))
@@ -75,6 +71,6 @@ internal fun AgentSendButton(canSend: Boolean, sending: Boolean, onSend: () -> U
             .semantics { contentDescription = "Send" },
         contentAlignment = Alignment.Center,
     ) {
-        Sym("arrow.up.bold", sysFont(15, FontWeight.Bold), Theme.Personal.onPrimary, Modifier.graphicsLayer { alpha = pulse?.value ?: 1f })
+        Sym("arrow.up.bold", sysFont(15, FontWeight.Bold), Theme.Personal.onPrimary, Modifier.graphicsLayer { alpha = 1f - 0.6f * FastOutSlowInEasing.transform(ambientSwing(at.longValue, 700)) })
     }
 }

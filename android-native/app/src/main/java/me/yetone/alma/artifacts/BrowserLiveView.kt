@@ -5,12 +5,6 @@
 
 package me.yetone.alma.artifacts
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +25,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -58,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
@@ -79,6 +73,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.BorderedButton
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.Hairline
@@ -88,7 +83,9 @@ import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientLoop
 import me.yetone.alma.design.medium
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import kotlin.math.roundToInt
@@ -432,11 +429,11 @@ internal fun Modifier.zoomedLayer(zoom: PageZoom): Modifier = this.layout { meas
 /** A thin sweeping line while the page loads. */
 @Composable
 private fun LoadingHairline(modifier: Modifier) {
-    val t = rememberInfiniteTransition(label = "loading-hairline")
-    val phase by t.animateFloat(-0.4f, 1.05f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "phase")
-    BoxWithConstraints(modifier.clipToBounds()) {
+    val at = rememberAmbient(Ambient.Move)
+    Box(modifier.clipToBounds()) {
         Box(
-            Modifier.offset(x = maxWidth * phase).width(maxWidth * 0.35f).fillMaxHeight()
+            Modifier.fillMaxWidth(0.35f).fillMaxHeight()
+                .graphicsLayer { translationX = size.width / 0.35f * (-0.4f + 1.45f * ambientLoop(at.longValue, 1100)) }
                 .clip(CircleShape).background(Theme.accent),
         )
     }

@@ -11,13 +11,8 @@ package me.yetone.alma.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.artifacts.WorkspaceRoute
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.Motion
@@ -59,9 +55,11 @@ import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientSwing
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
@@ -388,12 +386,10 @@ fun ActivityToolRow(part: Part) {
             running -> {
                 // Visual effects off (or Remove animations): the dot holds still.
                 val plain = me.yetone.alma.design.plainEffects
-                val pulse = if (plain) null else rememberInfiniteTransition(label = "activity-dot").animateFloat(
-                    1f, 0.35f, infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Reverse), label = "activity-dot-alpha",
-                )
+                val at = rememberAmbient(Ambient.Fade, running = !plain)
                 // Read where it is drawn: read here, it recomposed the row
                 // every frame for as long as the tool ran.
-                Box(Modifier.size(6.dp).graphicsLayer { alpha = pulse?.value ?: 1f }.background(Sys.orange.copy(alpha = 0.8f), CircleShape))
+                Box(Modifier.size(6.dp).graphicsLayer { alpha = 1f - 0.65f * ambientSwing(at.longValue, 900) }.background(Sys.orange.copy(alpha = 0.8f), CircleShape))
             }
         }
         T(if (running) liveVerb(label.verb) else label.verb, IosFont.subheadline.medium, if (failed) Theme.Text.destructive else Theme.Text.primary.copy(alpha = 0.85f), maxLines = 1)

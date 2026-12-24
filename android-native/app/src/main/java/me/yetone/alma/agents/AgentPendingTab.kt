@@ -20,13 +20,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,6 +75,10 @@ import me.yetone.alma.chat.ComposerBarLayout
 import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.ComposerMoreButton
 import me.yetone.alma.chat.aboveTools
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.ambientLoop
+import me.yetone.alma.design.ambientSwing
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.ByteArrayOutputStream
@@ -1067,14 +1066,9 @@ private fun WorktreeStepLog(
 @Composable
 private fun BreathingDot() {
     val reduce = LocalReduceMotion.current
-    val alpha = if (reduce) {
-        0.6f
-    } else {
-        val tr = rememberInfiniteTransition(label = "wtDot")
-        val p by tr.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "p")
-        0.35f + 0.35f * (1f - abs(2f * p - 1f))
-    }
-    Box(Modifier.size(4.5.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = alpha)))
+    val at = rememberAmbient(Ambient.Fade, running = !reduce)
+    val ink = Theme.Text.primary
+    Box(Modifier.size(4.5.dp).drawBehind { drawCircle(ink.copy(alpha = if (reduce) 0.6f else 0.35f + 0.35f * ambientSwing(at.longValue, 700))) })
 }
 
 private fun fromText(t: PendingTab): String =
@@ -1092,12 +1086,12 @@ private fun cardTitle(t: PendingTab): String {
 @Composable
 private fun WorktreeProgress(modifier: Modifier = Modifier) {
     val reduce = LocalReduceMotion.current
-    val sweep = rememberInfiniteTransition(label = "worktree")
-    val p by sweep.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "p")
+    val at = rememberAmbient(if (reduce) Ambient.Fade else Ambient.Move)
     val ink = Theme.Text.primary
     Box(
         modifier.clip(RoundedCornerShape(1.dp)).background(ink.copy(alpha = 0.08f))
             .drawBehind {
+                val p = ambientLoop(at.longValue, 1200)
                 if (reduce) {
                     val alpha = 0.15f + 0.3f * (1f - abs(2f * p - 1f))
                     drawRect(ink.copy(alpha = alpha), Offset.Zero, size)

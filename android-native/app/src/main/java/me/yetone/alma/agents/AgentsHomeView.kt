@@ -9,10 +9,6 @@ import me.yetone.alma.artifacts.ScreenLiveModel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
@@ -63,6 +59,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.ambientFrames
+import me.yetone.alma.design.ambientSwing
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
@@ -2667,12 +2667,11 @@ fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 14.dp, time: Doubl
     val plain = me.yetone.alma.design.plainEffects
     val clock by produceState(0.0, time, plain) {
         if (time != null || plain) return@produceState
-        // 25 fps, the desktop's clock. Frame times share one monotonic
-        // origin, so every indicator is at the same phase.
-        while (true) {
-            value = withFrameNanos { it } / 1e9
-            kotlinx.coroutines.delay(1000L / 25 - 4)
-        }
+        // Frame times share one monotonic origin, so every indicator is at
+        // the same phase; on the ambient beat they are drawn on the same
+        // frames too. Each on a 25 fps clock of its own, eight rows that
+        // began apart kept the window drawing at close to the screen's rate.
+        ambientFrames(Ambient.Fade) { value = it / 1e9 }
     }
     val ink = Theme.Text.secondary
     androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
@@ -2780,14 +2779,13 @@ fun AgentTabView(tabID: String) {
 /** Where a new tab will appear, while the Mac opens it. */
 @Composable
 private fun StartingRow() {
-    val t = rememberInfiniteTransition(label = "starting")
-    val alpha by t.animateFloat(1f, 0.5f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
+    val at = rememberAmbient(Ambient.Fade)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = HomeMargin, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f).graphicsLayer { this.alpha = alpha }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).graphicsLayer { alpha = 1f - 0.5f * FastOutSlowInEasing.transform(ambientSwing(at.longValue, 900)) }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T("Starting…", IosFont.body.medium, Theme.Text.primary)
             T("Opening a tab on your computer", IosFont.caption, Theme.Text.secondary)
         }

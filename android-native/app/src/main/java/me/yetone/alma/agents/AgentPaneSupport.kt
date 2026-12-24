@@ -10,11 +10,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.FilterQuality
@@ -25,7 +24,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.R
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.ambientFrame
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.PairingScoped
@@ -357,7 +358,7 @@ fun AlmaBusy(side: Dp = 24.dp, modifier: Modifier = Modifier) {
         // Eight a second, woken for each one (a frame callback every vsync
         // kept the app up at the display's rate for an 8 fps sprite).
         while (true) {
-            withFrameMillis { frame = ((System.currentTimeMillis() / 125) % 32).toInt() }
+            ambientFrame(Ambient.Move) { frame = ((System.currentTimeMillis() / 125) % 32).toInt() }
             kotlinx.coroutines.delay(125 - System.currentTimeMillis() % 125)
         }
     }

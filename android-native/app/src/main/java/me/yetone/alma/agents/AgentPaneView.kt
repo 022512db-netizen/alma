@@ -4,6 +4,7 @@
 
 package me.yetone.alma.agents
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import me.yetone.alma.chat.holdToTalkZone
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -50,6 +51,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.ambientLoop
 import me.yetone.alma.design.impactFrame
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -121,6 +124,7 @@ import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.shimmer
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -664,11 +668,13 @@ fun AgentStatusDot(status: AgentStatus, modifier: Modifier = Modifier) {
     val color by animateColorAsState(status.color, Motion.snappy(), label = "dot")
     Box(modifier.size(7.dp), contentAlignment = Alignment.Center) {
         if (status == AgentStatus.Blocked && !reduceMotion) {
-            val t = rememberInfiniteTransition(label = "breathe")
-            val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "out")
+            val at = rememberAmbient(Ambient.Fade)
             Box(
                 Modifier.size(7.dp)
-                    .graphicsLayer { scaleX = 1f + 1.6f * p; scaleY = 1f + 1.6f * p; alpha = 0.45f * (1f - p) }
+                    .graphicsLayer {
+                        val p = FastOutSlowInEasing.transform(ambientLoop(at.longValue, 1600))
+                        scaleX = 1f + 1.6f * p; scaleY = 1f + 1.6f * p; alpha = 0.45f * (1f - p)
+                    }
                     .clip(CircleShape).background(color),
             )
         }

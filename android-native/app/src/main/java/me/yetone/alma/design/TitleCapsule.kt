@@ -13,17 +13,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.layout
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
+import kotlin.math.min
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 
 /**
  * A page's title in the middle of the bar, as Amp draws it on a phone (and
@@ -68,35 +82,58 @@ fun TitleCapsule(
 }
 
 /** Constant linear motion (32dp/s, a 36dp gap, 1.6s rest before each lap),
- *  as iOS's MarqueeText; soft 8dp edges so letters don't cut off sharp. */
+ *  as iOS's MarqueeText; soft 8dp edges so letters don't cut off sharp.
+ *  On the ambient beat: `basicMarquee` redrew the window at the screen's rate
+ *  for as long as a chat with a long title was open (postmortem 431). */
 @Composable
 private fun Modifier.titleMarquee(): Modifier {
-    var over by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // A lap in px, the whole line and the gap; 0 while the title fits.
+    val lap = remember { mutableIntStateOf(0) }
+    val ran = remember { mutableFloatStateOf(0f) }
+    val speed = with(LocalDensity.current) { 32.dp.toPx() }
+    LaunchedEffect(speed) {
+        snapshotFlow { lap.intValue }.collectLatest { whole ->
+            ran.floatValue = 0f
+            if (whole == 0) return@collectLatest
+            while (true) {
+                delay(1600)
+                var from = -1L
+                do {
+                    ambientFrame(Ambient.Move) { t ->
+                        if (from < 0) from = t
+                        ran.floatValue = min((t - from) / 1e9f * speed, whole.toFloat())
+                    }
+                    delay(Ambient.Move.restMs)
+                } while (ran.floatValue < whole)
+                ran.floatValue = 0f
+            }
+        }
+    }
     return this
-    .layout { m, c ->
-        val p = m.measure(c)
-        over = c.hasBoundedWidth && m.maxIntrinsicWidth(c.maxHeight) > p.width
-        layout(p.width, p.height) { p.place(0, 0) }
-    }
-    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        if (!over) return@drawWithContent
-        val edge = 8.dp.toPx() / size.width
-        drawRect(
-            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent,
-            ),
-            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-        )
-    }
-    .basicMarquee(
-        iterations = Int.MAX_VALUE,
-        initialDelayMillis = 1600,
-        repeatDelayMillis = 1600,
-        spacing = androidx.compose.foundation.MarqueeSpacing(36.dp),
-        velocity = 32.dp,
-    )
+        .graphicsLayer { compositingStrategy = if (lap.intValue > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+        .drawWithContent {
+            val whole = lap.intValue
+            if (whole == 0) { drawContent(); return@drawWithContent }
+            val x = ran.floatValue
+            val way = if (layoutDirection == LayoutDirection.Rtl) 1f else -1f
+            clipRect {
+                translate(left = way * x) { this@drawWithContent.drawContent() }
+                // The next lap's line, once its start comes into view.
+                if (whole - x < size.width) translate(left = way * (x - whole)) { this@drawWithContent.drawContent() }
+            }
+            val edge = 8.dp.toPx() / size.width
+            drawRect(
+                Brush.horizontalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        .layout { m, c ->
+            val p = m.measure(c.copy(maxWidth = Constraints.Infinity))
+            val w = c.constrainWidth(p.width)
+            lap.intValue = if (p.width > w) p.width + 36.dp.roundToPx() else 0
+            // A layer of its own: a step moves the line, it isn't drawn anew.
+            layout(w, p.height) { p.placeWithLayer(if (layoutDirection == LayoutDirection.Rtl) w - p.width else 0, 0) }
+        }
 }
 
 /** One token under a capsule title: a small mark and, when there is one, a

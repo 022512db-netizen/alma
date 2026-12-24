@@ -7,18 +7,12 @@
 
 package me.yetone.alma.design
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,15 +27,10 @@ fun BreathingDot(
     low: Float = 0.35f,
     modifier: Modifier = Modifier,
 ) {
-    val alpha = remember { Animatable(1f) }
-    LaunchedEffect(breathing, low) {
-        if (!breathing) { alpha.snapTo(1f); return@LaunchedEffect }
-        alpha.snapTo(1f)
-        alpha.animateTo(low, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse))
-    }
+    val at = rememberAmbient(Ambient.Fade, breathing)
     Box(
         modifier.size(size)
-            .graphicsLayer { this.alpha = alpha.value }
+            .graphicsLayer { alpha = 1f - (1f - low) * FastOutSlowInEasing.transform(ambientSwing(at.longValue, 900)) }
             .background(color, CircleShape),
     )
 }

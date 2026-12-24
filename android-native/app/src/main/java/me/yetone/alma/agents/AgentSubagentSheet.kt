@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +42,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
 import me.yetone.alma.R
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.ambientFrames
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import java.time.Instant
@@ -373,35 +376,12 @@ private fun SubagentRow(tool: HerdrToolCall, started: Instant?, index: Int, acti
 internal fun SubagentFace(side: Dp, phase: Double = 0.0) {
     // Visual effects off (or Remove animations): her resting face, no nod.
     val still = me.yetone.alma.design.plainEffects
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(still) {
-        if (still) return@LaunchedEffect
-        while (true) androidx.compose.runtime.withFrameMillis { now = System.currentTimeMillis() }
+        if (!still) ambientFrames(Ambient.Move) { now.longValue = System.currentTimeMillis() }
     }
-    val face = if (still) 1 else subagentFace(now / 1000.0 + phase * 4.3)
-    // A soft nod: settle in, rise, overshoot a hair, come to rest; the
-    // head follows the body a beat late.
-    val rest = 0.9 + phase * 0.35
-    val cycle = 1.36 + rest
-    val t = if (still) 0.0 else ((now / 1000.0) % cycle)
-    val nod = if (t < 1.36) t / 1.36 else 1.0
-    val lift = if (still || nod >= 1.0) 0.0 else when {
-        t < 0.32 -> 0.025 * sin(t / 0.32 * PI / 2)
-        t < 0.66 -> 0.025 + (-0.08 - 0.025) * sin((t - 0.32) / 0.34 * PI / 2)
-        else -> -0.08 * (1 - (t - 0.66) / 0.7) * kotlin.math.cos((t - 0.66) / 0.7 * PI * 1.5).let { max(it, -0.3) }
-    }
-    val stretch = if (still) 1.0 else when {
-        t < 0.32 -> 1 - 0.035 * sin(t / 0.32 * PI / 2)
-        t < 0.62 -> 0.965 + 0.06 * sin((t - 0.32) / 0.3 * PI / 2)
-        t < 1.36 -> 1.025 - 0.025 * sin((t - 0.62) / 0.74 * PI / 2)
-        else -> 1.0
-    }
-    val tilt = if (still) 0.0 else when {
-        t < 0.2 -> 0.0
-        t < 0.62 -> -3.5 * sin((t - 0.2) / 0.42 * PI / 2)
-        t < 1.12 -> -3.5 + 5.5 * sin((t - 0.62) / 0.5 * PI / 2)
-        else -> 2.0 * max(0.0, 1 - (t - 1.12) / (0.24 + rest))
-    }
+    // Only a change of face recomposes; the nod is read in the layer.
+    val face by remember(still, phase) { derivedStateOf { if (still) 1 else subagentFace(now.longValue / 1000.0 + phase * 4.3) } }
     val res = when (face) {
         2 -> R.drawable.subagent_face2
         3 -> R.drawable.subagent_face3
@@ -417,6 +397,29 @@ internal fun SubagentFace(side: Dp, phase: Double = 0.0) {
     Image(
         painterResource(res), null,
         Modifier.size(side).graphicsLayer {
+            // A soft nod: settle in, rise, overshoot a hair, come to rest; the
+            // head follows the body a beat late.
+            val rest = 0.9 + phase * 0.35
+            val cycle = 1.36 + rest
+            val t = if (still) 0.0 else ((now.longValue / 1000.0) % cycle)
+            val nod = if (t < 1.36) t / 1.36 else 1.0
+            val lift = if (still || nod >= 1.0) 0.0 else when {
+                t < 0.32 -> 0.025 * sin(t / 0.32 * PI / 2)
+                t < 0.66 -> 0.025 + (-0.08 - 0.025) * sin((t - 0.32) / 0.34 * PI / 2)
+                else -> -0.08 * (1 - (t - 0.66) / 0.7) * kotlin.math.cos((t - 0.66) / 0.7 * PI * 1.5).let { max(it, -0.3) }
+            }
+            val stretch = if (still) 1.0 else when {
+                t < 0.32 -> 1 - 0.035 * sin(t / 0.32 * PI / 2)
+                t < 0.62 -> 0.965 + 0.06 * sin((t - 0.32) / 0.3 * PI / 2)
+                t < 1.36 -> 1.025 - 0.025 * sin((t - 0.62) / 0.74 * PI / 2)
+                else -> 1.0
+            }
+            val tilt = if (still) 0.0 else when {
+                t < 0.2 -> 0.0
+                t < 0.62 -> -3.5 * sin((t - 0.2) / 0.42 * PI / 2)
+                t < 1.12 -> -3.5 + 5.5 * sin((t - 0.62) / 0.5 * PI / 2)
+                else -> 2.0 * max(0.0, 1 - (t - 1.12) / (0.24 + rest))
+            }
             transformOrigin = TransformOrigin(0.5f, 1f)
             scaleX = (2 - stretch).toFloat()
             scaleY = stretch.toFloat()

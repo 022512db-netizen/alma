@@ -45,12 +45,7 @@ import android.widget.TextView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -2836,15 +2831,9 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
-        var last = 0L
-        while (true) {
-            androidx.compose.runtime.withFrameNanos { t ->
-                if (start < 0) start = t
-                if (t - last >= me.yetone.alma.design.Motion.FRAME_60_NANOS) {
-                    last = t
-                    phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
-                }
-            }
+        me.yetone.alma.design.ambientFrames(me.yetone.alma.design.Ambient.Move) { t ->
+            if (start < 0) start = t
+            phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
         }
     }
     val highlight = Sys.label.copy(alpha = 0.75f)

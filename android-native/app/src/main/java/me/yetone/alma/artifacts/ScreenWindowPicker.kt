@@ -16,13 +16,7 @@ import android.graphics.Typeface
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -68,6 +63,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.BorderedButton
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.IosFont
@@ -81,9 +77,11 @@ import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientSwing
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
 
@@ -409,16 +407,11 @@ private fun AppIcon(icon: ImageBitmap?, side: Dp) {
 @Composable
 private fun WindowSkeleton() {
     val reduce = LocalReduceMotion.current
-    val t = rememberInfiniteTransition(label = "skeleton")
-    val pulse by t.animateFloat(
-        0.55f, 1f,
-        infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "pulse",
-    )
+    val at = rememberAmbient(Ambient.Fade, running = !reduce)
     val fill = Sys.quaternaryFill
     Column(
         Modifier.fillMaxWidth().clip(CardShape).background(Theme.Surface.cell).padding(8.dp)
-            .alpha(if (reduce) 0.8f else pulse)
+            .graphicsLayer { alpha = if (reduce) 0.8f else 0.55f + 0.45f * ambientSwing(at.longValue, 900) }
             .clearAndSetSemantics { contentDescription = "Loading windows" },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(PreviewShape).background(fill))

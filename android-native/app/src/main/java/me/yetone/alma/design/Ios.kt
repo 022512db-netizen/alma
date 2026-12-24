@@ -5,6 +5,7 @@
 
 package me.yetone.alma.design
 
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -17,7 +18,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -34,15 +34,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.SheetValue
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -134,9 +130,8 @@ fun Spinner(size: Dp = 20.dp, color: Color = Sys.secondaryLabel, modifier: Modif
     // The spokes turn smoothly, a turn in 0.9 s: stepping them one by one
     // (ten jumps a second) read as a stutter on Android's high-refresh
     // screens (Discord: tangcuyu). Only the layer turns; nothing redraws.
-    val t = rememberInfiniteTransition(label = "spinner")
-    val turnState = t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin")
-    Canvas(modifier.size(size).graphicsLayer { rotationZ = turnState.value }) {
+    val at = rememberAmbient(Ambient.Move)
+    Canvas(modifier.size(size).graphicsLayer { rotationZ = 360f * ambientLoop(at.longValue, 900) }) {
         val r = this.size.minDimension / 2
         val w = r * 0.25f
         for (i in 0 until 8) {

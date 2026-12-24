@@ -5,11 +5,7 @@
 package me.yetone.alma.personal
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +37,9 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.agents.ElapsedText
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.*
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.ambientSwing
+import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
@@ -265,15 +265,9 @@ fun BotSpeakingCapsule(
  *  the room chip's whole share of a running bot-room turn. */
 @Composable
 internal fun BotSpeakingDot(tint: Color) {
-    val transition = rememberInfiniteTransition(label = "speakingDot")
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
-        label = "dotAlpha",
-    )
+    val at = rememberAmbient(Ambient.Fade)
     Box(Modifier.size(9.dp).clip(CircleShape).background(Theme.Surface.card), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(tint.copy(alpha = alpha)))
+        Box(Modifier.size(6.dp).drawBehind { drawCircle(tint.copy(alpha = 0.35f + 0.65f * FastOutSlowInEasing.transform(ambientSwing(at.longValue, 600)))) })
     }
 }
 

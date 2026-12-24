@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,11 +40,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientFrames
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.sysFont
 import kotlin.math.PI
@@ -153,7 +154,7 @@ fun AgentSwarmGraph(model: AgentSwarmModel, snap: SwarmSnap, modifier: Modifier 
     val animating = model.replayFrom > 0 || (!reduce && (model.arrived.values.any { now - it < 1_000 } || snap.members.any { it.state == "working" }))
     LaunchedEffect(animating) {
         now = System.currentTimeMillis()
-        if (animating) while (true) withFrameMillis { now = System.currentTimeMillis() }
+        if (animating) ambientFrames(Ambient.Move) { now = System.currentTimeMillis() }
     }
     val replayLen = (snap.posts.size + 4) * SWARM_REPLAY_STEP
     val replaying = model.replayFrom > 0 && now - model.replayFrom < replayLen
