@@ -1675,7 +1675,7 @@ Respond ONLY with a single JSON object: {"responseMode": "me"|"each"}.`
 // the bots it names, when the router says it is aimed at them (Cumora
 // routing.ts: @all, no names, or everyone named → each; unsure → each).
 func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room *BotRoomSummary, members []BotProfile, text string) []string {
-	if findAtMention(strings.ToLower(text), "all") >= 0 {
+	if mentionsAll(text, members) {
 		return nil
 	}
 	named := ExtractMentionedBots(text, members, "", len(members), false)

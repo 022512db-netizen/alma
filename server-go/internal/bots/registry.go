@@ -1384,97 +1384,6 @@ func scanMembership(s scanner, author *BotAuthorMeta) (BotGroupMembership, error
 	return m, nil
 }
 
-// ExtractMentionedBots finds ordered, deduplicated bots mentioned in text.
-// Supports @slug, @name, CJK punctuation boundaries, and optional bare-name matching.
-func ExtractMentionedBots(text string, candidates []BotProfile, excludeBotID string, maxCount int, matchBareName bool) []BotProfile {
-	if strings.TrimSpace(text) == "" || len(candidates) == 0 {
-		return nil
-	}
-	if maxCount <= 0 {
-		maxCount = 3
-	}
-	type hit struct {
-		idx int
-		bot BotProfile
-	}
-	var hits []hit
-	seen := map[string]bool{}
-	lowerText := strings.ToLower(text)
-
-	if findAtMention(lowerText, "all") >= 0 {
-		out := make([]BotProfile, 0, len(candidates))
-		for _, bot := range candidates {
-			if !bot.Enabled || (excludeBotID != "" && bot.ID == excludeBotID) {
-				continue
-			}
-			out = append(out, bot)
-			if len(out) >= maxCount {
-				break
-			}
-		}
-		return out
-	}
-
-	for _, bot := range candidates {
-		if !bot.Enabled || (excludeBotID != "" && bot.ID == excludeBotID) {
-			continue
-		}
-		bestIdx := findAtMention(lowerText, strings.ToLower(bot.Slug))
-		if trimmedName := strings.TrimSpace(bot.Name); trimmedName != "" && !strings.EqualFold(trimmedName, bot.Slug) {
-			if idx := findAtMention(lowerText, strings.ToLower(trimmedName)); idx >= 0 && (bestIdx < 0 || idx < bestIdx) {
-				bestIdx = idx
-			}
-		}
-		if bestIdx < 0 && matchBareName {
-			if idx := findBareMention(lowerText, strings.ToLower(bot.Slug), true); idx >= 0 {
-				bestIdx = idx
-			}
-			trimmedName := strings.TrimSpace(bot.Name)
-			if bestIdx < 0 && len([]rune(trimmedName)) >= 2 {
-				ascii := isASCIIWordish(trimmedName)
-				if idx := findBareMention(lowerText, strings.ToLower(trimmedName), ascii); idx >= 0 {
-					bestIdx = idx
-				}
-			}
-		}
-		if bestIdx >= 0 && !seen[bot.ID] {
-			seen[bot.ID] = true
-			hits = append(hits, hit{idx: bestIdx, bot: bot})
-		}
-	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].idx < hits[j].idx })
-	if len(hits) > maxCount {
-		hits = hits[:maxCount]
-	}
-	out := make([]BotProfile, len(hits))
-	for i, h := range hits {
-		out[i] = h.bot
-	}
-	return out
-}
-
-func isMentionLeadingBoundary(r rune) bool {
-	if unicode.IsSpace(r) {
-		return true
-	}
-	switch r {
-	case '(', '[', '{', '"', '\'', '「', '【', '（', '，', '。', '！', '？', '、', ',', ';', ':', '：':
-		return true
-	}
-	return false
-}
-
-func isMentionTrailingBoundary(r rune) bool {
-	if unicode.IsSpace(r) {
-		return true
-	}
-	switch r {
-	case ')', ']', '}', '"', '\'', '」', '】', '）', ',', ':', ';', '!', '?', '，', '。', '！', '？', '、', '：', '.':
-		return true
-	}
-	return false
-}
-
 func isASCIIWordish(s string) bool {
 	for _, r := range s {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == ' ' || r == '_' || r == '-') {
@@ -1482,36 +1391,6 @@ func isASCIIWordish(s string) bool {
 		}
 	}
 	return true
-}
-
-func findAtMention(lowerText, needle string) int {
-	if needle == "" {
-		return -1
-	}
-	pat := "@" + needle
-	searchFrom := 0
-	for {
-		rel := strings.Index(lowerText[searchFrom:], pat)
-		if rel < 0 {
-			return -1
-		}
-		idx := searchFrom + rel
-		leadOK := idx == 0
-		if !leadOK {
-			r := lastRune(lowerText[:idx])
-			leadOK = isMentionLeadingBoundary(r)
-		}
-		end := idx + len(pat)
-		trailOK := end == len(lowerText)
-		if !trailOK {
-			r := firstRune(lowerText[end:])
-			trailOK = isMentionTrailingBoundary(r)
-		}
-		if leadOK && trailOK {
-			return idx
-		}
-		searchFrom = idx + 1
-	}
 }
 
 func findBareMention(lowerText, needle string, requireWordBounds bool) int {
