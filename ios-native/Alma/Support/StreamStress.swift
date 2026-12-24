@@ -15,6 +15,7 @@ import UIKit
 /// Counters the chat bumps as it draws.
 enum DevPerf {
     nonisolated(unsafe) static var chatBodies = 0
+    nonisolated(unsafe) static var composerBodies = 0
     nonisolated(unsafe) static var rowBodies = 0
     nonisolated(unsafe) static var derived = 0
     nonisolated(unsafe) static var derivedTime: Double = 0
@@ -26,6 +27,7 @@ enum DevPerf {
 
     @inline(__always) static func row(_ kind: Int) { rowBodies += 1; kinds[kind] += 1 }
     @inline(__always) static func chat() { chatBodies += 1 }
+    @inline(__always) static func composer() { composerBodies += 1 }
 }
 
 @MainActor

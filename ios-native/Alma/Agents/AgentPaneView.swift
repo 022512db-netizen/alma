@@ -1089,11 +1089,13 @@ private struct AgentChatView: View {
     /// life, each calling the latest closure the page set. Closures made as
     /// the page was drawn were new values every time, so each item the
     /// agent wrote drew every reply, message and tool card on screen again,
-    /// and a long chat lagged as it streamed (X: @Alex540545947).
+    /// and a long chat lagged as it streamed (X: @Alex540545947). The
+    /// composer's are here too, for the same reason (PM-433).
     @MainActor
     private final class TranscriptActions {
         var quote: (AgentQuote) -> Void = { _ in }
-        var rewind: (String) -> Void = { _ in }
+        /// To a message, or to one the picker asks for.
+        var rewind: (String?) -> Void = { _ in }
         var edit: (String) -> Void = { _ in }
         var retry: (String) -> Void = { _ in }
         var branch: (String, HerdrRewind.BranchMode) -> Void = { _, _ in }
@@ -1101,6 +1103,11 @@ private struct AgentChatView: View {
         var jump: (Cite) -> Void = { _ in }
         var openSubagent: (HerdrToolCall) -> Void = { _ in }
         var sendPrompt: (String) -> Void = { _ in }
+        var resendEdited: (String, String) -> Void = { _, _ in }
+        var chipsMoved: (CGRect?) -> Void = { _ in }
+        var openGoal: () -> Void = {}
+        var blocked: () -> Void = {}
+        var sent: (String) -> Void = { _ in }
 
         private(set) lazy var onQuote: (AgentQuote) -> Void = { [weak self] in self?.quote($0) }
         private(set) lazy var onRewind: (String) -> Void = { [weak self] in self?.rewind($0) }
@@ -1110,6 +1117,14 @@ private struct AgentChatView: View {
         private(set) lazy var jumper = CiteJumper(isListed: { [weak self] in self?.isListed($0) ?? false }, jump: { [weak self] in self?.jump($0) })
         private(set) lazy var onOpenSubagent: (HerdrToolCall) -> Void = { [weak self] in self?.openSubagent($0) }
         private(set) lazy var onSendPrompt: (String) -> Void = { [weak self] in self?.sendPrompt($0) }
+        private(set) lazy var composer = AgentComposerCalls(
+            rewind: { [weak self] in self?.rewind(nil) },
+            resend: { [weak self] in self?.resendEdited($0, $1) },
+            chipLane: { [weak self] in self?.chipsMoved($0) },
+            goalLoop: { [weak self] in self?.openGoal() },
+            blocked: { [weak self] in self?.blocked() },
+            sent: { [weak self] in self?.sent($0) }
+        )
     }
 
     @MainActor
@@ -1252,6 +1267,9 @@ private struct AgentChatView: View {
     @State private var suggestion: String?
     /// The replies the finished turn suggests, by the turn they answer (readReplies).
     @State private var turnReplies: TurnReplies?
+    /// The last turn asked about: one that has no replies to offer isn't
+    /// kept as state, but isn't asked about again either.
+    @State private var askedReplies = AskedTurn()
     /// An error agy printed only in its terminal, after the last message sent.
     @State private var failure: ScreenFailure?
     /// The prompt a Stop gave back, on its way to the message field.
@@ -1696,17 +1714,13 @@ private struct AgentChatView: View {
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quotes: $quotes, fileReference: $fileQuote,
-                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) },
-                                  editing: $editing, resendFailure: resendFailure, onResend: { id, message in resend(id, edited: message) },
-                                  onChipLane: { chipLane = $0 },
+                                  rewindable: rewindable, rewound: rewound,
+                                  editing: $editing, resendFailure: resendFailure,
                                   command: goalCommand,
-                                  onGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported ? { goalSheet = GoalSheetRequest(draft: GoalDraft()) } : nil,
-                                  onBlocked: { refused = true }) { message in
-                        if pane.commandOpensScreen(message) { showScreen() }
-                        suggestion = nil
-                        sentCount += 1
-                        ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
-                    }
+                                  offersGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported,
+                                  calls: actions.composer,
+                                  bound: .init(quotes: quotes, file: fileQuote?.token, editing: editing?.id))
+                    .equatable()
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
                 }
                 .animation(Motion.settle, value: pane.agentStatus)
@@ -2252,9 +2266,14 @@ private struct AgentChatView: View {
     /// The reply chips over the composer, once the turn is over.
     private var replies: [String] {
         guard pane.agentStatus != .working, pane.agentStatus != .blocked else { return [] }
-        let written = turnReplies.flatMap { $0.key == lastTurnKey ? $0.replies : nil } ?? []
-        return AgentReplies.chips(suggestion: suggestion, replies: written)
+        return AgentReplies.chips(suggestion: suggestion, replies: chipsWritten)
     }
+
+    private var chipsWritten: [String] {
+        turnReplies.flatMap { $0.key == lastTurnKey ? $0.replies : nil } ?? []
+    }
+
+    private final class AskedTurn { var key: String? }
 
     /// The turn the reply chips answer: its last message and how long it is.
     private var lastTurnKey: String? {
@@ -2267,7 +2286,7 @@ private struct AgentChatView: View {
     private func readReplies() async {
         guard !turnWorking, let turn = AgentReplies.lastTurn(model.items) else { return }
         let key = "\(turn.id)|\(turn.reply.count)"
-        if turnReplies?.key == key { return }
+        if turnReplies?.key == key || askedReplies.key == key { return }
         // A moment for the turn to settle: the reply may still be growing.
         try? await Task.sleep(for: .seconds(0.6))
         guard !Task.isCancelled else { return }
@@ -2275,6 +2294,9 @@ private struct AgentChatView: View {
         let r = try? await agents.backend.post("/api/herdr/replies", json: body)
         guard !Task.isCancelled else { return }
         let written = r.flatMap { $0.isOK ? AgentReplies.answer($0.json) : nil } ?? AgentReplies.offers(in: turn.reply)
+        askedReplies.key = key
+        // None, and none shown: the page isn't drawn again to say so.
+        if written.isEmpty, turnReplies?.key != key, chipsWritten.isEmpty { return }
         withAnimation(Motion.snappy) { turnReplies = TurnReplies(key: key, replies: written) }
     }
 
@@ -2352,6 +2374,7 @@ private struct AgentChatView: View {
         let marksKey = TurnRailMarksKey(marks)
         let settledStepSig = derived.settledStepSig
         renewActions()
+        railReading.open(marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
         let restarted = restart.flatMap { $0.anchored && $0.finished != nil ? $0 : nil }
         let query = finding ? findQuery.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let rows = AgentListContent(
@@ -2630,13 +2653,24 @@ private struct AgentChatView: View {
         }
     }
 
-    /// The rows' callbacks, as of this pass (TranscriptActions).
+    /// The rows' and the composer's callbacks, as of this pass
+    /// (TranscriptActions).
     private func renewActions() {
         actions.quote = { q in
             withAnimation(Motion.snappy) { HerdrQuote.add(q, to: &quotes) }
             composerFocus += 1
         }
         actions.rewind = { id in rewinding = RewindRequest(messageID: id) }
+        actions.resendEdited = { id, message in resend(id, edited: message) }
+        actions.chipsMoved = { chipLane = $0 }
+        actions.openGoal = { goalSheet = GoalSheetRequest(draft: GoalDraft()) }
+        actions.blocked = { refused = true }
+        actions.sent = { message in
+            if pane.commandOpensScreen(message) { showScreen() }
+            suggestion = nil
+            sentCount += 1
+            ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
+        }
         actions.edit = { id in beginEdit(id) }
         actions.retry = { id in resend(id) }
         actions.branch = { id, mode in branch(id, mode: mode) }
@@ -4324,8 +4358,27 @@ struct ComposerCommand: Equatable {
     let text: String
 }
 
+/// What the composer calls back with. The same set for as long as the chat
+/// is open (TranscriptActions), so it never makes the composer again.
+@MainActor
+struct AgentComposerCalls {
+    var rewind: () -> Void = {}
+    /// The edited message's id, and its words.
+    var resend: (String, String) -> Void = { _, _ in }
+    var chipLane: (CGRect?) -> Void = { _ in }
+    var goalLoop: () -> Void = {}
+    var blocked: () -> Void = {}
+    var sent: (String) -> Void = { _ in }
+}
+
 /// Text and photos for the agent.
-private struct AgentComposer: View {
+///
+/// Equatable: a pass of the chat that changes nothing here leaves it alone.
+/// Made with new closures, it was made again with every one of them: each
+/// message that came in, each line of the agent's status, the whole time it
+/// worked: about a seventh of the work of a new step (PM-433). What it reads
+/// of the models, and its own state, it watches itself.
+private struct AgentComposer: View, Equatable {
     let agents: AgentsModel
     let pane: HerdrPane
     /// The paired computer the pane is on, for its kept draft.
@@ -4348,27 +4401,40 @@ private struct AgentComposer: View {
     /// A passage of a file in the pane's folder to add as a reference
     /// (AgentFileQuote): a `path:line` tile beside the composer's files.
     var fileReference: Binding<AgentFileQuote?> = .constant(nil)
-    /// The chat can be rewound: /rewind opens Alma's own picker (onRewind)
+    /// The chat can be rewound: /rewind opens Alma's own picker (calls.rewind)
     /// instead of going to the agent.
     var rewindable = false
     /// A rewind done: its message comes back into the field.
     var rewound: RewoundPrompt? = nil
-    var onRewind: () -> Void = {}
     /// A sent message back in the field to change (AgentResend.swift):
-    /// sent, it goes in its own place through onResend (its id, the words).
+    /// sent, it goes in its own place through calls.resend.
     var editing: Binding<HerdrEdit?> = .constant(nil)
     /// A resend that didn't go: why, and maybe its words back in the field.
     var resendFailure: ResendFailure? = nil
-    var onResend: (String, String) -> Void = { _, _ in }
-    /// Where the chips over the field are on screen; nil while there are none.
-    var onChipLane: (CGRect?) -> Void = { _ in }
     /// Sent at once, as a slash command picked from the list.
     var command: ComposerCommand? = nil
-    /// Opens the goal and loop editor; nil for an agent without them.
-    var onGoalLoop: (() -> Void)? = nil
-    /// The message was refused: the agent waits on a question.
-    var onBlocked: () -> Void = {}
-    var onSent: (String) -> Void = { _ in }
+    /// The agent has goals and loops to edit.
+    var offersGoalLoop = false
+    /// chipLane: where the chips over the field are on screen, nil while
+    /// there are none. blocked: the message was refused, the agent waits on
+    /// a question.
+    let calls: AgentComposerCalls
+    /// What the bindings hold as of this pass: two of the same state can't
+    /// tell whether it changed between them.
+    let bound: Bound
+
+    struct Bound: Equatable {
+        var quotes: [AgentQuote]
+        var file: UUID?
+        var editing: UUID?
+    }
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        guard a.agents === b.agents, a.chat === b.chat, a.pane == b.pane, a.bound == b.bound else { return false }
+        guard a.offline == b.offline, a.placeholder == b.placeholder, a.replies == b.replies, a.ships == b.ships else { return false }
+        guard a.focusRequest == b.focusRequest, a.restoredPrompt == b.restoredPrompt, a.command == b.command else { return false }
+        return a.rewindable == b.rewindable && a.rewound == b.rewound && a.resendFailure == b.resendFailure && a.offersGoalLoop == b.offersGoalLoop
+    }
 
     /// Carries an image annotated in the viewer to this field.
     @Environment(Lightbox.self) private var lightbox: Lightbox?
@@ -4516,6 +4582,9 @@ private struct AgentComposer: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = DevPerf.composer()
+        #endif
         VStack(spacing: 8) {
             if let edit = editing.wrappedValue {
                 EditingStrip(text: edit.text) { cancelEdit() }
@@ -4537,7 +4606,7 @@ private struct AgentComposer: View {
                     if rewindable, command.name == AgentCommand.rewind.name {
                         // Alma's own: it asks which message, nothing is sent.
                         text = ""
-                        onRewind()
+                        calls.rewind()
                         return
                     }
                     text = "/\(command.name) "
@@ -4860,13 +4929,13 @@ private struct AgentComposer: View {
                 if ships { shipButton }
                 ForEach(replies, id: \.self) { replyChip($0) }
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onChipLane($0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { calls.chipLane($0) }
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.vertical, 4)
         }
         .scrollClipDisabled()
         .disabled(sending)
-        .onDisappear { onChipLane(nil) }
+        .onDisappear { calls.chipLane(nil) }
     }
 
     /// Switch model mid-chat using the agent's own slash command (`/model` or omp's `/switch`).
@@ -5182,7 +5251,7 @@ private struct AgentComposer: View {
         if rewindable, attachments.isEmpty, AgentCommand.isRewind(text) {
             // Alma's own /rewind (AgentRewind.swift), not the agent's terminal one.
             text = ""
-            onRewind()
+            calls.rewind()
             return
         }
         // A path with a space in it is quoted, so it stays one path.
@@ -5220,7 +5289,7 @@ private struct AgentComposer: View {
             justSent = SentEcho(text: typed.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
             TextComposition.clearLeftover(typed) { [text = $text] in text.wrappedValue.isEmpty }
         }
-        onResend(edit.messageID, message)
+        calls.resend(edit.messageID, message)
     }
 
     /// Out of the edit: the field as it was before it.
@@ -5255,8 +5324,8 @@ private struct AgentComposer: View {
     /// What More holds: what the chat can do beyond a message.
     private var moreItems: [AttachMenuItem] {
         var rows: [AttachMenuItem] = []
-        if let onGoalLoop {
-            rows.append(AttachMenuItem(title: String(localized: "Goal or loop…"), image: GoalGlyph.goal, action: onGoalLoop))
+        if offersGoalLoop {
+            rows.append(AttachMenuItem(title: String(localized: "Goal or loop…"), image: GoalGlyph.goal, action: calls.goalLoop))
         }
         if agents.scheduledSendSupported {
             // The field's words, sent by the computer at a set time.
@@ -5293,7 +5362,7 @@ private struct AgentComposer: View {
         error = nil
         notice = nil
         let shown = pane.commandShowsOnScreen(command) ? nil : chat?.send(command)
-        onSent(command)
+        calls.sent(command)
         Task {
             let outcome: HerdrSendOutcome
             do {
@@ -5353,7 +5422,7 @@ private struct AgentComposer: View {
         let shown = shows ? chat?.send(message) : nil
         if let shown { chat?.flight.claim(shown, text: message) }
         Haptics.notify(.success)
-        onSent(message)
+        calls.sent(message)
         Task {
             defer { sending = false }
             let outcome: HerdrSendOutcome
@@ -5362,7 +5431,7 @@ private struct AgentComposer: View {
             } catch let e as AgentError where e.agentBlocked {
                 // herdr's "t13 is blocked (permission)": who waits, and where
                 // to answer; the question comes up over the field.
-                onBlocked()
+                calls.blocked()
                 let reason = String(localized: "\(pane.agentName) is waiting for you to confirm an action. Answer it above first.")
                 blockedError = reason
                 outcome = .notSent(reason)

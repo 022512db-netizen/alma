@@ -28,8 +28,19 @@ struct TurnRailMark: Identifiable, Equatable {
 final class TurnRailReading {
     private(set) var current: Int?
     @ObservationIgnored private let tracker = TurnRailTracker()
+    @ObservationIgnored private var opened = false
     /// The height of the reading area.
     @ObservationIgnored private(set) var viewport: CGFloat = 0
+
+    /// Called as the page is made, before anything has drawn the rail: the
+    /// message it opens on is lit from the first frame. Found out only once
+    /// the rows were laid out, it had the whole page made again, often still
+    /// inside the push (PM-433).
+    func open(_ marks: [TurnRailMark], atEnd: Bool, firstLoadedId: String?) {
+        guard !opened, !marks.isEmpty else { return }
+        opened = true
+        if current == nil { sync(marks, atEnd: atEnd, firstLoadedId: firstLoadedId) }
+    }
 
     func sync(_ marks: [TurnRailMark], atEnd: Bool, firstLoadedId: String?) {
         take(tracker.current(marks: marks, viewport: viewport, atEnd: atEnd, firstLoadedId: firstLoadedId))
@@ -95,7 +106,16 @@ final class TurnRailTracker {
     }
 
     func current(marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool, firstLoadedId: String? = nil) -> Int? {
-        guard !marks.isEmpty, viewport > 0 else { return nil }
+        guard !marks.isEmpty else { return nil }
+        // At the end it is the last message, laid out or not: one that isn't
+        // has yet to say where it is, or is far above its long reply. The
+        // rows say so one by one as the page opens, and the rail went to
+        // the message before it and back (PM-433).
+        if atEnd, let last = marks.last, viewport <= 0 || tops[last.id] == nil {
+            lastId = last.id
+            return marks.count - 1
+        }
+        guard viewport > 0 else { return nil }
         let line = atEnd ? viewport : viewport * 0.4
         let key = TurnRailMarksKey(marks)
         if positionsOf != key {
@@ -119,12 +139,6 @@ final class TurnRailTracker {
         }
         // No user message is currently laid out (e.g. a long active turn whose
         // opening message sits above the loaded page or left the lazy stack).
-        // Never snap to tick 0 at the tail of the conversation.
-        if atEnd {
-            let last = marks.count - 1
-            lastId = marks[last].id
-            return last
-        }
         if let lastId, let idx = positions[lastId] {
             return idx
         }

@@ -597,6 +597,7 @@ struct ChatView: View {
         let firstLoadedUserId = railData.firstLoadedUserId
         let marks = railData.marks
         let marksKey = railData.marksKey
+        let _ = railReading.open(marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
         let cellEnv = ChatCellEnvironment(
             app: app,
             model: model,

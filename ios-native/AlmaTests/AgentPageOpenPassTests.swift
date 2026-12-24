@@ -101,4 +101,79 @@ final class AgentPageOpenPassTests: XCTestCase {
         window.layoutIfNeeded()
         XCTAssertNotNil(find("agentPicker", in: window), "not in the page's first layout")
     }
+
+    /// An agent at work writes a step every second or so, and its status
+    /// line changes as often. The chat takes each one; the composer has
+    /// nothing in it that changed (PM-433).
+    func testAStepComingInLeavesTheComposerAlone() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let app = AppModel()
+        let snap = DuoSideSwitchCostTests.bigSnapshot(tabs: 24)
+        let backend = FakeHerdrBackend(reachable: true, snapshot: snap)
+        backend.keepsChats = true
+        app.useBackendForTesting(backend)
+        let agents = AgentsModel(backend: backend)
+        app.devUseAgents(agents, snapshot: snap)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack { AgentPaneView(paneID: "p3") }.environment(app))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+        let model = agents.chatModel(for: "p3")
+        for _ in 0..<150 where model.items.isEmpty { wait(0.1) }
+        // What the page asks for as it opens is in (the replies offered, the
+        // hint): nothing made again for two seconds. A busy Mac takes longer.
+        var last = -1, still = 0
+        for _ in 0..<80 where still < 8 {
+            wait(0.25)
+            still = DevPerf.composerBodies == last ? still + 1 : 0
+            last = DevPerf.composerBodies
+        }
+        let had = model.items.count, chats = DevPerf.chatBodies, composers = DevPerf.composerBodies
+        XCTAssertGreaterThan(had, 0)
+        XCTAssertGreaterThan(composers, 0)
+        for i in 0..<5 {
+            backend.say(["id": .string("new\(i)"), "kind": "tool",
+                         "tool": ["id": .string("nt\(i)"), "name": "Bash", "done": true, "input": ["command": .string("ls \(i)")], "result": "ok"]],
+                        in: "p3", end: Double(5000 + i * 10))
+            wait(0.4)
+        }
+        XCTAssertEqual(model.items.count, had + 5, "the steps never came")
+        XCTAssertGreaterThanOrEqual(DevPerf.chatBodies - chats, 5)
+        XCTAssertEqual(DevPerf.composerBodies - composers, 0, "the composer was made again for a step")
+
+        // What it does draw still reaches it.
+        guard case var .object(root) = snap, case var .array(panes) = root["panes"], case var .object(p) = panes[3] else { return XCTFail() }
+        p["agent_status"] = "idle"
+        panes[3] = .object(p); root["panes"] = .array(panes)
+        let before = DevPerf.composerBodies
+        agents.devShow(.object(root), live: true)
+        wait(0.4)
+        XCTAssertGreaterThan(DevPerf.composerBodies, before, "the composer missed its agent stopping")
+    }
+
+    /// Opened at the end of a chat, the rail lights the last message from the
+    /// start; the rows' first places, a moment later, are no news.
+    func testTheRailKnowsItsMessageBeforeTheRowsAreMeasured() {
+        let marks = (0..<6).map { TurnRailMark(id: "m\($0)", text: "Message \($0)") }
+        let reading = TurnRailReading()
+        reading.open([], atEnd: true, firstLoadedId: nil)
+        XCTAssertNil(reading.current)
+        reading.open(marks, atEnd: true, firstLoadedId: "m3")
+        XCTAssertEqual(reading.current, 5)
+        final class News: @unchecked Sendable { var count = 0 }
+        let news = News()
+        withObservationTracking { _ = reading.current } onChange: { news.count += 1 }
+        reading.sync(marks, atEnd: true, firstLoadedId: "m3")
+        reading.resize(600, marks: marks, atEnd: true, firstLoadedId: "m3")
+        reading.report("m4", top: -300, marks: marks, atEnd: true, firstLoadedId: "m3")
+        reading.report("m5", top: 200, marks: marks, atEnd: true, firstLoadedId: "m3")
+        XCTAssertEqual(news.count, 0)
+        // Only as it opens: a later pass leaves what the reader scrolled to.
+        reading.report("m4", top: 100, marks: marks, atEnd: false, firstLoadedId: "m3")
+        reading.report("m5", top: 700, marks: marks, atEnd: false, firstLoadedId: "m3")
+        XCTAssertEqual(reading.current, 4)
+        reading.open(marks, atEnd: true, firstLoadedId: "m3")
+        XCTAssertEqual(reading.current, 4)
+    }
 }

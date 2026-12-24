@@ -451,8 +451,13 @@ enum DevHerdrFixture {
         ]
     }()
 
+    /// One "now" for the run: asked again, a chat that hasn't moved says the
+    /// same times, as a computer's does. Off the clock, every answer was a
+    /// changed one, and the page was drawn again for it.
+    private static let now = Date()
+
     static func iso(_ secondsAgo: Double) -> JSONValue {
-        .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-secondsAgo)))
+        .string(ISO8601DateFormatter().string(from: now.addingTimeInterval(-secondsAgo)))
     }
 
     /// Antigravity's chat when it refused the turn: the message sent, no reply.
@@ -1129,6 +1134,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private static let blockAfter = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_BLOCK"].flatMap(Double.init)
     private var blockScheduled = false
     private var chatStreams: [String: FakeSocket] = [:]
+    /// A test's own chats: each open one's socket waits for say(_:in:end:).
+    var keepsChats = false
+
+    /// Something new in a pane's chat, as its computer sends it.
+    func say(_ item: JSONValue, in pane: String, end: Double) {
+        let msg: JSONValue = ["type": "items", "end": .number(end), "items": .array([item])]
+        lock.withLock { chatStreams[pane] }?.push(String(decoding: msg.encoded(), as: UTF8.self))
+    }
     private var snapshotSeq: Double = 1
     private let lock = NSLock()
     private static let echo = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
@@ -1745,7 +1758,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             try await Task.sleep(for: .seconds(30))
             throw URLError(.timedOut)
         }
-        if path.hasPrefix("/ws/herdr/chat"), Self.echo {
+        if path.hasPrefix("/ws/herdr/chat"), Self.echo || keepsChats {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? ""
             let socket = FakeSocket(first: nil)
             lock.withLock { chatStreams[pane] = socket }
