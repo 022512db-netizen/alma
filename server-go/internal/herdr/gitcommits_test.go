@@ -206,7 +206,7 @@ func TestAskAgain(t *testing.T) {
 		}
 		for _, s := range g.take() {
 			switch {
-			case strings.HasPrefix(s, "rev-list"):
+			case strings.HasPrefix(s, "rev-parse --abbrev-ref"):
 				refs++
 			case strings.HasPrefix(s, "status"):
 				status++

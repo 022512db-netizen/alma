@@ -124,18 +124,9 @@ const landedContentMax = 50_000
 // base is so in base too, or was so there once (base changed it again
 // after a squash or rebase). A handful of lines out of a thousand may
 // differ: main took the change and reworded a line of it.
-func landsByContent(ctx context.Context, run gitRun, cwd, base string) bool {
-	mb, err := run(ctx, []string{"merge-base", base, "HEAD"}, cwd)
-	mb = strings.TrimSpace(mb)
-	if err != nil || mb == "" {
-		return false
-	}
-	stat, err := run(ctx, []string{"diff", "--shortstat", mb, "HEAD"}, cwd)
-	if err != nil || shortstatLines(stat) > landedContentMax {
-		return false
-	}
+func landsByContent(ctx context.Context, run gitRun, cwd, base, head, mb string) bool {
 	diff := []string{"--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0"}
-	out, err := run(ctx, append(append([]string{"diff"}, diff...), mb, "HEAD"), cwd)
+	out, err := run(ctx, append(append([]string{"diff"}, diff...), mb, head), cwd)
 	if err != nil {
 		return false
 	}
@@ -143,7 +134,7 @@ func landsByContent(ctx context.Context, run gitRun, cwd, base string) bool {
 	if len(ours) == 0 {
 		return false
 	}
-	if out, err = run(ctx, append(append([]string{"diff"}, diff...), base, "HEAD"), cwd); err != nil {
+	if out, err = run(ctx, append(append([]string{"diff"}, diff...), base, head), cwd); err != nil {
 		return false
 	}
 	missing := map[diffLine]bool{}

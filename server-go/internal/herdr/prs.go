@@ -210,6 +210,7 @@ type runError struct {
 	enoent  bool   // e.code === 'ENOENT'
 	message string // e.message
 	stderr  string // e.stderr
+	exit    int    // the exit code, 0 when it didn't exit by itself
 }
 
 func (e *runError) Error() string { return e.message }
@@ -260,6 +261,10 @@ func execRun(ctx context.Context, cmd string, args []string, cwd string) (string
 		return "", &runError{enoent: true, message: "spawn " + cmd + " ENOENT"}
 	}
 	e := &runError{stderr: jsonx.DecodeUTF8(stderr.Bytes())}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() > 0 {
+		e.exit = ee.ExitCode()
+	}
 	switch {
 	case stdout.over:
 		e.message = "stdout maxBuffer length exceeded"

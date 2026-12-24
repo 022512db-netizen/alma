@@ -14,7 +14,6 @@ package herdr
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,13 +80,16 @@ func landedBase(ctx context.Context, run gitRun, cwd string) string {
 // landedOf is landedOf: nil when cwd isn't a repository with a remote
 // default branch.
 func landedOf(ctx context.Context, run gitRun, cwd string) *herdrLanded {
-	l, _, _ := landedRead(ctx, run, cwd, landedChanges)
+	l, _, _ := landedRead(ctx, run, cwd, landedChanges, func(ctx context.Context, cwd, base string) int {
+		n, _ := landedAhead(ctx, run, cwd, base, "HEAD", nil)
+		return n
+	})
 	return l
 }
 
 // landedRead is landedOf, with what it read from refs and when each change
 // was last written (landedTimes).
-func landedRead(ctx context.Context, run gitRun, cwd string, changesOf landedChangesOf) (*herdrLanded, landedRefs, []int64) {
+func landedRead(ctx context.Context, run gitRun, cwd string, changesOf landedChangesOf, aheadOf func(ctx context.Context, cwd, base string) int) (*herdrLanded, landedRefs, []int64) {
 	// The top folder comes on the same run: git status names paths from it.
 	out, err := run(ctx, []string{"rev-parse", "--abbrev-ref", "HEAD", "--show-toplevel"}, cwd)
 	if err != nil {
@@ -110,21 +112,8 @@ func landedRead(ctx context.Context, run gitRun, cwd string, changesOf landedCha
 	if !ok {
 		return nil, landedRefs{}, nil
 	}
-	r := landedRefs{branch: branch, base: base, ahead: landedAhead(ctx, run, cwd, base), top: top}
+	r := landedRefs{branch: branch, base: base, ahead: aheadOf(ctx, cwd, base), top: top}
 	return landedFrom(r, changes), r, times
-}
-
-// landedAhead is how many commits HEAD has that base lacks: 0 when what they
-// change is in base some other way.
-func landedAhead(ctx context.Context, run gitRun, cwd, base string) int {
-	ahead := 0
-	if out, err := run(ctx, []string{"rev-list", "--count", base + "..HEAD"}, cwd); err == nil {
-		ahead, _ = strconv.Atoi(strings.TrimSpace(out))
-	}
-	if ahead > 0 && (mergesToNothing(ctx, run, cwd, base) || landsByContent(ctx, run, cwd, base)) {
-		ahead = 0
-	}
-	return ahead
 }
 
 // landedChangesOf is landedChanges, or landedQuiet's of.
@@ -183,7 +172,9 @@ func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded
 		if noBase(cwd) {
 			return nil, nil
 		}
-		l, _, times := landedRead(ctx, c.run, cwd, c.quiet.of)
+		l, _, times := landedRead(ctx, c.run, cwd, c.quiet.of, func(ctx context.Context, cwd, base string) int {
+			return c.ahead(ctx, cwd, base, gitCommits{})
+		})
 		return l, times
 	}
 	at := c.nowMS()
@@ -210,16 +201,23 @@ func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded
 		}
 		return landedFrom(kept, changes), times
 	}
-	l, r, times := landedRead(ctx, c.run, cwd, c.quiet.of)
+	own := c.refs.verified(cwd, gitDir)
+	if !own {
+		out, err := c.run(ctx, []string{"rev-parse", "--absolute-git-dir"}, cwd)
+		own = err == nil && gitDirIs(out, gitDir)
+	}
+	l, r, times := landedRead(ctx, c.run, cwd, c.quiet.of, func(ctx context.Context, cwd, base string) int {
+		if !own || !from.on(base) {
+			return c.ahead(ctx, cwd, base, gitCommits{})
+		}
+		return c.ahead(ctx, cwd, base, from)
+	})
 	if l == nil {
 		c.refs.forget(cwd)
 		return nil, nil
 	}
-	if !c.refs.verified(cwd, gitDir) {
-		out, err := c.run(ctx, []string{"rev-parse", "--absolute-git-dir"}, cwd)
-		if err != nil || !gitDirIs(out, gitDir) {
-			return l, times // git looks elsewhere than findGitDir: ask it each time
-		}
+	if !own {
+		return l, times // git looks elsewhere than findGitDir: ask it each time
 	}
 	r.from = from
 	c.refs.put(cwd, gitDir, stamp, at, r)
@@ -227,31 +225,25 @@ func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded
 }
 
 // moved is was, a folder's refs before some ref file changed, brought up to
-// date. A push to main moves origin/main for every worktree of the
-// repository: a branch that had landed needs no git of its own, only that
-// the new main holds the old one, asked once for all of them. false when git
-// has to be asked for everything.
+// date from the commits they name now (landedCache.ahead). false when git has
+// to be asked for everything.
 func (c *landedCache) moved(ctx context.Context, cwd string, was landedRefs, now gitCommits) (landedRefs, bool) {
 	if now.names == "" || was.from.names != now.names || was.from.extra != now.extra {
 		return landedRefs{}, false
 	}
 	r := was
 	r.from = now
-	still := was.from.head == now.head
-	switch {
-	case still && was.from.base == now.base:
-	case still && was.ahead == 0 && c.bases.holds(ctx, c.run, cwd, now.common, was.from.base, now.base):
-	default:
-		r.ahead = landedAhead(ctx, c.run, cwd, r.base)
+	if was.from.head != now.head || was.from.base != now.base {
+		r.ahead = c.ahead(ctx, cwd, r.base, now)
 	}
 	return r, ctx.Err() == nil
 }
 
-// mergesToNothing is mergesToNothing: merging HEAD into base leaves base's
+// mergesToNothing is mergesToNothing: merging head into base leaves base's
 // tree as it is (squashed, rebased or cherry-picked there). An older git
 // without merge-tree --write-tree, or a conflict, says no.
-func mergesToNothing(ctx context.Context, run gitRun, cwd, base string) bool {
-	out, err := run(ctx, []string{"merge-tree", "--write-tree", base, "HEAD"}, cwd)
+func mergesToNothing(ctx context.Context, run gitRun, cwd, base, head string) bool {
+	out, err := run(ctx, []string{"merge-tree", "--write-tree", base, head}, cwd)
 	if err != nil {
 		return false
 	}
@@ -283,6 +275,9 @@ type landedCache struct {
 	refs  refsMemo[landedRefs]
 	quiet landedQuiet
 	bases baseMoves
+	// aheads outlives a restart: the first round after one asked git 4 s of
+	// each branch far from its base.
+	aheads landedAheads
 
 	run   gitRun       // tests
 	nowMS func() int64 // tests
@@ -442,6 +437,7 @@ func (s *Service) getLanded(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		panes = append(panes, landedPane{pane: pane, cwd: cwd, since: int64(since), active: int64(active)})
 	}
 	res := jsonx.NewObject()
+	s.landed.keepIn(s.landedFile())
 	res.Set("landed", s.landed.forLandedPanes(h.ctx, panes))
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil

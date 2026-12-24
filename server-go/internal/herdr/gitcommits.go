@@ -100,6 +100,12 @@ func readGitCommits(cwd string) gitCommits {
 	return out
 }
 
+// on is whether base is the branch c.base was read from.
+func (c gitCommits) on(base string) bool {
+	f := strings.Split(c.names, " ")
+	return len(f) == 3 && f[1] == base
+}
+
 // confused is whether another ref than the one under dir answers to name.
 func confused(at map[string]string, name, dir string) bool {
 	for _, d := range []string{"refs/", "refs/tags/", "refs/heads/", "refs/remotes/"} {
@@ -264,6 +270,15 @@ type baseMoves struct {
 type baseMove struct {
 	done chan struct{}
 	yes  bool
+
+	once sync.Once
+	push *basePush
+}
+
+// basePush is what came into a base between two of its commits.
+type basePush struct {
+	commits int
+	paths   map[string]bool // every file they touched
 }
 
 const maxBaseMoves = 128
@@ -298,6 +313,53 @@ func (b *baseMoves) holds(ctx context.Context, run gitRun, cwd, common, was, now
 		b.mu.Unlock()
 	}
 	return e.yes
+}
+
+// maxPushPaths is how many files a push may touch and still be compared.
+const maxPushPaths = 50_000
+
+// touched is what came into the base from was to now, asked once for all the
+// worktrees of a repository; nil when holds isn't so or git didn't say.
+func (b *baseMoves) touched(ctx context.Context, run gitRun, cwd, common, was, now string) *basePush {
+	if !b.holds(ctx, run, cwd, common, was, now) {
+		return nil
+	}
+	b.mu.Lock()
+	e := b.m[common+"\x00"+was+"\x00"+now]
+	b.mu.Unlock()
+	if e == nil {
+		return nil
+	}
+	e.once.Do(func() {
+		out, err := run(ctx, []string{"rev-list", "--count", now, "--not", was}, cwd)
+		if err != nil {
+			return
+		}
+		p := &basePush{paths: map[string]bool{}}
+		if p.commits, err = strconv.Atoi(strings.TrimSpace(out)); err != nil {
+			return
+		}
+		// What each commit touched, and what the whole did: a merge's own
+		// changes are in the second only.
+		for _, args := range [][]string{
+			{"log", "-z", "--format=", "--name-only", "--no-renames", was + ".." + now},
+			{"diff-tree", "-r", "-z", "--name-only", "--no-renames", was, now},
+		} {
+			if out, err = run(ctx, args, cwd); err != nil {
+				return
+			}
+			for _, f := range strings.Split(out, "\x00") {
+				if f != "" {
+					p.paths[f] = true
+				}
+			}
+			if len(p.paths) > maxPushPaths {
+				return
+			}
+		}
+		e.push = p
+	})
+	return e.push
 }
 
 // branchTouched is when the folder's branch last moved, here or on a remote
