@@ -8,11 +8,11 @@
 package me.yetone.alma.app
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.yetone.alma.agents.HerdrSnapshot
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.sharedStateOf
 
 /** What reaches the phone. */
 enum class NotifyLevel(val raw: String) {
@@ -66,7 +66,7 @@ object NotifySettings {
     private const val SOUND_OFF_KEY = "notify.soundOff"
     private const val BATCH_KEY = "notify.batch"
 
-    var prefs by mutableStateOf(
+    var prefs by sharedStateOf(
         runCatching {
             NotifyPrefs(
                 NotifyLevel.of(Defaults.string(LEVEL_KEY)),

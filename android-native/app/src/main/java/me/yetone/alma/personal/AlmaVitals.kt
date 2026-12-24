@@ -6,13 +6,13 @@
 package me.yetone.alma.personal
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.JsonValue
 import kotlin.coroutines.coroutineContext
+import me.yetone.alma.support.sharedStateOf
 
 data class AlmaVitals(
     val fatigue: Int,
@@ -81,7 +81,7 @@ data class AlmaVitals(
 
 /** One poll of the computer shared by every face on screen. */
 object AlmaVitalsModel {
-    var vitals by mutableStateOf<AlmaVitals?>(null)
+    var vitals by sharedStateOf<AlmaVitals?>(null)
         private set
 
     suspend fun refresh(api: AlmaApi?) {

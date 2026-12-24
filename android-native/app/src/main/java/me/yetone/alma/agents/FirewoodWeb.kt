@@ -35,8 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.sharedIntStateOf
+import me.yetone.alma.support.sharedStateOf
 
 private const val FIREWOOD_URL = "https://screen.toys/firewood/"
 
@@ -62,10 +62,10 @@ enum class FirewoodState { Loading, Ready, Failed }
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 object FirewoodKeeper {
-    var state by mutableStateOf(FirewoodState.Loading)
+    var state by sharedStateOf(FirewoodState.Loading)
         private set
     /** Bumped when the renderer dies: a fresh WebView. */
-    var generation by mutableIntStateOf(0)
+    var generation by sharedIntStateOf(0)
         private set
     private var web: WebView? = null
     private var host: MutableContextWrapper? = null

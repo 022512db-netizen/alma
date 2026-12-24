@@ -32,7 +32,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +48,8 @@ import me.yetone.alma.networking.Backend
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
+import me.yetone.alma.support.sharedStateMapOf
+import me.yetone.alma.support.sharedStateOf
 
 /**
  * A finished reply's blocks and which of them are in another language, kept
@@ -261,7 +262,7 @@ object LiveTranslator {
     private const val RETRY_MS = 120_000L
 
     // Set by choose; the unit tests set it directly (no Defaults there).
-    var mode by mutableStateOf(LiveMode.of(runCatching { Defaults.string(MODE_KEY) }.getOrNull()))
+    var mode by sharedStateOf(LiveMode.of(runCatching { Defaults.string(MODE_KEY) }.getOrNull()))
         internal set
 
     /**
@@ -269,12 +270,12 @@ object LiveTranslator {
      * and here write the same liveTranslation settings); kept here too for
      * when it is away.
      */
-    var source by mutableStateOf(runCatching { Defaults.string(SOURCE_KEY) }.getOrNull() ?: LiveLang.AUTO)
+    var source by sharedStateOf(runCatching { Defaults.string(SOURCE_KEY) }.getOrNull() ?: LiveLang.AUTO)
         private set
-    var target by mutableStateOf(runCatching { Defaults.string(TARGET_KEY) }.getOrNull() ?: LiveLang.DEFAULT_TARGET)
+    var target by sharedStateOf(runCatching { Defaults.string(TARGET_KEY) }.getOrNull() ?: LiveLang.DEFAULT_TARGET)
         private set
     /** The model the computer translates with; null until it says. */
-    var model by mutableStateOf<LiveModelInfo?>(null)
+    var model by sharedStateOf<LiveModelInfo?>(null)
         private set
 
     val same: Boolean get() = LiveLang.same(source, target)
@@ -284,7 +285,7 @@ object LiveTranslator {
     fun active(mode: LiveMode, source: String, target: String) = mode != LiveMode.Original && !LiveLang.same(source, target)
 
     /** Translations got this session, by block text. */
-    val got = mutableStateMapOf<String, String>()
+    val got = sharedStateMapOf<String, String>()
     /**
      * Blocks that need no translating (already the target language, not the
      * source), as [LiveLangDetect] says before asking or the computer says
@@ -295,12 +296,12 @@ object LiveTranslator {
      * Blocks asked for (queued or in a batch out) with nothing back yet, as
      * state: [isTranslating] reads it while a view draws.
      */
-    private val asking = mutableStateMapOf<String, Unit>()
+    private val asking = sharedStateMapOf<String, Unit>()
     /**
      * Blocks the reader translated with the button under them while
      * translation is off (LiveProseOnDemand): asked for whatever the mode.
      */
-    val asked = mutableStateMapOf<String, Unit>()
+    val asked = sharedStateMapOf<String, Unit>()
 
     private val scope = MainScope()
     private var backend: Backend? = null

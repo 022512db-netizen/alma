@@ -6,7 +6,6 @@
 package me.yetone.alma.design
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -21,6 +20,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import me.yetone.alma.R
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.sharedStateOf
 
 /**
  * Text in the phone's own font instead of the bundled Inter (Discord: jym):
@@ -31,7 +31,7 @@ import me.yetone.alma.support.Defaults
 object SystemFont {
     const val KEY = "text.systemFont"
     // Unit tests have no app context to read it from: Inter there.
-    var on by mutableStateOf(runCatching { Defaults.bool(KEY) }.getOrDefault(false))
+    var on by sharedStateOf(runCatching { Defaults.bool(KEY) }.getOrDefault(false))
         private set
 
     fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }

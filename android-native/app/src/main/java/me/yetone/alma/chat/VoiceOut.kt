@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +61,7 @@ import java.io.File
 import java.util.Locale
 import me.yetone.alma.support.L10n
 import java.util.UUID
+import me.yetone.alma.support.sharedStateOf
 
 // MARK: - Text
 
@@ -270,7 +270,7 @@ object VoiceOut {
      *  phone, said or typed. Off unless turned on (never set reads as off);
      *  off, only the speaker reads. */
     const val AUTO_READ_KEY = "voiceOut.autoRead"
-    private val autoReadState by lazy { mutableStateOf(Defaults.bool(AUTO_READ_KEY)) }
+    private val autoReadState by lazy { sharedStateOf(Defaults.bool(AUTO_READ_KEY)) }
     var autoRead: Boolean
         get() = autoReadState.value
         set(value) {
@@ -282,7 +282,7 @@ object VoiceOut {
      *  only when the phone has none for the language. Off (never set): Alma's
      *  voice from the Mac, the phone's when the Mac can't. */
     const val PHONE_FIRST_KEY = "voiceOut.phoneFirst"
-    private val phoneFirstState by lazy { mutableStateOf(Defaults.bool(PHONE_FIRST_KEY)) }
+    private val phoneFirstState by lazy { sharedStateOf(Defaults.bool(PHONE_FIRST_KEY)) }
     var phoneFirst: Boolean
         get() = phoneFirstState.value
         set(value) {
@@ -292,8 +292,8 @@ object VoiceOut {
         }
 
     /** The message being read (the last one of a turn read as one). */
-    var activeId by mutableStateOf<String?>(null); private set
-    var phase by mutableStateOf(Phase.Idle); private set
+    var activeId by sharedStateOf<String?>(null); private set
+    var phase by sharedStateOf(Phase.Idle); private set
 
     fun phase(of: String): Phase = if (activeId == of) phase else Phase.Idle
 
@@ -306,7 +306,7 @@ object VoiceOut {
     private const val PIECE_TIMEOUT_ALONE_MS = 60_000L
 
     /** Why the last reading made no sound, for the reader (null when it did). */
-    var failure by mutableStateOf<String?>(null)
+    var failure by sharedStateOf<String?>(null)
     /** Pieces fetched ahead of the one playing. */
     private const val LOOKAHEAD = 2
     /** After the Mac fails, how long to go straight to the phone's voice. */

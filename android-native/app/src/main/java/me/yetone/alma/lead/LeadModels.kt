@@ -23,6 +23,7 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.L10n
 import java.util.Locale
+import me.yetone.alma.support.sharedStateOf
 
 /** The links of one conversation ([ref]: `alma:<id>` or `herdr:<pane>`), as
  *  the computer it is on tells them. */
@@ -285,7 +286,7 @@ object LeadPrefs {
     internal var reader: (String) -> String? = { k -> runCatching { Defaults.string(k) }.getOrNull() }
     internal var writer: (String, String?) -> Unit = { k, v -> runCatching { Defaults.set(k, v) } }
 
-    var sort by mutableStateOf(LeadThreadSort.of(reader(LeadThreadSort.DEFAULTS_KEY)))
+    var sort by sharedStateOf(LeadThreadSort.of(reader(LeadThreadSort.DEFAULTS_KEY)))
         private set
 
     fun updateSort(mode: LeadThreadSort) {

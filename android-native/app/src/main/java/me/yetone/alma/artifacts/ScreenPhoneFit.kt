@@ -1,13 +1,13 @@
 package me.yetone.alma.artifacts
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.L10n
+import me.yetone.alma.support.sharedStateOf
 
 /** "Fit to phone screen" (Settings): the Mac shows the phone a display it
  *  makes at the phone's shape, an extra one beside its own, so the picture
@@ -22,10 +22,10 @@ object ScreenFitPhone {
 
     /** On by default, as Nimvo makes its display the moment the phone
      *  connects (iOS: ScreenLiveModel.fitPhoneDefault). */
-    var on by mutableStateOf(if (Defaults.contains(KEY)) Defaults.bool(KEY) else true)
+    var on by sharedStateOf(if (Defaults.contains(KEY)) Defaults.bool(KEY) else true)
         private set
     /** How much room the display gives (iOS: ScreenFitSize). */
-    var size by mutableStateOf(Defaults.string(SIZE_KEY)?.let { k -> ScreenFitSize.entries.firstOrNull { it.key == k } } ?: ScreenFitSize.Balanced)
+    var size by sharedStateOf(Defaults.string(SIZE_KEY)?.let { k -> ScreenFitSize.entries.firstOrNull { it.key == k } } ?: ScreenFitSize.Balanced)
         private set
 
     fun chooseSize(value: ScreenFitSize) {
@@ -33,7 +33,7 @@ object ScreenFitPhone {
         Defaults.set(SIZE_KEY, value.key)
     }
     /** Why the Mac couldn't, the last time it was asked (Settings shows it). */
-    var error by mutableStateOf(Defaults.string(ERROR_KEY))
+    var error by sharedStateOf(Defaults.string(ERROR_KEY))
         private set
 
     fun set(value: Boolean) {

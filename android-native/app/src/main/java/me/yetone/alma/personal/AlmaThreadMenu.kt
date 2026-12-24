@@ -6,7 +6,6 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,6 +19,7 @@ import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.sharedIntStateOf
 import me.yetone.alma.threads.ThreadGrouping
 import me.yetone.alma.threads.ThreadsLayout
 
@@ -39,7 +39,7 @@ suspend fun me.yetone.alma.networking.AlmaApi.personalPast(): List<PastMainThrea
 /** Bumped when the menu makes another conversation Alma's (New Chat): a
  *  home already on screen follows it. */
 object AlmaMain {
-    var switches by mutableIntStateOf(0)
+    var switches by sharedIntStateOf(0)
         private set
 
     fun switchTo(id: String, pairingId: String?) {

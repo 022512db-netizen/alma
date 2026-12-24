@@ -108,6 +108,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import me.yetone.alma.support.sharedStateOf
 
 /** The appearance colors ANSI black and white follow. */
 class AnsiColors(val primary: Color, val secondary: Color, val background: Color)
@@ -2183,10 +2184,10 @@ enum class TerminalWidthMode(val raw: String) {
 /** `@AppStorage("agents.screen.layout")` and `("agents.screen.fontSize")`,
  *  shared by the screen and the page's toolbar. */
 object AgentScreenPrefs {
-    var widthMode by mutableStateOf(TerminalWidthMode.of(Defaults.string("agents.screen.layout")))
+    var widthMode by sharedStateOf(TerminalWidthMode.of(Defaults.string("agents.screen.layout")))
         private set
     /** An older build's pinch could store 4 pt: it reads as the smallest. */
-    var fontSize by mutableStateOf(TerminalTextSize.clamped(Defaults.double(TerminalTextSize.DEFAULTS_KEY) ?: TerminalTextSize.STANDARD))
+    var fontSize by sharedStateOf(TerminalTextSize.clamped(Defaults.double(TerminalTextSize.DEFAULTS_KEY) ?: TerminalTextSize.STANDARD))
         private set
 
     fun updateWidthMode(m: TerminalWidthMode) { widthMode = m; Defaults.set("agents.screen.layout", m.raw) }

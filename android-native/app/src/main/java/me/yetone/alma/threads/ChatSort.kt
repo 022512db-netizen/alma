@@ -1,9 +1,9 @@
 package me.yetone.alma.threads
 
-import androidx.compose.runtime.mutableStateOf
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.sharedStateOf
 
 /**
  * How the chats inside a Projects card or a GTD section sort (X: @iamforu_),
@@ -44,8 +44,8 @@ object ChatSortPrefs {
     const val PROJECTS = "threads.sort.projects"
     const val GTD = "threads.sort.gtd"
 
-    private val projectsRaw by lazy { mutableStateOf(Defaults.string(PROJECTS)) }
-    private val gtdRaw by lazy { mutableStateOf(Defaults.string(GTD)) }
+    private val projectsRaw by lazy { sharedStateOf(Defaults.string(PROJECTS)) }
+    private val gtdRaw by lazy { sharedStateOf(Defaults.string(GTD)) }
 
     fun projects(app: AppModel): ChatSort = ChatSort.projects(projectsRaw.value, app.projectThreadSort)
 

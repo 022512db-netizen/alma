@@ -9,7 +9,6 @@ package me.yetone.alma.artifacts
 import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -17,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.res.ResourcesCompat
 import me.yetone.alma.R
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.sharedIntStateOf
 
 enum class TerminalFont(val rawValue: String) {
     Jetbrains("jetbrains"), Hack("hack"), Cascadia("cascadia");
@@ -60,7 +60,7 @@ enum class TerminalFont(val rawValue: String) {
         const val defaultsKey = "terminal.font"
 
         /** Bumped on every change (the `TerminalFont.changed` notification). */
-        var changed by mutableIntStateOf(0)
+        var changed by sharedIntStateOf(0)
             private set
 
         /** A prompt line with the glyphs a Nerd Font is for. */

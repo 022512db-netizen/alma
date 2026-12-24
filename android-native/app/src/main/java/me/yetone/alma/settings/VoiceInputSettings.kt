@@ -32,6 +32,7 @@ import me.yetone.alma.design.*
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import java.util.Locale
+import me.yetone.alma.support.sharedStateOf
 
 enum class DictationEngine(val raw: String) {
     Alma("alma"),
@@ -80,7 +81,7 @@ enum class DictationEngine(val raw: String) {
         // change. Lazy, so the enum loads without Android (unit tests).
         private val stored by lazy {
             migrate()
-            mutableStateOf(Defaults.string(defaultsKey))
+            sharedStateOf(Defaults.string(defaultsKey))
         }
 
         var current: DictationEngine

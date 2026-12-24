@@ -11,7 +11,6 @@ import android.content.Context
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -21,6 +20,7 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.support.Platform
 import java.time.Instant
+import me.yetone.alma.support.sharedIntStateOf
 
 object PersonalPats {
     /** Older ones scroll out of reach long before this many pile up. */
@@ -29,7 +29,7 @@ object PersonalPats {
     // A plain cache (loading it while composing writes no state), and a
     // count that a new pat bumps, so the conversation reading it redraws.
     private val byThread = HashMap<String, List<Instant>>()
-    private var version by mutableIntStateOf(0)
+    private var version by sharedIntStateOf(0)
 
     fun dates(thread: String): List<Instant> {
         version

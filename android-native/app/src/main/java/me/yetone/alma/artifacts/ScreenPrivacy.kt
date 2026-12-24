@@ -1,9 +1,9 @@
 package me.yetone.alma.artifacts
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.sharedStateOf
 
 /** "Privacy screen" (the Session sheet's settings): while the phone has the
  *  computer's screen, the computer's own monitors go black so people near it
@@ -13,7 +13,7 @@ import me.yetone.alma.support.Defaults
 object ScreenPrivacyScreen {
     const val KEY = "screen.privacyScreen"
 
-    var on by mutableStateOf(Defaults.bool(KEY))
+    var on by sharedStateOf(Defaults.bool(KEY))
         private set
 
     fun set(value: Boolean) {

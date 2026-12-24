@@ -42,7 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +79,7 @@ import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 import me.yetone.alma.settings.DictationEngine
+import me.yetone.alma.support.sharedStateListOf
 
 class Dictation {
     sealed class State {
@@ -104,7 +104,7 @@ class Dictation {
 
     companion object {
         /** Snapshot state: the Christmas music makes way for it. */
-        private val live = mutableStateListOf<Dictation>()
+        private val live = sharedStateListOf<Dictation>()
         /** Some dictation has the microphone open: nothing reads aloud now. */
         val anyActive: Boolean get() = live.any { it.isActive }
         /** How long the engine may take to start listening before it's a failure. */

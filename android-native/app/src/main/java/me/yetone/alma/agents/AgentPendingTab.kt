@@ -83,6 +83,8 @@ import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
+import me.yetone.alma.support.sharedStateMapOf
+import me.yetone.alma.support.sharedStateOf
 
 private const val MAX_PENDING_ATTACHMENTS = 6
 
@@ -265,11 +267,11 @@ internal class PendingTab(
 
 /** Every new tab awaiting send, whose page is up, or whose computer is still at it. */
 internal object PendingTabs {
-    private val all = mutableStateMapOf<String, PendingTab>()
+    private val all = sharedStateMapOf<String, PendingTab>()
     private var next = 0L
     /** A failure nobody saw: the user left the page before it came. The
      *  agents list shows it. */
-    var lost by mutableStateOf<String?>(null)
+    var lost by sharedStateOf<String?>(null)
 
     operator fun get(id: String): PendingTab? = all[id]
 

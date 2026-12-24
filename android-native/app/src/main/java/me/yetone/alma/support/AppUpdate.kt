@@ -21,7 +21,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -191,29 +190,29 @@ object AppUpdate {
     val current: String get() = BuildConfig.VERSION_NAME
 
     /** A release newer than this build, from the last check (kept across launches). */
-    var available by mutableStateOf(stored())
+    var available by sharedStateOf(stored())
         private set
-    var checking by mutableStateOf(false)
+    var checking by sharedStateOf(false)
         private set
     /** The last check could reach neither GitHub nor alma.now. */
-    var checkFailed by mutableStateOf(false)
+    var checkFailed by sharedStateOf(false)
         private set
     /** The last check finished and found nothing newer. */
-    var upToDate by mutableStateOf(false)
+    var upToDate by sharedStateOf(false)
         private set
     /** 0…1 while [available] downloads; null otherwise. */
-    var progress by mutableStateOf<Float?>(null)
+    var progress by sharedStateOf<Float?>(null)
         private set
     /** [available] is downloaded, checked, and waiting for a restart. */
-    var ready by mutableStateOf(false)
+    var ready by sharedStateOf(false)
         private set
-    var installing by mutableStateOf(false)
+    var installing by sharedStateOf(false)
         private set
     /** The in-app update failed; the row offers the browser instead. */
-    var failed by mutableStateOf(false)
+    var failed by sharedStateOf(false)
         private set
     /** Why the last install didn't go through, for the row under the button; null when nothing went wrong. */
-    var problem by mutableStateOf<String?>(null)
+    var problem by sharedStateOf<String?>(null)
         private set
 
     private val client by lazy {
@@ -349,7 +348,7 @@ object AppUpdate {
     // MARK: - Download
 
     private const val NO_AUTO_DOWNLOAD = "update.noAutoDownload"
-    private val autoDownloadState by lazy { mutableStateOf(!Defaults.bool(NO_AUTO_DOWNLOAD)) }
+    private val autoDownloadState by lazy { sharedStateOf(!Defaults.bool(NO_AUTO_DOWNLOAD)) }
 
     /**
      * Settings → About: fetch a new version in the background on Wi-Fi. On

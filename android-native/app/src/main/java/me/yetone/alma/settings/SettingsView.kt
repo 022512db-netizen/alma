@@ -41,7 +41,6 @@ import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.pairing.Pairing
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -65,6 +64,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import me.yetone.alma.support.sharedStateOf
 
 private object SettingsPage {
     const val APP_ICON = "app.icon"
@@ -1019,7 +1019,7 @@ object PhoneUse {
     const val HERDR = "herdr"
     val ALL = listOf(COMPUTER, BOTH, ALMA, HERDR)
 
-    var choice by mutableStateOf(runCatching { me.yetone.alma.support.Defaults.string(KEY) }.getOrNull() ?: COMPUTER)
+    var choice by sharedStateOf(runCatching { me.yetone.alma.support.Defaults.string(KEY) }.getOrNull() ?: COMPUTER)
         private set
 
     fun set(v: String) { choice = v; me.yetone.alma.support.Defaults.set(KEY, v) }

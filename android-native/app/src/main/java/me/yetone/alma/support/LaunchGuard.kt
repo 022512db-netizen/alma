@@ -18,7 +18,6 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.PrintWriter
@@ -36,10 +35,10 @@ object LaunchGuard {
     const val SETTLE_MS = 5_000L
 
     /** The launch page is the chat list, and nothing is restored. */
-    var safeMode by mutableStateOf(false)
+    var safeMode by sharedStateOf(false)
         private set
     /** A word to the reader about safe mode is due (once per launch). */
-    var alertPending by mutableStateOf(false)
+    var alertPending by sharedStateOf(false)
 
     private var begun = false
     private var settled = false

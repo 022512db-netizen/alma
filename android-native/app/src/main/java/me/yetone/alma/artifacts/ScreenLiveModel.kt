@@ -57,6 +57,7 @@ import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Keychain
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
+import me.yetone.alma.support.sharedIntStateOf
 import org.webrtc.VideoTrack
 
 /** The system clipboard (UIPasteboard.general). */
@@ -2538,7 +2539,7 @@ internal fun recordAutoUnlockFailure(prior: Int): Pair<Int, Boolean> {
  *  view (MainActivity holds FLAG_KEEP_SCREEN_ON while `held`). Counted, so
  *  two screens open at once don't undo each other. */
 object ScreenAwake {
-    private var count by androidx.compose.runtime.mutableIntStateOf(0)
+    private var count by sharedIntStateOf(0)
     val held: Boolean get() = count > 0
 
     fun hold(on: Boolean) {

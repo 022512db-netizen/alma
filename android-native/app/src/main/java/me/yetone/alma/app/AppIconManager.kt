@@ -11,11 +11,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.yetone.alma.R
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
+import me.yetone.alma.support.sharedStateOf
 
 enum class AppIconChoice(
     val key: String,
@@ -143,7 +143,7 @@ internal class AppIconController(private val backend: AppIconComponentBackend) {
 }
 
 object AppIconManager {
-    var current by mutableStateOf(AppIconChoice.Default)
+    var current by sharedStateOf(AppIconChoice.Default)
         private set
 
     fun refresh(context: Context = Platform.context) {

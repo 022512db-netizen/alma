@@ -27,7 +27,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -42,6 +41,7 @@ import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
+import me.yetone.alma.support.sharedStateOf
 
 /** UNAuthorizationStatus, as far as Android can tell it. */
 enum class NotificationStatus {
@@ -111,7 +111,7 @@ object PushCenter {
     private const val TITLE_MAX = 80
     private const val BODY_MAX = 180
 
-    var status by mutableStateOf(NotificationStatus.NotDetermined)
+    var status by sharedStateOf(NotificationStatus.NotDetermined)
         private set
 
     private var launcher: ActivityResultLauncher<String>? = null

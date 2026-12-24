@@ -6,11 +6,11 @@
 package me.yetone.alma.artifacts
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import me.yetone.alma.support.Defaults
 import kotlin.math.pow
+import me.yetone.alma.support.sharedIntStateOf
 
 data class TerminalScheme(
     val id: String,
@@ -104,7 +104,7 @@ data class TerminalScheme(
         /** Bumped on every change (the `TerminalScheme.changed` notification):
          *  read it in a composable to repaint when the choice or the Mac's
          *  themes change. */
-        var changed by mutableIntStateOf(0)
+        var changed by sharedIntStateOf(0)
             private set
 
         var choice: Choice

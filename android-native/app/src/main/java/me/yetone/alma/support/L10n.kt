@@ -1,7 +1,6 @@
 package me.yetone.alma.support
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
 
@@ -24,7 +23,7 @@ object L10n {
     const val ZH = "zh-Hans"
 
     /** The picker's choice: [SYSTEM], [EN] or [ZH]. */
-    var choice by mutableStateOf(runCatching { Defaults.string(KEY) }.getOrNull() ?: SYSTEM)
+    var choice by sharedStateOf(runCatching { Defaults.string(KEY) }.getOrNull() ?: SYSTEM)
         private set
 
     fun set(v: String) {

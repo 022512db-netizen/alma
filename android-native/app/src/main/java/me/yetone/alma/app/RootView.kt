@@ -40,6 +40,8 @@ import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
 import me.yetone.alma.support.AppUpdate
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.sharedStateMapOf
+import me.yetone.alma.support.sharedStateOf
 import me.yetone.alma.threads.ThreadsView
 import java.time.Instant
 
@@ -158,7 +160,7 @@ fun RootView(app: AppModel) {
 object TopChrome {
     data class Placement(val gap: androidx.compose.ui.unit.Dp, val shift: androidx.compose.ui.unit.Dp)
 
-    private val headers = mutableStateMapOf<Any, androidx.compose.ui.geometry.Rect>()
+    private val headers = sharedStateMapOf<Any, androidx.compose.ui.geometry.Rect>()
 
     fun set(key: Any, rect: androidx.compose.ui.geometry.Rect?) {
         if (rect == null) headers.remove(key) else if (headers[key] != rect) headers[key] = rect
@@ -301,7 +303,7 @@ private fun ReconnectingNote(app: AppModel) {
 /** Preference for the "On your local Wi-Fi" toast (Discord: Steven; iOS: LocalRouteNotice). */
 object LocalRouteNotice {
     const val KEY = "alma.localRouteNotice"
-    var on by mutableStateOf(if (me.yetone.alma.support.Defaults.contains(KEY)) me.yetone.alma.support.Defaults.bool(KEY) else true)
+    var on by sharedStateOf(if (me.yetone.alma.support.Defaults.contains(KEY)) me.yetone.alma.support.Defaults.bool(KEY) else true)
         private set
 
     fun set(value: Boolean) {

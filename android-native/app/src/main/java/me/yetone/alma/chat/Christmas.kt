@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,12 +64,13 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
+import me.yetone.alma.support.sharedStateOf
 
 object Christmas {
     private const val SNOW = "christmas-effect-enabled"
 
     /** Whether the snow falls, on this phone. */
-    var snow by mutableStateOf(runCatching { !Defaults.contains(SNOW) || Defaults.bool(SNOW) }.getOrDefault(true))
+    var snow by sharedStateOf(runCatching { !Defaults.contains(SNOW) || Defaults.bool(SNOW) }.getOrDefault(true))
         private set
 
     fun set(v: Boolean) { snow = v; Defaults.set(SNOW, v) }

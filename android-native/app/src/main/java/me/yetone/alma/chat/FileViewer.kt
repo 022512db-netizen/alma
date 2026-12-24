@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +62,7 @@ import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.File
+import me.yetone.alma.support.sharedStateOf
 
 object FileViewer {
     sealed interface Shown { val name: String }
@@ -72,7 +72,7 @@ object FileViewer {
     data class Failed(override val name: String, val message: String) : Shown
 
     /** What is open over the app, or null. */
-    var shown by mutableStateOf<Shown?>(null)
+    var shown by sharedStateOf<Shown?>(null)
         private set
 
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }

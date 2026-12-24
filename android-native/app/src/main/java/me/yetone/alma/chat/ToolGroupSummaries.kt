@@ -13,6 +13,7 @@ import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
 import java.security.MessageDigest
 import java.util.Locale
+import me.yetone.alma.support.sharedStateMapOf
 
 /**
  * Localized one-line human summary for a collapsed run of thinking and tool
@@ -100,7 +101,7 @@ object ToolGroupSummaries {
  * arrives recompose.
  */
 object ToolGroupSummaryStore {
-    private val cache = mutableStateMapOf<String, ToolGroupSummaryText>()
+    private val cache = sharedStateMapOf<String, ToolGroupSummaryText>()
     private val asked = HashSet<String>()
     private var almaOff = false
     private var herdrOff = false

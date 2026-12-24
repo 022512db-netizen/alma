@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.support.Defaults
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import me.yetone.alma.support.sharedStateOf
 
 /** `Picker(...).pickerStyle(.segmented)` on iOS 26: a capsule track, the selection a raised pill. */
 @Composable
@@ -188,7 +189,7 @@ class SwipeAction(val title: String, val symbol: String, val color: Color, val a
  */
 object SwipeActions {
     const val KEY = "list.swipeActions"
-    var on by mutableStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
+    var on by sharedStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
         private set
 
     fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }

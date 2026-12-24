@@ -3,9 +3,9 @@ package me.yetone.alma.design
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.sharedStateOf
 
 /**
  * Settings → Appearance → Visual effects. Off (or under the system's
@@ -22,7 +22,7 @@ import me.yetone.alma.support.Defaults
  */
 object VisualEffects {
     const val KEY = "chat.water"
-    var on by mutableStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
+    var on by sharedStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
         private set
 
     fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }
@@ -40,7 +40,7 @@ val plainEffects: Boolean
  */
 object ChatWater {
     const val KEY = "chat.waterEffect"
-    var on by mutableStateOf(Defaults.contains(KEY) && Defaults.bool(KEY))
+    var on by sharedStateOf(Defaults.contains(KEY) && Defaults.bool(KEY))
         private set
 
     fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }

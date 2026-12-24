@@ -58,6 +58,7 @@ import me.yetone.alma.support.L10n
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
+import me.yetone.alma.support.sharedStateOf
 
 object QuickPhrases {
     const val KEY = "composer.quickPhrases"
@@ -68,7 +69,7 @@ object QuickPhrases {
         get() = listOf("Continue", "OK, go ahead", "Commit and push", "Explain that again, simpler", "Stop, don't change anything yet", "Thanks!").map(L10n::tr)
 
     // Read on first use, so the pure helpers below run without a Context.
-    private val stored by lazy { mutableStateOf(Defaults.string(KEY)) }
+    private val stored by lazy { sharedStateOf(Defaults.string(KEY)) }
     private var raw: String?
         get() = stored.value
         set(v) { stored.value = v }
@@ -86,7 +87,7 @@ object QuickPhrases {
      *  with Send Right Away on it goes out on release (Discord: Alex). Same
      *  key and default as iOS's QuickPhrases.sendsKey. */
     const val SENDS_KEY = "composer.quickPhrases.sends"
-    private val sendsState by lazy { mutableStateOf(Defaults.bool(SENDS_KEY)) }
+    private val sendsState by lazy { sharedStateOf(Defaults.bool(SENDS_KEY)) }
     var sends: Boolean
         get() = sendsState.value
         set(v) { sendsState.value = v; Defaults.set(SENDS_KEY, v) }

@@ -95,6 +95,7 @@ import me.yetone.alma.design.sysFont
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.OrientationLock
+import me.yetone.alma.support.sharedStateOf
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
@@ -322,7 +323,7 @@ object MarkdownTablePresenter {
         val totalRowCount: Int get() = rows.size
     }
 
-    var active by mutableStateOf<Item?>(null)
+    var active by sharedStateOf<Item?>(null)
         private set
 
     internal val orientation = TableFullscreenOrientationController()

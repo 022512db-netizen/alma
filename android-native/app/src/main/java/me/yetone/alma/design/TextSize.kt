@@ -1,9 +1,9 @@
 package me.yetone.alma.design
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.sharedStateOf
 
 /** Settings → Appearance → Text Size: Alma's text a step smaller or larger
  *  than the phone's own size (Discord: Sam, EC), as on iOS (Design/TextSize.swift):
@@ -17,7 +17,7 @@ enum class TextSize(val key: String, val scale: Float, val title: String) {
 
 object TextSizePref {
     const val KEY = "textSize"
-    var current by mutableStateOf(TextSize.entries.firstOrNull { it.key == Defaults.string(KEY) } ?: TextSize.STANDARD)
+    var current by sharedStateOf(TextSize.entries.firstOrNull { it.key == Defaults.string(KEY) } ?: TextSize.STANDARD)
         private set
 
     fun set(v: TextSize) { current = v; Defaults.set(KEY, v.key) }

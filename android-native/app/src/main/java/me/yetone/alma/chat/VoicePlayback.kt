@@ -6,8 +6,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +20,8 @@ import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 import java.io.File
 import java.security.MessageDigest
+import me.yetone.alma.support.sharedLongStateOf
+import me.yetone.alma.support.sharedStateOf
 
 /**
  * The one voice capsule playing. Audio is fetched through the API client
@@ -31,12 +31,12 @@ import java.security.MessageDigest
  */
 object VoicePlayback {
     /** The capsule this state belongs to; null when none is loaded. */
-    var currentUrl by mutableStateOf<String?>(null); private set
-    var loading by mutableStateOf(false); private set
-    var playing by mutableStateOf(false); private set
-    var positionMs by mutableLongStateOf(0L); private set
+    var currentUrl by sharedStateOf<String?>(null); private set
+    var loading by sharedStateOf(false); private set
+    var playing by sharedStateOf(false); private set
+    var positionMs by sharedLongStateOf(0L); private set
     /** The player's duration once known, else the stored one. */
-    var durationMs by mutableLongStateOf(0L); private set
+    var durationMs by sharedLongStateOf(0L); private set
 
     private val scope = MainScope()
     private var player: MediaPlayer? = null

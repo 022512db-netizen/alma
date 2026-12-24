@@ -22,7 +22,6 @@ package me.yetone.alma.artifacts
 
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
-import androidx.compose.runtime.mutableStateMapOf
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -54,6 +53,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.support.Platform
+import me.yetone.alma.support.sharedStateMapOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -125,7 +125,7 @@ object ASRDownloads {
         data class Failed(val message: String) : Status()
     }
 
-    private val states = mutableStateMapOf<String, Status>()
+    private val states = sharedStateMapOf<String, Status>()
     private val tasks = mutableMapOf<String, Job>()
     private val main = MainScope()
 

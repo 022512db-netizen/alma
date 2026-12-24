@@ -45,6 +45,7 @@ import me.yetone.alma.support.Haptics
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import me.yetone.alma.support.sharedStateOf
 
 // Games on the computer, from the phone (Yosei's 游戏: 关 / 按键 / 控制器), as
 // on iOS (ScreenGamePad.swift): every key is held for as long as the finger
@@ -58,7 +59,7 @@ enum class ScreenGameMode(val raw: String, val title: String, val hint: String) 
     companion object {
         const val KEY = "screen.gameMode"
         private const val ARROWS_KEY = "screen.gameArrows"
-        var current by mutableStateOf(entries.firstOrNull { it.raw == Defaults.string(KEY) } ?: Off)
+        var current by sharedStateOf(entries.firstOrNull { it.raw == Defaults.string(KEY) } ?: Off)
             private set
 
         fun choose(m: ScreenGameMode) {
@@ -67,7 +68,7 @@ enum class ScreenGameMode(val raw: String, val title: String, val hint: String) 
         }
 
         /** The directions are W A S D rather than the arrows. */
-        var wasd by mutableStateOf(Defaults.string(ARROWS_KEY) == "wasd")
+        var wasd by sharedStateOf(Defaults.string(ARROWS_KEY) == "wasd")
             private set
 
         fun toggleArrows() {
@@ -234,7 +235,7 @@ object ScreenGameController {
     private var held: ScreenHeldKeys? = null
     private val buttons = mutableSetOf<String>()
     private var stick = emptySet<String>()
-    var connected by mutableStateOf(false)
+    var connected by sharedStateOf(false)
         private set
 
     fun start(live: ScreenLiveModel) {

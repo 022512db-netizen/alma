@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -81,6 +80,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
+import me.yetone.alma.support.sharedStateOf
 
 /** Touch or mouse, for every Screen page at once, remembered across launches. */
 internal object ScreenPointerMode {
@@ -88,10 +88,10 @@ internal object ScreenPointerMode {
     private const val HINT_KEY = "screen.mouseHintShown"
     private const val PAD_KEY = "screen.trackpad"
 
-    var mouse by mutableStateOf(DevFlags.screenMouse || Defaults.bool(MOUSE_KEY))
+    var mouse by sharedStateOf(DevFlags.screenMouse || Defaults.bool(MOUSE_KEY))
         private set
     /** The gestures card, shown the first time mouse mode turns on. */
-    var hint by mutableStateOf(DevFlags.screenMouse)
+    var hint by sharedStateOf(DevFlags.screenMouse)
         private set
 
     fun toggle(live: ScreenLiveModel) {
@@ -111,7 +111,7 @@ internal object ScreenPointerMode {
     /** The pad under the picture (upright, mouse mode): shut with its ×,
      *  back from the mode button's long press. Shut, the picture takes its
      *  room and is itself the trackpad. */
-    var pad by mutableStateOf(!Defaults.contains(PAD_KEY) || Defaults.bool(PAD_KEY))
+    var pad by sharedStateOf(!Defaults.contains(PAD_KEY) || Defaults.bool(PAD_KEY))
         private set
 
     fun showPad(on: Boolean) {

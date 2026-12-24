@@ -96,6 +96,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import me.yetone.alma.support.sharedStateListOf
 
 // MARK: - Text helpers
 
@@ -1259,7 +1260,7 @@ private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading
  *  twice for a sheet over a sheet: the one underneath darkens and the new
  *  one rests 10pt lower (measured dark: the lower sheet (40,44,52) to
  *  (23,26,31), the page staying (21,23,27); top 62 to 72pt). */
-object SheetStack { val open = mutableStateListOf<Any>() }
+object SheetStack { val open = sharedStateListOf<Any>() }
 
 @Composable
 fun IosSheet(

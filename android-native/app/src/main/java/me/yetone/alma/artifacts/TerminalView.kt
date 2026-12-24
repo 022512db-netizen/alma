@@ -136,6 +136,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import me.yetone.alma.design.iosBottomSafeArea
+import me.yetone.alma.support.sharedStateOf
 
 /** What the Terminal tab shows and drives: a thread's workspace, or a
  *  herdr chat's dock (AgentDockModel), each with its own list of shells. */
@@ -210,7 +211,7 @@ fun TerminalTabView(ws: TerminalSource) {
 object TerminalInput {
     const val lineModeKey = "terminal.lineInput"
     // Screenshot runs: ALMA_DEV_TERMINAL_LINE=1 starts in line input.
-    private var stored by mutableStateOf(Defaults.bool(lineModeKey) || DevFlags.env("ALMA_DEV_TERMINAL_LINE") == "1")
+    private var stored by sharedStateOf(Defaults.bool(lineModeKey) || DevFlags.env("ALMA_DEV_TERMINAL_LINE") == "1")
     val lineMode: Boolean get() = stored
 
     fun setLineMode(on: Boolean) {

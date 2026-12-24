@@ -19,7 +19,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
@@ -33,10 +32,11 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.OrientationLock
+import me.yetone.alma.support.sharedStateOf
 
 /** The theme setting (`appearance`): "system", "light" or "dark". */
 object Appearance {
-    var raw by mutableStateOf(Defaults.string("appearance") ?: "system")
+    var raw by sharedStateOf(Defaults.string("appearance") ?: "system")
         private set
 
     fun set(v: String) { raw = v; Defaults.set("appearance", v) }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,6 +57,7 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import me.yetone.alma.support.sharedIntStateOf
 
 object WebLinks {
     sealed class Part {
@@ -176,7 +176,7 @@ object Favicons {
     private val inflight = ConcurrentHashMap<String, Deferred<Glyph>>()
 
     /** Bumped as each glyph arrives, so text that left one out rebuilds. */
-    val version = mutableIntStateOf(0)
+    val version = sharedIntStateOf(0)
 
     fun cached(host: String): Glyph? = done[host]
 

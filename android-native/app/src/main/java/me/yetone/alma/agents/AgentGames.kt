@@ -57,6 +57,7 @@ import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.Platform
 import java.io.File
 import java.time.Instant
+import me.yetone.alma.support.sharedStateOf
 
 /** The games offered while an agent works. */
 enum class AgentGame(val key: String, val title: String, val symbol: String, val tip: String) {
@@ -69,7 +70,7 @@ enum class AgentGame(val key: String, val title: String, val symbol: String, val
         const val STORAGE_KEY = "agentGames.game"
 
         /** The one last played, kept between visits (iOS's @AppStorage). */
-        var current by mutableStateOf(load())
+        var current by sharedStateOf(load())
             private set
 
         fun set(g: AgentGame) {
@@ -321,10 +322,10 @@ object GamesHint {
     const val SNOOZED_UNTIL_KEY = "agentGames.hintSnoozedUntil"
     const val SNOOZE_SECONDS = 24 * 3600.0
 
-    var off by mutableStateOf(runCatching { Defaults.bool(OFF_KEY) }.getOrDefault(false))
+    var off by sharedStateOf(runCatching { Defaults.bool(OFF_KEY) }.getOrDefault(false))
         private set
     /** Seconds since 1970 the hint is away until. */
-    var snoozedUntil by mutableStateOf(runCatching { Defaults.double(SNOOZED_UNTIL_KEY) }.getOrNull() ?: 0.0)
+    var snoozedUntil by sharedStateOf(runCatching { Defaults.double(SNOOZED_UNTIL_KEY) }.getOrNull() ?: 0.0)
         private set
 
     fun turnOff(v: Boolean) { off = v; Defaults.set(OFF_KEY, v) }
