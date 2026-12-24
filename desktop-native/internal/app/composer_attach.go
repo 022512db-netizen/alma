@@ -140,8 +140,8 @@ func (a *App) cmpAddPath(key, path string) {
 	a.cmpAddImage(key, name, data, "image/jpeg", st.Size())
 }
 
-// cmpAddImage is compressAndUploadImage: down to 1024×1024 at most (a
-// long image as 1024×1536 slices, d1_image_slices.go), JPEG at 0.8, uploaded to the attachment cache; the chip shows the result.
+// cmpAddImage is compressAndUploadImage: down to 2000×2000 at most (a
+// long image as 1024×1536 slices, d1_image_slices.go), JPEG at 0.9, uploaded to the attachment cache; the chip shows the result.
 // mediaType is what the draft records (a drop says image/jpeg, a paste
 // keeps the clipboard's type).
 func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size int64) {

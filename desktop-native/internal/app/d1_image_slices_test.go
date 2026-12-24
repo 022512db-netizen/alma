@@ -23,7 +23,9 @@ func TestD1PlanImageSlices(t *testing.T) {
 		}
 	}
 	near := func(a, b float64) bool { return math.Abs(a-b) < 0.01 }
-	eq(d1PlanImageSlices(4032, 3024), d1ImageSlice{SW: 4032, SH: 3024, Width: 1024, Height: 768})
+	eq(d1PlanImageSlices(4032, 3024), d1ImageSlice{SW: 4032, SH: 3024, Width: 2000, Height: 1500})
+	// A phone's screenshot stays readable: at 1024 it was 473 wide.
+	eq(d1PlanImageSlices(1170, 2532), d1ImageSlice{SW: 1170, SH: 2532, Width: 924, Height: 2000})
 	eq(d1PlanImageSlices(800, 600), d1ImageSlice{SW: 800, SH: 600, Width: 800, Height: 600})
 
 	s := d1PlanImageSlices(1170, 10000)
@@ -57,11 +59,11 @@ func TestD1PlanImageSlices(t *testing.T) {
 	if len(d1PlanImageSlices(1000, 1400)) != 1 {
 		t.Fatal("moderately tall image sliced")
 	}
-	eq(d1PlanImageSlices(600, 1400), d1ImageSlice{SW: 600, SH: 1400, Width: 439, Height: 1024})
+	eq(d1PlanImageSlices(600, 1400), d1ImageSlice{SW: 600, SH: 1400, Width: 600, Height: 1400})
 	// A wide strip no longer than 2048 (a screenshot of the composer) goes
 	// whole: its two slices were nearly the same picture (Discord: humorce).
-	eq(d1PlanImageSlices(1600, 200), d1ImageSlice{SW: 1600, SH: 200, Width: 1024, Height: 128})
-	eq(d1PlanImageSlices(400, 2000), d1ImageSlice{SW: 400, SH: 2000, Width: 205, Height: 1024})
+	eq(d1PlanImageSlices(1600, 200), d1ImageSlice{SW: 1600, SH: 200, Width: 1600, Height: 200})
+	eq(d1PlanImageSlices(400, 2000), d1ImageSlice{SW: 400, SH: 2000, Width: 400, Height: 2000})
 	if s := d1PlanImageSlices(2880, 300); len(s) != 2 {
 		t.Fatalf("a full-width strip on a 2x screen: %+v", s)
 	}
@@ -127,13 +129,13 @@ func TestD1CompressSlicesKeepsTransparency(t *testing.T) {
 	if err != nil || format != "png" {
 		t.Fatalf("decoded %q, %v", format, err)
 	}
-	if b := got.Bounds(); b.Dx() != 1024 {
-		t.Fatalf("size %v, want 1024 wide", b)
+	if b := got.Bounds(); b.Dx() != 1995 {
+		t.Fatalf("size %v, want all 1995 of it", b)
 	}
 	if _, _, _, a := got.At(5, 5).RGBA(); a != 0 {
 		t.Fatalf("corner alpha %d, want clear", a)
 	}
-	if r, _, _, a := got.At(512, 205).RGBA(); a != 0xffff || r>>8 < 190 {
+	if r, _, _, a := got.At(1000, 400).RGBA(); a != 0xffff || r>>8 < 190 {
 		t.Fatalf("middle r=%d a=%d, want opaque red", r>>8, a)
 	}
 
@@ -148,5 +150,27 @@ func TestD1CompressSlicesKeepsTransparency(t *testing.T) {
 	parts, err = d1CompressSlices(buf.Bytes())
 	if err != nil || parts[0].MediaType != "image/jpeg" {
 		t.Fatalf("opaque image: %v %v", parts, err)
+	}
+}
+
+// A part a provider would refuse for its weight is drawn smaller: noise
+// with a clear corner is a PNG no compression helps.
+func TestD1CompressSlicesKeepsUnderTheByteLimit(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1500, 1200))
+	seed := uint32(1)
+	for i := range img.Pix {
+		seed = seed*1664525 + 1013904223
+		img.Pix[i] = byte(seed >> 24)
+	}
+	var buf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := d1CompressSlices(buf.Bytes())
+	if err != nil || len(parts) != 1 || parts[0].MediaType != "image/png" {
+		t.Fatalf("%d parts, %v", len(parts), err)
+	}
+	if n := len(parts[0].Data); n > d1ImageBytes || n < d1ImageBytes/4 {
+		t.Fatalf("%d bytes", n)
 	}
 }
