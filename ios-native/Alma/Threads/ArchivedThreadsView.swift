@@ -32,6 +32,7 @@ struct ArchivedThreadsView: View {
                     ForEach(chats) { t in
                         NavigationLink(value: t.id) {
                             ThreadRow(thread: t, project: app.workspace(for: t)?.displayName, favoritePending: app.pendingFavorites[t.id])
+                                .beforeTap { app.readyThread(t.id) }
                         }
                         .listRowInsets(EdgeInsets(top: 9, leading: Theme.Spacing.gutter, bottom: 9, trailing: Theme.Spacing.gutter))
                         .contextMenu {

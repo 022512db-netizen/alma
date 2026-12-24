@@ -2565,7 +2565,7 @@ struct ThreadsView: View {
         let speaking = dm.map { app.bots.speakingBot(for: $0) != nil || app.generatingIds.contains($0) } ?? false
         let target: String? = bot.isDefault && personalEntryShown ? PersonalRoute.home : bot.isDefault && personalHomeShown ? nil : dm
         let picked = usesSplit && target != nil && path.first == target
-        return BotsSidebarCardRow(picked: picked, action: {
+        return BotsSidebarCardRow(picked: picked, ready: { if let target { app.readyThread(target) } }, action: {
             if let target { openFromCard(target) } else { openBotChat(bot) }
         }) {
             BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 26, mood: app.botMood(bot))
@@ -2602,7 +2602,7 @@ struct ThreadsView: View {
     private func roomRow(_ room: BotRoom) -> some View {
         let picked = usesSplit && path.first == room.threadId
         let working = app.generatingIds.contains(room.threadId)
-        return BotsSidebarCardRow(picked: picked, action: { openFromCard(room.threadId) }) {
+        return BotsSidebarCardRow(picked: picked, ready: { app.readyThread(room.threadId) }, action: { openFromCard(room.threadId) }) {
             RoomHashBadge()
             Text(room.title)
                 .font(.callout.weight(.medium))
@@ -2695,15 +2695,17 @@ extension ThreadsView {
                 withTransaction(t) { selection.wrappedValue = id }
             } label: {
                 label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    .beforeTap { app.readyThread(id) }
             }
             .buttonStyle(.pressableRow)
         } else if usesSplit {
             label()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+                .beforeTap { app.readyThread(id) }
                 .tag(id)
         } else {
-            NavigationLink(value: id, label: label)
+            NavigationLink(value: id) { label().beforeTap { app.readyThread(id) } }
         }
     }
 

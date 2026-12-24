@@ -238,6 +238,8 @@ private struct HubActionStyle: ButtonStyle {
 /// A bot or a room: one line, sized as a chat's.
 struct BotsSidebarCardRow<Label: View>: View {
     var picked = false
+    /// Runs while the finger is still down (`beforeTap`).
+    var ready: () -> Void = {}
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -246,7 +248,7 @@ struct BotsSidebarCardRow<Label: View>: View {
             HStack(spacing: 10) { label() }
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                .contentShape(Rectangle())
+                .beforeTap(ready)
         }
         .buttonStyle(BotsSidebarRowStyle(picked: picked))
         .accessibilityAddTraits(picked ? .isSelected : [])

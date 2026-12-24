@@ -575,6 +575,54 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         reportMetricsIfChanged()
     }
 
+    // MARK: Rows After The Push Has Begun
+
+    /// What a page being pushed was given while its rows wait.
+    private var waiting: ChatCollectionView?
+    private var rowsLetIn = false
+
+    /// A page pushed in begins to move once its first pass is over, and its
+    /// rows are most of that pass. They are left for the next one: the slide
+    /// starts sooner under the finger, and the rows are there no later
+    /// (postmortem/487).
+    private func rowsWait(_ view: ChatCollectionView) -> Bool {
+        guard !rowsLetIn else { return false }
+        if waiting == nil { letRowsInAfterThisFrame() }
+        waiting = view
+        return !view.messages.isEmpty
+    }
+
+    private func letRowsInAfterThisFrame() {
+        // Core Animation commits a pass at order 2000000. SwiftUI at times
+        // makes the page a pass before the one it puts it in the window in:
+        // it is the second of the two that begins the slide.
+        let observer = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001
+        ) { [weak self] observer, _ in
+            MainActor.assumeIsolated {
+                if let self, !self.rowsLetIn {
+                    guard self.viewIfLoaded?.window != nil else { return }
+                    self.letRowsIn()
+                }
+                CFRunLoopObserverInvalidate(observer)
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    private func letRowsIn() {
+        rowsLetIn = true
+        guard let view = waiting else { return }
+        waiting = nil
+        apply(from: view)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Put there, not pushed: there is no slide to wait for.
+        if transitionCoordinator?.isAnimated != true { letRowsIn() }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         hasAppeared = true
@@ -975,7 +1023,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             browserGuide: guide?.messageId
         )
 
-        let nextItems = buildItems(
+        let nextItems = rowsWait(view) ? [] : buildItems(
             earlierCount: view.earlierCount,
             personalChat: view.env.personalChat,
             generating: view.isGenerating,

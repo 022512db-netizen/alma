@@ -1531,6 +1531,45 @@ final class AppModel {
         return m
     }
 
+    /// A finger has come to rest on this chat's row (`beforeTap`): its model
+    /// is made now, not in the frame of the tap, so the copy kept on this
+    /// phone is in it and the Mac has been asked for the rest. A real model
+    /// in its slot, not a page of messages put aside: what happens in the
+    /// chat meanwhile reaches it as it would an open one. The page takes
+    /// over the hold; a chat not opened after all is let go of.
+    func readyThread(_ id: String) {
+        guard threadModels[id] == nil, !id.hasPrefix("draft-"), !PersonalRoute.isPersonalPage(id), !AgentRoute.isAgentPage(id) else { return }
+        dropReadied()
+        let m = threadModel(for: id)
+        holdThreadModel(m)
+        readied = m
+        readiedEnds = Task { [weak self] in
+            try? await Task.sleep(for: Self.readiedStays)
+            if !Task.isCancelled { self?.dropReadied() }
+        }
+    }
+
+    static let readiedStays: Duration = .seconds(2)
+    @ObservationIgnored private var readied: ThreadModel?
+    @ObservationIgnored private var readiedEnds: Task<Void, Never>?
+
+    /// Nobody opened it. It goes at once, a reply under way in it or not:
+    /// the list has its own marks. One that found a message still to be sent
+    /// goes as a closed page's does, once that is over.
+    private func dropReadied() {
+        guard let m = takeReadied() else { return }
+        if m.hasUnsent { dropThreadModel(m); return }
+        modelHolds[ObjectIdentifier(m)] = nil
+        if threadModels[m.threadId] === m { threadModels[m.threadId] = nil }
+    }
+
+    @discardableResult
+    private func takeReadied() -> ThreadModel? {
+        readiedEnds?.cancel()
+        readiedEnds = nil
+        defer { readied = nil }
+        return readied
+    }
 
     /// Opens a new chat before the server row exists; the id returned is
     /// what the navigation path carries.
@@ -1580,6 +1619,8 @@ final class AppModel {
     /// page refilled from the Mac and landed at the end instead of where
     /// the reader left it.
     func holdThreadModel(_ m: ThreadModel) {
+        // The page takes over the hold the touch had.
+        if m === readied { takeReadied(); return }
         modelHolds[ObjectIdentifier(m), default: 0] += 1
         attach(m)
     }

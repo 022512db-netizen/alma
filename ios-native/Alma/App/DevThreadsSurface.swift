@@ -97,6 +97,20 @@ struct DevThreadsSurface: View {
                     app.requestedThreadId = PersonalRoute.trash
                 }
             }
+            // ALMA_DEV_THREADS_LIVE=<ms>: each chat opens as from a real Mac
+            // that far away. ALMA_DEV_THREADS_KEPT=1: the phone has a copy of
+            // each, a turn behind the Mac.
+            if let ms = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_LIVE"].flatMap(Int.init) {
+                let kept = ThreadCache(dir: FileManager.default.temporaryDirectory.appendingPathComponent("dev-kept"))
+                app.threadCacheForTesting = kept
+                let far = FakeFarBackend(milliseconds: ms, pages: app.threads.map { ($0, Self.conversation($0.id)) })
+                if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_KEPT"] == "1" {
+                    for t in app.threads { kept.save(thread: t, messages: Self.conversation(t.id).dropLast(2)) }
+                } else {
+                    for t in app.threads { kept.remove(t.id) }
+                }
+                app.useBackendForTesting(far)
+            }
             // ALMA_DEV_THREADS_FILES=1: a stand-in Mac serving the files a reply sent.
             if DevChatFilesFixture.enabled {
                 app.useBackendForTesting(FakeChatFilesBackend())
@@ -299,6 +313,46 @@ struct DevThreadsSurface: View {
             t("c9", "Tax receipts for October", nil, 60 * 74, labels: ["l2"]),
         ]
     }
+}
+
+/// A Mac some milliseconds away that has every chat's page and nothing else.
+private final class FakeFarBackend: Backend, @unchecked Sendable {
+    private let wait: Duration
+    private let pages: [String: Data]
+
+    var displayName: String { "Mac mini" }
+    var isEncrypted: Bool { true }
+
+    init(milliseconds: Int, pages: [(ChatThread, [ChatMessage])]) {
+        wait = .milliseconds(milliseconds)
+        var out: [String: Data] = [:]
+        for (t, rows) in pages {
+            guard case .object(var page) = t.cacheJSON else { continue }
+            page["messages"] = .array(rows.map(\.cacheJSON))
+            page["messagesOffset"] = 0
+            page["messagesTotal"] = .number(Double(rows.count))
+            out[t.id] = JSONValue.object(page).encoded()
+        }
+        self.pages = out
+    }
+
+    func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+        let parts = path.split(separator: "?")[0].split(separator: "/").map(String.init)
+        guard method == "GET", parts.count == 3, parts[1] == "threads", let page = pages[parts[2]] else {
+            return HTTPResponse(status: 404, headers: [:], body: Data(#"{"error":"Not found"}"#.utf8))
+        }
+        Log.chat.info("far: asked for \(parts[2])")
+        try await Task.sleep(for: wait)
+        return HTTPResponse(status: 200, headers: [:], body: page)
+    }
+
+    func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+        throw URLError(.unsupportedURL)
+    }
+
+    func socket(path: String) async throws -> any BackendSocket { throw URLError(.unsupportedURL) }
+
+    func shutdown() async {}
 }
 
 /// Recently Deleted on a stand-in Mac: deleting a chat moves it there, and

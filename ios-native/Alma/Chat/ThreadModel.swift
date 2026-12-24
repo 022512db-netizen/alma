@@ -1116,7 +1116,10 @@ final class ThreadModel {
     private var ackWatches: [String: Task<Void, Never>] = [:]
 
     /// True while this thread still has work the reader expects to land.
-    var hasPendingWork: Bool { isGenerating || !unacked.isEmpty || pendingSend != nil }
+    var hasPendingWork: Bool { isGenerating || hasUnsent }
+
+    /// A message of the user's the Mac has not said it has.
+    var hasUnsent: Bool { !unacked.isEmpty || pendingSend != nil }
 
     private func acknowledge(_ optimisticId: String) {
         SendOutbox.remove(threadId, id: optimisticId, mac: mac)
