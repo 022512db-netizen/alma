@@ -4,6 +4,7 @@ import { startBackgroundCommand, runForegroundCommand, type StreamCallback } fro
 import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { bashCallEnv } from './bashCallEnv';
+import { bashInput, BASH_MIN_TIMEOUT_MESSAGE, BASH_MIN_TIMEOUT_MS } from './bashInput';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand, askOnlyForHighRisk, quickLocalAnalysis, skipsCardForRisk } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
@@ -85,27 +86,25 @@ export async function detectAndPersistPRFromOutput(stdout: string, stderr: strin
     }
 }
 
-/**
- * The `timeout` in milliseconds. Models also write it in seconds (`60` for a
- * minute), and a command ended after 60 ms had never started; nobody wants a
- * limit under a second, so up to 600, the most in seconds, is seconds.
- */
-export function bashTimeoutMs(timeout: number): number {
-    return timeout <= 600 ? timeout * 1000 : timeout;
-}
-
-const bashInputSchema = z.object({
-    command: z.string().min(1),
-    description: z.string().min(1),
-    timeout: z
-        .number()
-        .int()
-        .positive()
-        .max(600_000)
-        .optional()
-        .describe('In milliseconds, at most 600000 (10 minutes): 120000 is two minutes.'),
-    run_in_background: coercedBoolean().optional().default(false),
-});
+// The limit's name says its unit (postmortem 491). It was `timeout`, which
+// models wrote in seconds as often as in milliseconds; bashInput still reads
+// that name. A limit under a second is a slip of the unit, so it is refused
+// with the unit spelled out instead of guessed at.
+const bashInputSchema = z.preprocess(
+    bashInput,
+    z.object({
+        command: z.string().min(1),
+        description: z.string().min(1),
+        timeout_ms: z
+            .number()
+            .int()
+            .min(BASH_MIN_TIMEOUT_MS, BASH_MIN_TIMEOUT_MESSAGE)
+            .max(600_000)
+            .optional()
+            .describe('Time limit in milliseconds, from 1000 (one second) to 600000 (ten minutes): two minutes is 120000.'),
+        run_in_background: coercedBoolean().optional().default(false),
+    })
+);
 
 const backgroundOutputSchema = z.object({
     bash_id: z.string(),
@@ -243,8 +242,8 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
  * Auto-promote foreground commands to background after this many ms.
  *
  * This is a rescue for a command that turned out to be long-running when
- * nobody said it would be — it applies ONLY when the caller left `timeout`
- * unset. An explicit `timeout` is the caller stating how long it is willing to
+ * nobody said it would be — it applies ONLY when the caller left `timeout_ms`
+ * unset. An explicit `timeout_ms` is the caller stating how long it is willing to
  * block, so promoting at 60s contradicts the request it just made: the command
  * comes back "still running" after 60s of a 150s budget, the caller polls a
  * shell that is no longer doing the waiting for it, and a deliberate wait
@@ -271,19 +270,19 @@ export const bashTool = tagNativeTool(
     tool({
         description:
             'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. ' +
-            'A foreground command with an explicit `timeout` blocks for up to that long (`timeout` is in milliseconds, max 600000) and comes back `timedOut: true` if it ' +
-            'overruns — so pass `timeout` when you want to keep a command in the foreground for that duration. ' +
-            'With no `timeout` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
-            'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them. ' +
+            'A foreground command with an explicit `timeout_ms` blocks for up to that many milliseconds (max 600000) and comes back `timedOut: true` if it ' +
+            'overruns — so pass `timeout_ms` when you want to keep a command in the foreground for that duration. ' +
+            'With no `timeout_ms` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
+            'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout_ms` only to bound them. ' +
             'To create or change a file, use Write or Edit, not a python/sed/perl/echo/heredoc command: only their changes reach the thread\'s diff, file history and review.',
         inputSchema: zodSchema(bashInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
-        execute: async ({ command, description, timeout, run_in_background = false }, options) => {
+        execute: async ({ command, description, timeout_ms, run_in_background = false }, options) => {
             // Foreground keeps the 120s default; a BACKGROUND shell exists precisely
             // because the work is long, so it gets no implicit deadline — the old
             // shared default marked every >120s background task timedOut/failed even
             // though it kept running to success (user report, 0.4.13 Windows).
-            const explicitTimeout = typeof timeout === 'number' && timeout > 0 ? bashTimeoutMs(timeout) : undefined;
+            const explicitTimeout = typeof timeout_ms === 'number' && timeout_ms > 0 ? timeout_ms : undefined;
             const foregroundTimeout = explicitTimeout ?? DEFAULT_FOREGROUND_TIMEOUT_MS;
             // Get the tool call ID from options
             const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
@@ -427,12 +426,12 @@ export const bashTool = tagNativeTool(
                         ? `The user sent a new message while this command was running, so it was moved to the background to let you read and respond to the user now. ` +
                           `It is STILL RUNNING (bash_id="${result.snapshot.id}") and has NOT finished — do NOT tell the user it completed. ` +
                           `Read the user's new message first; if you need to stop this command call KillShell(shell_id="${result.snapshot.id}"), or call BashOutput(bash_id="${result.snapshot.id}") later to check its output.`
-                        : `This command was not given a \`timeout\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
+                        : `This command was not given a \`timeout_ms\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
                           `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
                           `It is stopped once it has run ${Math.round(AUTO_PROMOTED_MAX_MS / 60_000)} minutes in all; work that needs longer belongs in run_in_background. ` +
                           `Wait using BashOutput with bash_id="${result.snapshot.id}" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; ` +
                           `only report completion once BashOutput shows the process has actually exited. ` +
-                          `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout\` — an explicit timeout is honoured in the foreground and is not promoted.`;
+                          `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout_ms\` — an explicit limit is honoured in the foreground and is not promoted.`;
                     return {
                         bash_id: result.snapshot.id,
                         command: result.snapshot.command,

@@ -83,27 +83,60 @@ func TestNativeBashGate(t *testing.T) {
 	}
 }
 
-// A model that writes the timeout in seconds (60 for a minute) gets seconds:
-// a command ended after 60 ms had never started (Discord: AlphaCat).
-func TestNativeBashTimeoutInSeconds(t *testing.T) {
-	for in, want := range map[float64]float64{1: 1000, 60: 60_000, 600: 600_000, 601: 601, 120_000: 120_000} {
-		if got := bashTimeoutMs(in); got != want {
-			t.Errorf("bashTimeoutMs(%v) = %v, want %v", in, got, want)
+// A `timeout`, the limit's old name, is read once, for the command and for
+// the limit around every tool: a model's 60 was a minute, was cut after 15
+// seconds by that other limit, and 700 was 0.7 s (Discord: AlphaCat,
+// tangcuyu). The same values as bashTimeout.test.ts.
+func TestBashInput(t *testing.T) {
+	md := &nodebridge.TurnMCPDirect{TimeoutMs: 300000, LongTimeoutMs: 14400000, MaxTimeoutMs: 1800000}
+	for _, c := range []struct {
+		in    string
+		ms    any // nil: no limit
+		outer float64
+	}{
+		{`{"timeout_ms":1000}`, 1000.0, 16_000},
+		{`{"timeout_ms":600000}`, 600_000.0, 615_000},
+		{`{"timeout":1}`, 1000.0, 16_000},
+		{`{"timeout":1.5}`, 1500.0, 16_500},
+		{`{"timeout":60}`, 60_000.0, 75_000},
+		{`{"timeout":"60"}`, 60_000.0, 75_000},
+		{`{"timeout":600}`, 600_000.0, 615_000},
+		{`{"timeout":700}`, 600_000.0, 615_000},
+		{`{"timeout":999}`, 600_000.0, 615_000},
+		{`{"timeout":1000}`, 1000.0, 16_000},
+		{`{"timeout":120000}`, 120_000.0, 135_000},
+		{`{"timeout":null}`, nil, 300_000},
+		{`{"timeout":5,"timeout_ms":90000}`, 90_000.0, 105_000},
+	} {
+		in := decodeJS(t, c.in).(*jsjson.Object)
+		in.Set("command", "make")
+		in.Set("description", "Build")
+		out, ok := nativeValidate("Bash", in)
+		if !ok {
+			t.Errorf("%s refused", c.in)
+			continue
+		}
+		ms, _ := out.Get("timeout_ms")
+		if ms != c.ms || out.Has("timeout") {
+			t.Errorf("%s = %v, want %v", c.in, ms, c.ms)
+		}
+		if got := resolveToolTimeoutMs("Bash", out, md); got != c.outer {
+			t.Errorf("%s: the limit around it is %v, want %v", c.in, got, c.outer)
 		}
 	}
-	tr, _, _ := newBashTestTurn(t)
-	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 0.5; echo done", "description", "d", "timeout", float64(60)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, _ := v.(*jsjson.Object).Get("exitCode"); c != float64(0) {
-		t.Fatalf("exitCode %v", c)
+	for _, bad := range []string{`{"timeout_ms":60}`, `{"timeout_ms":999}`, `{"timeout_ms":600001}`, `{"timeout":0}`, `{"timeout":600001}`, `{"timeout":true}`} {
+		in := decodeJS(t, bad).(*jsjson.Object)
+		in.Set("command", "make")
+		in.Set("description", "Build")
+		if _, ok := nativeValidate("Bash", in); ok {
+			t.Errorf("%s accepted", bad)
+		}
 	}
 }
 
 func TestNativeBashTimeoutAndAbort(t *testing.T) {
 	tr, _, _ := newBashTestTurn(t)
-	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 5", "description", "d", "timeout", float64(700)))
+	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 5", "description", "d", "timeout_ms", float64(1000)))
 	if err != nil {
 		t.Fatal(err)
 	}

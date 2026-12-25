@@ -210,7 +210,8 @@ export function visionToolBlockReason(toolName: string, toolInput: unknown, visi
  * Tools that legitimately run long while streaming output (subagents/Task,
  * backgrounded commands) get a much larger cap and rely on the server's
  * stream-inactivity timer (which their output keeps resetting). Tools that
- * accept an explicit `timeout` input (bash, run_script) have it honored.
+ * accept an explicit limit (Bash's and run_script's `timeout_ms`, an MCP
+ * tool's `timeout`) have it honored.
  */
 const num = (v: string | undefined, fallback: number): number => {
     const n = v ? parseInt(v, 10) : NaN;
@@ -241,12 +242,18 @@ export function isLongRunningTool(toolName: string, toolInput: unknown): boolean
 
 /** Resolve the wall-clock timeout (ms) for a single tool execution. */
 export function resolveToolTimeoutMs(toolName: string, toolInput: unknown): number {
-    // The call's own timeout: Bash's `timeout`, run_script's `timeout_ms`.
+    // The call's own timeout, with grace so we never fire before the tool does.
     const inp = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>) : undefined;
-    const explicit = [inp?.timeout, inp?.timeout_ms].find(v => typeof v === 'number' && v > 0) as number | undefined;
-    if (explicit !== undefined) {
-        // Honor the caller's own timeout, with grace so we never fire before the tool does.
-        return Math.min(explicit + TOOL_TIMEOUT_GRACE_MS, TOOL_TIMEOUT_MAX_MS);
+    const own = (ms: number) => Math.min(ms + TOOL_TIMEOUT_GRACE_MS, TOOL_TIMEOUT_MAX_MS);
+    const ms = inp?.timeout_ms;
+    if (typeof ms === 'number' && ms > 0) return own(ms);
+    // An MCP tool's `timeout` has no unit in its name: under 1000 it is
+    // seconds, from 10000 milliseconds. Between them it may be either, and
+    // this limit is only for a tool that hangs, so the default stands.
+    const timeout = inp?.timeout;
+    if (typeof timeout === 'number' && timeout > 0) {
+        if (timeout < 1_000) return own(timeout * 1_000);
+        if (timeout >= 10_000) return own(timeout);
     }
     return isLongRunningTool(toolName, toolInput) ? TOOL_TIMEOUT_LONG_MS : TOOL_TIMEOUT_DEFAULT_MS;
 }

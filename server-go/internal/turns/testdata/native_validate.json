@@ -61,7 +61,7 @@
     "Bash": [
       "command",
       "description",
-      "timeout",
+      "timeout_ms",
       "run_in_background"
     ],
     "BashOutput": [
@@ -551,14 +551,14 @@
       "input": {
         "run_in_background": "true",
         "extra": 1,
-        "timeout": 1000,
+        "timeout_ms": 1000,
         "description": "d",
         "command": "sleep 1"
       },
       "output": {
         "command": "sleep 1",
         "description": "d",
-        "timeout": 1000,
+        "timeout_ms": 1000,
         "run_in_background": true
       }
     },
@@ -568,12 +568,12 @@
         "command": "x",
         "description": "d",
         "run_in_background": false,
-        "timeout": 600000
+        "timeout_ms": 600000
       },
       "output": {
         "command": "x",
         "description": "d",
-        "timeout": 600000,
+        "timeout_ms": 600000,
         "run_in_background": false
       }
     },
@@ -597,7 +597,7 @@
       "input": {
         "command": "x",
         "description": "d",
-        "timeout": 0
+        "timeout_ms": 0
       },
       "output": null
     },
@@ -606,7 +606,7 @@
       "input": {
         "command": "x",
         "description": "d",
-        "timeout": 600001
+        "timeout_ms": 600001
       },
       "output": null
     },
@@ -615,7 +615,7 @@
       "input": {
         "command": "x",
         "description": "d",
-        "timeout": 1.5
+        "timeout_ms": 1.5
       },
       "output": null
     },
@@ -625,6 +625,113 @@
         "command": "x",
         "description": "d",
         "run_in_background": "yes"
+      },
+      "output": null
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": 60
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 60000,
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": "90"
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 90000,
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": 700
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 600000,
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": 1.5
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 1500,
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": 120000
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 120000,
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": null
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout": 5,
+        "timeout_ms": 90000
+      },
+      "output": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 90000,
+        "run_in_background": false
+      }
+    },
+    {
+      "tool": "Bash",
+      "input": {
+        "command": "x",
+        "description": "d",
+        "timeout_ms": 60
       },
       "output": null
     },

@@ -35,7 +35,7 @@ func TestNativeBashPromotedBySteer(t *testing.T) {
 	}()
 
 	start := time.Now()
-	v, err := runNative(t, tr, "Bash", bashIn("command", "echo before; sleep 1.5; echo after", "timeout", float64(60000)))
+	v, err := runNative(t, tr, "Bash", bashIn("command", "echo before; sleep 1.5; echo after", "timeout_ms", float64(60000)))
 	if err != nil {
 		t.Fatal(err)
 	}

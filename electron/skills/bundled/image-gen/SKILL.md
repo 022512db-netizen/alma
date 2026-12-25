@@ -57,7 +57,7 @@ pick from on your own. The exact value printed under each entry is what
 ## Generate an Image
 
 Image generation commonly takes longer than one minute. When invoking any
-`alma image` command through the Bash tool, set the Bash tool's `timeout` input
+`alma image` command through the Bash tool, set the Bash tool's `timeout_ms` input
 to `300000` (five minutes). This is a Bash tool input, not text to append to the
 shell command. Never omit it: an unbounded foreground Bash call may be moved to
 the background after 60 seconds, separating the generated file path from the

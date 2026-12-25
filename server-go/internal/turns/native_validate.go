@@ -53,6 +53,8 @@ type nvField struct {
 	positive bool // .positive(); otherwise .nonnegative() for ints
 	atLeast1 bool // with positive: the schema says .min(1), which zod words differently
 	nonneg   bool // nvNumber's .min(0)
+	min      float64 // .min(n, minMsg)
+	minMsg   string
 	max      float64
 	item     []nvField // nvObjArray's element schema
 	maxItems int       // nvObjArray's .max(n) (0: none)
@@ -149,7 +151,7 @@ var nativeSchemas = map[string][]nvField{
 	"Bash": {
 		{name: "command", kind: nvString, minLen: 1},
 		{name: "description", kind: nvString, minLen: 1},
-		nvOpt(nvField{name: "timeout", kind: nvInt, positive: true, max: 600000}),
+		nvOpt(nvField{name: "timeout_ms", kind: nvInt, min: bashMinTimeoutMs, minMsg: bashMinTimeoutMessage, max: 600000}),
 		nvDef(nvField{name: "run_in_background", kind: nvBool}, false),
 	},
 	"TaskOutput": {
@@ -297,7 +299,7 @@ func nativeValidate(kind string, v any) (*jsjson.Object, bool) {
 	if !known {
 		return nil, false
 	}
-	out, ok := nvObject(fields, v)
+	out, ok := nvObject(fields, nativeInput(kind, v))
 	if ok && nativeRefine[kind] != nil && !nativeRefine[kind](out) {
 		return nil, false
 	}
@@ -361,7 +363,7 @@ func (f nvField) check(x any) (any, bool) {
 		if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || math.Abs(n) > 1<<53-1 {
 			return nil, false
 		}
-		if n < 0 || (f.positive && n == 0) || (f.max != 0 && n > f.max) {
+		if n < f.min || (f.positive && n == 0) || (f.max != 0 && n > f.max) {
 			return nil, false
 		}
 		if n == 0 {

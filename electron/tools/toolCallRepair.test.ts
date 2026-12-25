@@ -237,7 +237,7 @@ describe('repairToolCall', () => {
             properties: {
                 command: { type: 'string' },
                 description: { type: 'string' },
-                timeout: { type: 'integer' },
+                timeout_ms: { type: 'integer' },
                 run_in_background: { type: 'boolean' },
             },
             required: ['command', 'description'],
@@ -266,6 +266,10 @@ describe('repairToolCall', () => {
         expect(bash2.changed).toBe(true);
         expect(bash2.input).toEqual({ command: 'npm test', description: 'npm test' });
         expect('timeout' in bash2.input).toBe(false);
+
+        // The limit's old name: seconds under 1000 (a script's call is not validated after this).
+        const bash3 = healToolInput(bashSchema, '{"command": "npm test", "description": "d", "timeout": "60"}', 'Bash');
+        expect(bash3.input).toEqual({ command: 'npm test', description: 'd', timeout_ms: 60_000 });
 
         // Missing single closing brace + fenced JSON + double-encoded JSON
         const missingBrace = healToolInput(schemaOf(readTool), '{"file_path": "/tmp/a.ts", "offset": 2', 'Read');

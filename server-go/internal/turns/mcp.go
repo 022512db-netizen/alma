@@ -425,15 +425,27 @@ func asciiLower(s string) string {
 func asciiFold(s string) bool { return strings.ContainsAny(s, "\u017f\u212a") }
 
 // resolveToolTimeoutMs is toolHooks.ts resolveToolTimeoutMs with the limits
-// Node read from its environment. A call's own timeout is Bash's `timeout`
-// or run_script's `timeout_ms`.
+// Node read from its environment. A call's own limit is Bash's and
+// run_script's `timeout_ms`, or an MCP tool's `timeout`.
 func resolveToolTimeoutMs(name string, input any, md *nodebridge.TurnMCPDirect) float64 {
 	o, _ := input.(*jsjson.Object)
 	if o != nil {
-		for _, k := range []string{"timeout", "timeout_ms"} {
-			if v, ok := o.Get(k); ok {
-				if n, ok := v.(float64); ok && n > 0 {
-					return math.Min(n+15000, md.MaxTimeoutMs)
+		own := func(ms float64) float64 { return math.Min(ms+15000, md.MaxTimeoutMs) }
+		if v, _ := o.Get("timeout_ms"); v != nil {
+			if n, ok := v.(float64); ok && n > 0 {
+				return own(n)
+			}
+		}
+		// An MCP tool's `timeout` has no unit in its name: under 1000 it is
+		// seconds, from 10000 milliseconds, and between them it may be
+		// either, so the default stands.
+		if v, _ := o.Get("timeout"); v != nil {
+			if n, ok := v.(float64); ok && n > 0 {
+				if n < 1000 {
+					return own(n * 1000)
+				}
+				if n >= 10_000 {
+					return own(n)
 				}
 			}
 		}

@@ -10,7 +10,7 @@ describe('bundled image-gen skill contract', () => {
     });
 
     it('keeps long image commands in the foreground long enough to return their output path', () => {
-        expect(skill).toContain("Bash tool's `timeout` input");
+        expect(skill).toContain("Bash tool's `timeout_ms` input");
         expect(skill).toContain('`300000`');
         expect(skill).toContain('alma send photo <path>');
     });

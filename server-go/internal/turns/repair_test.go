@@ -128,7 +128,7 @@ func TestRepairToolCall(t *testing.T) {
 func TestHealToolInputDeepSeekQwenCases(t *testing.T) {
 	const (
 		editSchema = `{"type":"object","properties":{"file_path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["file_path","old_string"]}`
-		bashSchema = `{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string"},"timeout":{"type":"integer"},"run_in_background":{"type":"boolean"}},"required":["command","description"]}`
+		bashSchema = `{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string"},"timeout_ms":{"type":"integer"},"run_in_background":{"type":"boolean"}},"required":["command","description"]}`
 		taskSchema = `{"type":"object","properties":{"description":{"type":"string","minLength":3,"maxLength":80},"prompt":{"type":"string"}},"required":["description","prompt"]}`
 	)
 	cases := []struct {
@@ -137,6 +137,7 @@ func TestHealToolInputDeepSeekQwenCases(t *testing.T) {
 	}{
 		{"edit relaxed+aliases", editSchema, "Edit", "{path: '/tmp/a.ts', old_str: 'foo', new_str: 'bar', all: 'true',}", `{"file_path":"/tmp/a.ts","old_string":"foo","new_string":"bar","replace_all":true}`, true},
 		{"bash extra brace+desc fallback", bashSchema, "Bash", `{"cmd":"git status"}}`, `{"command":"git status","description":"git status"}`, true},
+		{"bash old timeout", bashSchema, "Bash", `{"command":"npm test","description":"d","timeout":"60"}`, `{"command":"npm test","description":"d","timeout_ms":60000}`, true},
 		{"bash blank desc+null timeout", bashSchema, "Bash", `{"command":"npm test","description":"  ","timeout":null}`, `{"command":"npm test","description":"npm test"}`, true},
 		{"bash empty no fake desc", bashSchema, "Bash", `{}`, `{}`, false},
 		{"missing closing brace", readSchema, "Read", `{"file_path":"/tmp/a.ts","offset":2`, `{"file_path":"/tmp/a.ts","offset":2}`, true},

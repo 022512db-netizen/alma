@@ -14,7 +14,14 @@ describe('per-tool wall-clock timeout (harness must not be killed at 30min)', ()
         expect(isLongRunningTool('Read', {})).toBe(false);
     });
     it('an explicit per-call timeout is still honored (clamped)', () => {
-        expect(resolveToolTimeoutMs('Bash', { command: 'x', timeout: 60_000 })).toBe(75_000);
+        expect(resolveToolTimeoutMs('Bash', { command: 'x', timeout_ms: 60_000 })).toBe(75_000);
+        expect(resolveToolTimeoutMs('srv__echo', { timeout: 60_000 })).toBe(75_000);
+    });
+    it("an MCP tool's timeout in seconds is not taken for milliseconds", () => {
+        expect(resolveToolTimeoutMs('srv__echo', { timeout: 60 })).toBe(75_000);
+        expect(resolveToolTimeoutMs('srv__echo', { timeout: 999 })).toBe(1_014_000);
+        // 1800 may be half an hour or 1.8 seconds.
+        expect(resolveToolTimeoutMs('srv__echo', { timeout: 1_800 })).toBe(300_000);
     });
     it("run_script's own timeout_ms is honored too", () => {
         expect(resolveToolTimeoutMs('run_script', { code: 'x', timeout_ms: 600_000 })).toBe(615_000);

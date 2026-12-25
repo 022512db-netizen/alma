@@ -169,6 +169,10 @@ func (l *nvIssues) lengths(path []any, x any, min, max int) {
 // numberChecks is the bounds of z.number() after its type passed.
 func (l *nvIssues) numberChecks(f nvField, path []any, n float64) {
 	switch {
+	case f.minMsg != "":
+		if n < f.min {
+			l.addMsg(true, path, f.minMsg, "origin", "number", "code", "too_small", "minimum", f.min, "inclusive", true)
+		}
 	case f.atLeast1:
 		if n < 1 {
 			l.tooSmall(path, "number", 1, true)
@@ -371,6 +375,7 @@ func nativeIssues(kind string, v any) (string, bool) {
 	if !known || nativePassThrough[kind] {
 		return "", false
 	}
+	v = nativeInput(kind, v)
 	var l nvIssues
 	l.object(fields, []any{}, v)
 	if l.unsure {

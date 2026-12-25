@@ -1,5 +1,6 @@
 import { NoSuchToolError, type ToolCallRepairFunction, type ToolSet } from 'ai';
 import { jsonrepair } from 'jsonrepair';
+import { bashInput } from './bashInput';
 
 /**
  * Self-healing for malformed tool calls.
@@ -505,7 +506,9 @@ const parseRawInput = (rawInput: unknown): { parsed: Record<string, unknown> | n
  */
 export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unknown, toolName?: string): HealResult {
     const notes: string[] = [];
-    const { parsed, reparsed, note } = parseRawInput(rawInput);
+    const raw = parseRawInput(rawInput);
+    const { reparsed, note } = raw;
+    let parsed = raw.parsed;
     if (parsed === null) {
         return { input: {}, changed: false, notes };
     }
@@ -523,6 +526,14 @@ export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unkn
 
     const healed: Record<string, unknown> = {};
     let changed = reparsed;
+
+    // Bash's limit under its old name, seconds and all (a script's call has no
+    // schema to read it).
+    if (toolName === 'Bash' && 'timeout' in parsed && 'timeout_ms' in properties) {
+        parsed = bashInput(parsed) as Record<string, unknown>;
+        changed = true;
+        notes.push("read 'timeout' as 'timeout_ms'");
+    }
 
     // Pass 1: rename misnamed keys onto schema properties.
     for (const [key, value] of Object.entries(parsed)) {

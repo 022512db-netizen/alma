@@ -426,6 +426,11 @@ func TestToolTimeouts(t *testing.T) {
 		{"srv__echo", `{"run_in_background":true}`, 14400000},
 		{"srv__echo", `{"timeout":60000}`, 75000},
 		{"srv__echo", `{"timeout":9999999}`, 1800000},
+		// Seconds are not taken for milliseconds; 1800 may be either.
+		{"srv__echo", `{"timeout":60}`, 75000},
+		{"srv__echo", `{"timeout":999}`, 1014000},
+		{"srv__echo", `{"timeout":1800}`, 300000},
+		{"Bash", `{"command":"x","timeout_ms":60000}`, 75000},
 		{"srv__echo", `{"timeout":"60000"}`, 300000},
 		// run_script's own timeout is timeout_ms.
 		{"run_script", `{"code":"x","timeout_ms":600000}`, 615000},

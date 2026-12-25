@@ -1416,14 +1416,6 @@ func (t *turn) messageStorageID() string {
 	return t.storageID
 }
 
-// bashTimeoutMs is bash.ts's: a timeout of up to 600 was written in seconds.
-func bashTimeoutMs(timeout float64) float64 {
-	if timeout <= 600 {
-		return timeout * 1000
-	}
-	return timeout
-}
-
 // nativeBash is bash.ts execute. remote is set in a remote (ssh) workspace
 // (native_remote_bash.go): it builds the ssh spawn, and cfg is nil.
 func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.TurnNativeBash, root string, in *jsjson.Object, toolCallID string,
@@ -1438,9 +1430,9 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	command := in.GetString("command")
 	description := in.GetString("description")
 	var explicit float64
-	if v, ok := in.Get("timeout"); ok {
+	if v, ok := in.Get("timeout_ms"); ok {
 		if n, ok := v.(float64); ok && n > 0 {
-			explicit = bashTimeoutMs(n)
+			explicit = n
 		}
 	}
 	// G222: a lead chat's own shell runs only `alma` and text filters
@@ -1532,12 +1524,12 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 				`It is STILL RUNNING (bash_id="`+s.id+`") and has NOT finished — do NOT tell the user it completed. `+
 				`Read the user's new message first; if you need to stop this command call KillShell(shell_id="`+s.id+`"), or call BashOutput(bash_id="`+s.id+`") later to check its output.`), nil
 		}
-		return bashBackgroundResult(s, "This command was not given a `timeout`, exceeded "+strconv.Itoa(bashAutoPromoteMs/1000)+"s, and was automatically moved to the background. "+
+		return bashBackgroundResult(s, "This command was not given a `timeout_ms`, exceeded "+strconv.Itoa(bashAutoPromoteMs/1000)+"s, and was automatically moved to the background. "+
 			"It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. "+
 			"It is stopped once it has run "+strconv.Itoa(bashAutoPromotedMaxMs/60_000)+" minutes in all; work that needs longer belongs in run_in_background. "+
 			`Wait using BashOutput with bash_id="`+s.id+`" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; `+
 			"only report completion once BashOutput shows the process has actually exited. "+
-			"To block until it is done instead of polling, run a waiting command WITH an explicit `timeout` — an explicit timeout is honoured in the foreground and is not promoted."), nil
+			"To block until it is done instead of polling, run a waiting command WITH an explicit `timeout_ms` — an explicit limit is honoured in the foreground and is not promoted."), nil
 	}
 	if remote == nil && res.exitCode == 0 && prURLRe.MatchString(res.stdout+"\n"+res.stderr) {
 		req := nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: envThread}
