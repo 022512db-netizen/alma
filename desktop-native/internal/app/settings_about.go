@@ -94,8 +94,12 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	u := &aboutUpd
 	supported := aboutUpdatesEnabled()
+	unsupportedHint := T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds.")
+	if pkgUpdatesDisabledByFork() {
+		unsupportedHint = T("settings.about.forkUpdatesDisabledHint", "Custom fork build — official auto-updates are disabled.")
+	}
 	if !supported {
-		u.status, u.detail = "unsupported", T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds.")
+		u.status, u.detail = "unsupported", unsupportedHint
 	} else if u.status == "" || u.status == "unsupported" {
 		u.status, u.detail = "idle", ""
 	}
@@ -167,7 +171,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 			ui.Row(c).Padding(0, sgCardPadX).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Box(c).Shrink(1).MinWidth(0).Children(func() {
 					if !supported {
-						aboutMuted(c, p, T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds."))
+						aboutMuted(c, p, unsupportedHint)
 					}
 				})
 				ui.Row(c).Gap(sgInlineX).Shrink(0).Children(func() { a.aboutButtons(c, p, st, u, supported) })

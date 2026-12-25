@@ -202,7 +202,14 @@ export interface ManualUpdateResult {
 const run = (file: string, args: string[], timeout: number) =>
     new Promise<string>((resolve, reject) => {
         execFile(file, args, { timeout, maxBuffer: 1024 * 1024, env: probeEnv() }, (error, stdout, stderr) => {
-            if (error) reject(new Error(`${path.basename(file)} ${args[0] ?? ''}: ${String(stderr || error.message).trim().slice(0, 500)}`));
+            if (error)
+                reject(
+                    new Error(
+                        `${path.basename(file)} ${args[0] ?? ''}: ${String(stderr || error.message)
+                            .trim()
+                            .slice(0, 500)}`
+                    )
+                );
             else resolve(stdout);
         });
     });
@@ -394,7 +401,9 @@ export class SelfUpdater {
             const free = this.o.freeBytes(this.o.versionsDir);
             // The tarball, and the copy it unpacks to (about three times its size).
             if (free !== null && free < asset.size * 5) {
-                throw new Error(`Not enough disk space in ${this.o.versionsDir} (${Math.round(free / 1e6)} MB free, about ${Math.round((asset.size * 5) / 1e6)} MB needed).`);
+                throw new Error(
+                    `Not enough disk space in ${this.o.versionsDir} (${Math.round(free / 1e6)} MB free, about ${Math.round((asset.size * 5) / 1e6)} MB needed).`
+                );
             }
             await this.fetchTo(asset, tarball);
             fs.mkdirSync(unpack);
@@ -541,9 +550,21 @@ export class SelfUpdater {
     }
 }
 
+/** 判断服务端更新源是否指向官方 yetone/alma-releases 仓库。 */
+export function isOfficialReleasesUrl(raw: string): boolean {
+    const s = raw.trim().toLowerCase();
+    return s.includes('github.com/repos/yetone/alma-releases') || s.includes('github.com/yetone/alma-releases');
+}
+
+function allowOfficialUpdates(): boolean {
+    const v = (process.env.ALMA_ALLOW_OFFICIAL_UPDATES ?? '').trim().toLowerCase();
+    return v === '1' || v === 'true' || v === 'yes';
+}
+
 /** GitHub's latest release (or ALMA_SERVER_UPDATE_URL's object of the same shape). */
 export function releaseFetcher(url = process.env.ALMA_SERVER_UPDATE_URL || DEFAULT_RELEASES_URL, fetchImpl: typeof fetch = fetch) {
     return async (signal: AbortSignal): Promise<unknown> => {
+        if (isOfficialReleasesUrl(url) && !allowOfficialUpdates()) return null;
         const res = await fetchImpl(url, {
             headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'alma-server' },
             signal,
@@ -596,6 +617,8 @@ export function startSelfUpdater(options: {
     if (instance) return instance;
     const arch = process.arch === 'x64' || process.arch === 'arm64' ? process.arch : null;
     if (!launch.versionsDir || process.platform !== 'linux' || !arch || !parseVersion(options.current)) return null;
+    const feedUrl = process.env.ALMA_SERVER_UPDATE_URL || DEFAULT_RELEASES_URL;
+    if (isOfficialReleasesUrl(feedUrl) && !allowOfficialUpdates()) return null;
     instance = new SelfUpdater({
         current: options.current,
         arch,

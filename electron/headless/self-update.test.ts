@@ -9,9 +9,11 @@ import {
     canInstall,
     compareVersions,
     cronDueSoon,
+    DEFAULT_RELEASES_URL,
     isInstalledCopy,
     parseVersion,
     pickServerAsset,
+    releaseFetcher,
     SelfUpdater,
     workingPanes,
     type AutoMode,
@@ -343,5 +345,23 @@ describe('SelfUpdater', () => {
         stagePackage(pkg, '0.4.1200');
         updater({ home: pkg }).u.markHealthy();
         expect(fs.existsSync(path.join(pkg, '.ok'))).toBe(false);
+    });
+
+    it('skips official releases url by default on custom fork builds', async () => {
+        const prev = process.env.ALMA_ALLOW_OFFICIAL_UPDATES;
+        delete process.env.ALMA_ALLOW_OFFICIAL_UPDATES;
+        try {
+            let called = false;
+            const fetcher = releaseFetcher(DEFAULT_RELEASES_URL, (async () => {
+                called = true;
+                throw new Error('should not fetch official release');
+            }) as unknown as typeof fetch);
+            const res = await fetcher(new AbortController().signal);
+            expect(res).toBeNull();
+            expect(called).toBe(false);
+        } finally {
+            if (prev === undefined) delete process.env.ALMA_ALLOW_OFFICIAL_UPDATES;
+            else process.env.ALMA_ALLOW_OFFICIAL_UPDATES = prev;
+        }
     });
 });

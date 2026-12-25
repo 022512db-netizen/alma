@@ -82,6 +82,14 @@ func pkgUpdatesEnabled() bool {
 	return mygo.Updater.Enabled()
 }
 
+// pkgUpdatesDisabledByFork 判断当前客户端是否因自定义分支策略主动停用官方更新。
+func pkgUpdatesDisabledByFork() bool {
+	if u := pkgNativeUpdater(); u != nil {
+		return u.Config.OfficialDisabled()
+	}
+	return false
+}
+
 // pkgCheck is mygo.Updater.Check for whichever updater runs: nil, nil when
 // up to date, mygo.ErrUpdatesDisabled when this build cannot update.
 func pkgCheck(ctx context.Context) (*pkgUpdate, error) {

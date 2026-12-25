@@ -108,6 +108,9 @@ func (u *Updater) Check(ctx context.Context) (*Update, error) {
 	if c == nil {
 		return nil, ErrNotPackaged
 	}
+	if c.OfficialDisabled() {
+		return nil, errors.New("nupdate: official updates are disabled on this custom build")
+	}
 	feedURL, err := checkURL(c.FeedURL())
 	if err != nil {
 		return nil, err

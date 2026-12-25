@@ -64,6 +64,8 @@ bin/tui.mjs
 bin/server.mjs
 bin/*.worker.js
 bin/alma-computer-use-mcp.mjs
+bin/alma-server
+bin/alma-server.exe
 .verify-shots/
 
 # TypeScript incremental build info

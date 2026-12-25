@@ -13,6 +13,7 @@ on:
 
 jobs:
   trigger-release:
+    if: github.repository == 'yetone/alma'
     runs-on: ubuntu-latest
 
     steps:

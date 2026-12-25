@@ -27,9 +27,14 @@ import (
 // c3UpdPrewarmDelay is the pre-warm's setTimeout(…, 60_000).
 const c3UpdPrewarmDelay = 60 * time.Second
 
-// c3NewUpdater is the packaged build's updater.
+// c3NewUpdater 构造打包版客户端更新器，非官方或停用官方更新时不请求官方发布说明接口。
 func c3NewUpdater(c *nupdate.Config) *nupdate.Updater {
-	return &nupdate.Updater{Config: c, Client: c3UpdClient(), CacheDir: c3UpdCacheDir(), NotesBesideFeed: true, NotesURL: nupdate.ReleasesURL, NotesFeedURL: nupdate.ReleasesAtomURL, Language: i18n.Language}
+	u := &nupdate.Updater{Config: c, Client: c3UpdClient(), CacheDir: c3UpdCacheDir(), NotesBesideFeed: true, Language: i18n.Language}
+	if c != nil && nupdate.IsOfficialFeedURL(c.URL) && !c.OfficialDisabled() {
+		u.NotesURL = nupdate.ReleasesURL
+		u.NotesFeedURL = nupdate.ReleasesAtomURL
+	}
+	return u
 }
 
 // c3UpdCacheDir is {cache}/alma-native-updater (Electron: {cache}/alma-updater).

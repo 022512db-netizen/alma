@@ -847,10 +847,28 @@ func fetchError(ctx context.Context, err error) error {
 	return errors.New("fetch failed")
 }
 
+// IsOfficialReleasesURL 判断发布接口地址是否指向官方 yetone/alma-releases 仓库。
+func IsOfficialReleasesURL(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	return strings.Contains(s, "github.com/repos/yetone/alma-releases") || strings.Contains(s, "github.com/yetone/alma-releases")
+}
+
+// allowOfficialUpdates 判断是否通过环境变量显式允许请求官方更新源。
+func allowOfficialUpdates() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ALMA_ALLOW_OFFICIAL_UPDATES"))) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
 // ReleaseFetcher is releaseFetcher: GitHub's latest release (or url's
 // object of the same shape) through client; nil when there is none yet.
 func ReleaseFetcher(url string, client *http.Client) func(ctx context.Context) (any, error) {
 	return func(ctx context.Context) (any, error) {
+		if IsOfficialReleasesURL(url) && !allowOfficialUpdates() {
+			return nil, nil
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return nil, errors.New("Failed to parse URL from " + url)

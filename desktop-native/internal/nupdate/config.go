@@ -3,6 +3,7 @@ package nupdate
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,6 +42,46 @@ type Config struct {
 	// unpacked zip in, K2KindNSIS runs the installer, K2KindAppImage
 	// replaces the AppImage file.
 	K2Kind string
+	// Disabled 表示当前安装显式停用自动更新。
+	Disabled bool
+}
+
+// IsOfficialFeedURL 判断更新源地址是否指向官方发布通道。
+func IsOfficialFeedURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "updates.alma.now" || strings.HasSuffix(host, ".updates.alma.now") {
+		return true
+	}
+	pathLower := strings.ToLower(u.Path)
+	return (host == "api.github.com" || host == "github.com") && strings.Contains(pathLower, "/yetone/alma-releases")
+}
+
+// allowOfficialUpdates 判断是否通过环境变量显式放行官方自动更新。
+func allowOfficialUpdates() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ALMA_ALLOW_OFFICIAL_UPDATES"))) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+// OfficialDisabled 判断当前配置是否因自定义分支策略或显式配置而停用更新。
+func (c *Config) OfficialDisabled() bool {
+	if c == nil {
+		return false
+	}
+	if c.Disabled {
+		return true
+	}
+	return IsOfficialFeedURL(c.URL) && !allowOfficialUpdates()
 }
 
 // Load reads ConfigFile from resources and applies the environment's
@@ -54,7 +95,7 @@ func Load(resources, exe, version string) (*Config, error) {
 		}
 		return nil, err
 	}
-	c := &Config{URL: DefaultURL, Channel: DefaultChannel, Product: Product, Version: version, GOOS: runtime.GOOS, GOARCH: UpdateArch(runtime.GOOS, runtime.GOARCH, rosettaTranslated()), Exe: exe}
+	c := &Config{URL: "", Channel: DefaultChannel, Product: Product, Version: version, GOOS: runtime.GOOS, GOARCH: UpdateArch(runtime.GOOS, runtime.GOARCH, rosettaTranslated()), Exe: exe}
 	for _, line := range splitLines(string(b)) {
 		k, v, ok := strings.Cut(line, ":")
 		if !ok || strings.HasPrefix(strings.TrimSpace(line), "#") {
@@ -68,13 +109,26 @@ func Load(resources, exe, version string) (*Config, error) {
 			c.Channel = v
 		case "product":
 			c.Product = v
+		case "disabled":
+			switch strings.ToLower(v) {
+			case "1", "true", "yes":
+				c.Disabled = true
+			case "0", "false", "no":
+				c.Disabled = false
+			}
 		}
 	}
 	if v := strings.TrimSpace(os.Getenv("ALMA_UPDATE_URL")); v != "" {
 		c.URL = v
+		if !IsOfficialFeedURL(v) || allowOfficialUpdates() {
+			c.Disabled = false
+		}
 	}
 	if v := strings.TrimSpace(os.Getenv("ALMA_UPDATE_CHANNEL")); v != "" {
 		c.Channel = v
+	}
+	if strings.TrimSpace(c.URL) == "" {
+		c.Disabled = true
 	}
 	if c.Target, err = InstallTarget(c.GOOS, exe); err != nil {
 		return nil, err
@@ -96,6 +150,9 @@ func UpdateArch(goos, goarch string, translated bool) string {
 
 // ConfigText is the ConfigFile the packager writes.
 func ConfigText(url, channel string) string {
+	if strings.TrimSpace(url) == "" || (IsOfficialFeedURL(url) && !allowOfficialUpdates()) {
+		return fmt.Sprintf("# Written by cmd/almapack: official auto-updates disabled on this custom build.\ndisabled: true\nprovider: generic\nurl: %s\nchannel: %s\nproduct: %s\n", quote(""), quote(channel), Product)
+	}
 	return fmt.Sprintf("# Written by cmd/almapack: the native app's update feed (see PACKAGING.md).\nprovider: generic\nurl: %s\nchannel: %s\nproduct: %s\n", quote(url), quote(channel), Product)
 }
 
@@ -173,6 +230,9 @@ func (c *Config) Enabled() bool { return c.DisabledReason() == "" }
 func (c *Config) DisabledReason() string {
 	if c == nil || c.Target == "" {
 		return "no install target"
+	}
+	if c.OfficialDisabled() {
+		return "official updates are disabled on this custom build"
 	}
 	if c.GOOS == "linux" && os.Getenv("APPIMAGE") != "" && c.K2Kind != K2KindAppImage {
 		return "the AppImage could not be found"

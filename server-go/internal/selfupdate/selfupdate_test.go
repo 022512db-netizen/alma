@@ -736,6 +736,16 @@ func TestReleaseFetcher(t *testing.T) {
 	if _, err := down(context.Background()); err == nil || err.Error() != "fetch failed" {
 		t.Errorf("down: %v", err)
 	}
+
+	t.Setenv("ALMA_ALLOW_OFFICIAL_UPDATES", "")
+	called := false
+	official := ReleaseFetcher(DefaultReleasesURL, &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		called = true
+		return nil, errors.New("should not call official releases")
+	})})
+	if v, err := official(context.Background()); v != nil || err != nil || called {
+		t.Errorf("official releases should be skipped: v=%v err=%v called=%v", v, err, called)
+	}
 }
 
 type roundTrip func(*http.Request) (*http.Response, error)
