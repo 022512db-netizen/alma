@@ -129,6 +129,17 @@ function defaultRun(plan: AcpKillPlan): void {
     }
 }
 
+/** Whether the underlying ACP child process has already exited or been killed. */
+export function isAcpProviderDead(provider: unknown): boolean {
+    const p = provider as {
+        agentProcess?: { exitCode?: number | null; signalCode?: string | null; killed?: boolean } | null;
+        model?: { agentProcess?: { exitCode?: number | null; signalCode?: string | null; killed?: boolean } | null } | null;
+    } | null;
+    const proc = p?.model?.agentProcess ?? p?.agentProcess;
+    if (!proc) return false;
+    return (proc.exitCode !== null && proc.exitCode !== undefined) || (proc.signalCode !== null && proc.signalCode !== undefined) || Boolean(proc.killed);
+}
+
 /** The pid of the agent process, wherever the object keeps it. */
 export function acpAgentPid(provider: unknown): number | undefined {
     const p = provider as AgentProcessHolder | null;

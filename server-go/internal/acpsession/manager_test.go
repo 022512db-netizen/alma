@@ -21,6 +21,7 @@ type mgrAgent struct {
 	mu      sync.Mutex
 	cancels []string
 	closed  bool
+	dead    bool
 }
 
 func (a *mgrAgent) Pid() int { return a.pid }
@@ -29,7 +30,8 @@ func (a *mgrAgent) SessionCancel(id string) {
 	a.cancels = append(a.cancels, id)
 	a.mu.Unlock()
 }
-func (a *mgrAgent) Close() { a.mu.Lock(); a.closed = true; a.mu.Unlock() }
+func (a *mgrAgent) Close()       { a.mu.Lock(); a.closed = true; a.mu.Unlock() }
+func (a *mgrAgent) IsDead() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.dead }
 
 type mgrRig struct {
 	t        *testing.T
@@ -525,6 +527,32 @@ func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
 	r.mu.Unlock()
 	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"win-bg:p"}) || r.m.Has("win-bg", "p") {
 		t.Fatalf("did not reap once only conhost remained: %v", got)
+	}
+}
+
+func TestManagerRecreatesDeadSession(t *testing.T) {
+	r := newRig(t)
+	s1 := r.session("dead-t")
+	if s2 := r.session("dead-t"); s2 != s1 {
+		t.Fatal("live session should be reused")
+	}
+	a1 := s1.Agent.(*mgrAgent)
+	a1.mu.Lock()
+	a1.dead = true
+	a1.mu.Unlock()
+
+	s3 := r.session("dead-t")
+	if s3 == s1 {
+		t.Fatal("dead session must not be reused")
+	}
+	if len(r.spawns) != 2 {
+		t.Fatalf("expected 2 spawns, got %d", len(r.spawns))
+	}
+	if !reflect.DeepEqual(r.disposedKeys(), []string{"dead-t:p"}) {
+		t.Fatalf("expected dead session to be disposed, got %v", r.disposedKeys())
+	}
+	if len(r.removed) != 1 {
+		t.Fatalf("expected dead turn file removal, got %v", r.removed)
 	}
 }
 

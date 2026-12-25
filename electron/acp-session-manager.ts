@@ -15,7 +15,7 @@ import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnl
 import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
-import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
+import { acpAgentPid, disposeAcpProvider, isAcpProviderDead } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
@@ -1128,6 +1128,7 @@ class ACPSessionManager {
         const secretsStamp = acpSecretsStamp(secretEnv);
         const mayCreate =
             !preexisting ||
+            isAcpProviderDead(preexisting.provider) ||
             preexisting.config.cwd !== config.cwd ||
             sameDirs(preexisting.config.additionalDirectories, config.additionalDirectories) === false ||
             (preexisting.secretsStamp ?? '') !== secretsStamp ||
@@ -1137,6 +1138,7 @@ class ACPSessionManager {
         const compactionMark = this.compactionMarkOf ? (this.compactionMarkOf(threadId) ?? existingSession?.compactionMark) : undefined;
 
         if (existingSession) {
+            const dead = isAcpProviderDead(existingSession.provider);
             // Check if cwd has changed - if so, we need to recreate the session
             const cwdChanged =
                 existingSession.config.cwd !== config.cwd || !sameDirs(existingSession.config.additionalDirectories, config.additionalDirectories);
@@ -1154,7 +1156,10 @@ class ACPSessionManager {
                 acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
             // Alma compacted the thread since the agent started.
             const compacted = (existingSession.compactionMark ?? '') !== (compactionMark ?? '');
-            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+            if (dead || cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+                if (dead) {
+                    console.log(`[ACP] Existing session connection closed, recreating session (${sessionKey})`);
+                }
                 if (compacted) {
                     console.log(`[ACP] Alma compacted the thread; starting a fresh session with the compacted history`);
                 }

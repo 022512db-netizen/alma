@@ -202,6 +202,20 @@ const maxParked = 256
 // sessionIDer is an Agent that knows its ACP session id.
 type sessionIDer interface{ AgentSessionID() string }
 
+// livenessAgent is an optional Agent capability reporting whether the
+// underlying connection or process has already terminated.
+type livenessAgent interface{ IsDead() bool }
+
+func (s *Session) isDead() bool {
+	if s == nil || s.Agent == nil {
+		return true
+	}
+	if la, ok := s.Agent.(livenessAgent); ok {
+		return la.IsDead()
+	}
+	return false
+}
+
 // Manager is ACPSessionManager's lifecycle half.
 type Manager struct {
 	d ManagerDeps
@@ -299,12 +313,13 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		}
 	}
 	var claudeEnv map[string]string
-	if pre == nil || !pre.Config.sameAgent(cfg) || pre.secretsStamp != stamp {
+	if pre == nil || pre.isDead() || !pre.Config.sameAgent(cfg) || pre.secretsStamp != stamp {
 		claudeEnv = m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv)
 	}
 
 	m.mu.Lock()
 	if ex := m.sessions[key]; ex != nil {
+		dead := ex.isDead()
 		secretsChanged := ex.secretsStamp != stamp
 		// Past the window set on the model, an agent with no compact command
 		// starts afresh, not resumed (g_compactguard.go).
@@ -312,13 +327,16 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		// Alma compacted the thread since the agent started: the agent's own
 		// history is the one that was too long.
 		compacted := ex.Config.CompactionMark != cfg.CompactionMark
-		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted {
+		if !dead && ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
 			ex.mu.Unlock()
 			m.mu.Unlock()
 			m.d.Log("[ACP] Reusing existing session for thread %s, provider %s", threadID, providerID)
 			return ex, nil
+		}
+		if dead {
+			m.d.Log("[ACP] Existing session connection closed, recreating session (%s)", key)
 		}
 		if overWindow {
 			m.d.Log("[ACP] Context passed the window set on the model and the agent has no compact command; starting a fresh session (%s)", key)
