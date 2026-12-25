@@ -337,6 +337,7 @@ import {
     isTaskToolPartRecord,
     resolveResumeModelCandidates,
 } from './tools/subagentResumeHelpers';
+import { extractExternalTaskToolCallId, mergeInjectedParts, settlePtcTaskCardParts } from './ptc-task-parts';
 import {
     setBashStreamingContextForThread,
     clearBashStreamingContextForThread,
@@ -15358,7 +15359,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
 
             // Correlation id so the UI can match the live "running" event to its result.
-            const innerCallId = `ptc-${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            // External ACP callers calling Task/Agent pass their own toolCallId so the
+            // native inline subagent card attaches directly to that tool call.
+            const externalTaskCallId = extractExternalTaskToolCallId(name, args);
+            const innerCallId = externalTaskCallId || `ptc-${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             // Emit a live event so the inner call shows up under the run_script card
             // as it starts (not just when run_script finishes). UI-only; never the model.
             const emitInnerCall = (call: Record<string, unknown>) => {
@@ -15383,34 +15387,187 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
             };
             res.on('close', onResClose);
-            let result: unknown;
-            try {
-                const runTool = () =>
-                    // rawToolResults: this endpoint serves PROGRAMMATIC callers (the
-                    // run_script sandbox, CLI, skills) whose output stays out of model
-                    // context — the tool-hooks wrapper must hand back the full result
-                    // (secrets still redacted), never a '[alma compacted]' version
-                    // that corrupts JSON the caller's code needs to parse.
-                    toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source, rawToolResults: true }, () =>
-                        toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
-                    );
-                result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
-            } catch (execErr) {
-                const durationMs = performance.now() - started;
-                const message = execErr instanceof Error ? execErr.message : String(execErr);
-                recordCall({ name, args: effectiveArgs, ok: false, durationMs, error: message });
-                emitInnerCall({ id: innerCallId, name, status: 'error', durationMs: Math.round(durationMs), error: message });
-                return res.status(500).json({ error: message, isError: true });
+
+            let taskCardPart: Record<string, unknown> | null = null;
+            let taskCardMessageId: string | null = null;
+            let taskCardUiId: string | null = null;
+            let tempSubagentContext: SubagentRuntimeContext | null = null;
+            const syncTaskCard = (isInit: boolean) => {
+                if (!taskCardPart || !taskCardMessageId) return;
+                const injections = this.pendingMessagePartInjections.get(taskCardMessageId) ?? [];
+                try {
+                    const existingRow = databaseService.getMessageById(taskCardMessageId);
+                    if (existingRow) {
+                        const mergedParts = mergeInjectedParts(existingRow.message?.parts, injections) as unknown as UIPart[];
+                        const updated = databaseService.updateMessageContent(taskCardMessageId, { ...existingRow.message, parts: mergedParts });
+                        if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                    } else if (isInit && taskCardUiId) {
+                        const thread = databaseService.getThreadById(ctx.threadId);
+                        const threadMeta = (thread?.metadata ?? {}) as Record<string, unknown>;
+                        const activePath = Array.isArray(threadMeta.activePath) ? [...(threadMeta.activePath as string[])] : [];
+                        const lastId = activePath.length > 0 ? activePath[activePath.length - 1] : null;
+                        const lastRow = lastId ? databaseService.getMessageById(lastId) : null;
+                        const lastParts = lastRow?.message?.parts;
+                        const isPtcCard =
+                            Array.isArray(lastParts) &&
+                            lastParts.some(p => p && typeof (p as { toolCallId?: unknown }).toolCallId === 'string' && ((p as { toolCallId: string }).toolCallId.startsWith('ptc-Task-')));
+                        const isMainAssistant = Boolean(
+                            lastRow &&
+                                lastRow.message?.role === 'assistant' &&
+                                !isPtcCard &&
+                                (thread?.isGenerating || Date.now() - Date.parse(lastRow.createdAt || '') < 3600_000)
+                        );
+                        if (isMainAssistant && lastRow && lastId) {
+                            const cardParentId = lastRow.parentId ?? null;
+                            const cardDepth = typeof lastRow.depth === 'number' ? lastRow.depth : Math.max(0, activePath.length - 1);
+                            const [created] = databaseService.addMessage(
+                                ctx.threadId,
+                                { id: taskCardUiId, role: 'assistant', parts: [{ type: 'step-start' }, { ...taskCardPart } as unknown as UIPart] },
+                                { parentId: cardParentId, slotId: null, depth: cardDepth, appendToActivePath: false }
+                            );
+                            if (created) {
+                                try {
+                                    const afterIso = new Date(Date.now() + 2).toISOString();
+                                    databaseService
+                                        .getSqlite()
+                                        ?.prepare('UPDATE chat_messages SET parent_id=?, depth=?, created_at=?, timestamp=? WHERE id=?')
+                                        .run(created.id, cardDepth + 1, afterIso, afterIso, lastId);
+                                    const nextActivePath = [...activePath.slice(0, -1), created.id, lastId];
+                                    databaseService.updateThread(ctx.threadId, { metadata: { ...threadMeta, activePath: nextActivePath } }, { skipUpdatedAt: true });
+                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(created));
+                                    const updatedMain = databaseService.getMessageById(lastId);
+                                    if (updatedMain) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMain));
+                                    const updatedThread = databaseService.getThreadById(ctx.threadId);
+                                    if (updatedThread) this.broadcastThreadSync('thread_updated', updatedThread);
+                                } catch (reorderErr) {
+                                    console.warn('[PTC] Failed to place Task card before main assistant message:', reorderErr);
+                                }
+                            }
+                        } else {
+                            const [created] = databaseService.addMessage(
+                                ctx.threadId,
+                                { id: taskCardUiId, role: 'assistant', parts: [{ type: 'step-start' }, { ...taskCardPart } as unknown as UIPart] },
+                                { parentId: lastId, slotId: null, depth: activePath.length, appendToActivePath: true }
+                            );
+                            if (created) this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(created));
+                        }
+                    }
+                } catch (syncErr) {
+                    console.warn('[PTC] Failed to sync Task card:', syncErr);
+                }
+                this.goTurnBridge?.injected(taskCardMessageId);
+            };
+
+            if ((name === 'Task' || name === 'Agent') && ctx.threadId && ctx.threadId !== 'cli') {
+                const inflight = this.inflightAssistantMessages.get(ctx.threadId);
+                if (externalTaskCallId) {
+                    let targetMessageId = inflight?.messageStorageId || null;
+                    if (!targetMessageId) {
+                        const thread = databaseService.getThreadById(ctx.threadId);
+                        const activePath = Array.isArray(thread?.metadata?.activePath) ? (thread.metadata.activePath as string[]) : [];
+                        targetMessageId = activePath.length > 0 ? activePath[activePath.length - 1] : `${ctx.threadId}--${databaseService.generateId()}`;
+                    }
+                    ctx.messageId = targetMessageId;
+                    if (!getSubagentContextForThread(ctx.threadId)) {
+                        tempSubagentContext = {
+                            threadId: ctx.threadId,
+                            currentMessageId: targetMessageId,
+                            abortSignal: innerAbort.signal,
+                            broadcastSubagentEvent: (eventType, eventPayload) => {
+                                const taskId = eventPayload?.context?.taskId;
+                                if (taskId) touchSubagentActivity(taskId);
+                                this.handleSubagentStreamEvent(ctx.threadId, eventType, eventPayload);
+                            },
+                        };
+                        setSubagentContextForThread(ctx.threadId, tempSubagentContext);
+                    }
+                } else {
+                    if (inflight?.messageStorageId) {
+                        taskCardMessageId = inflight.messageStorageId;
+                        taskCardUiId = inflight.uiMessageId;
+                    } else {
+                        taskCardUiId = databaseService.generateId();
+                        taskCardMessageId = `${ctx.threadId}--${taskCardUiId}`;
+                    }
+                    ctx.messageId = taskCardMessageId;
+                    if (!getSubagentContextForThread(ctx.threadId)) {
+                        tempSubagentContext = {
+                            threadId: ctx.threadId,
+                            currentMessageId: taskCardMessageId,
+                            abortSignal: innerAbort.signal,
+                            broadcastSubagentEvent: (eventType, eventPayload) => {
+                                const taskId = eventPayload?.context?.taskId;
+                                if (taskId) touchSubagentActivity(taskId);
+                                this.handleSubagentStreamEvent(ctx.threadId, eventType, eventPayload);
+                            },
+                        };
+                        setSubagentContextForThread(ctx.threadId, tempSubagentContext);
+                    }
+                    taskCardPart = {
+                        type: 'tool-Task',
+                        toolCallId: innerCallId,
+                        toolName: 'Task',
+                        input: effectiveArgs,
+                        state: 'input-available',
+                        executionStartedAt: Date.now(),
+                    };
+                    const injections = this.pendingMessagePartInjections.get(taskCardMessageId) ?? [];
+                    injections.push({ afterToolCallId: null, part: taskCardPart as unknown as UIPart });
+                    this.pendingMessagePartInjections.set(taskCardMessageId, injections);
+                    syncTaskCard(true);
+                }
             }
 
-            const durationMs = performance.now() - started;
-            // Estimate the tokens of this result — they stay in the sandbox, not the model's context.
-            const resultText = typeof result === 'string' ? result : JSON.stringify(result ?? '');
-            const resultTokens = estimateTokensFromText(resultText);
-            const resultPreview = serializeForUiPreview(result, 1200);
-            recordCall({ name, args: effectiveArgs, ok: true, durationMs, resultTokens, resultPreview });
-            emitInnerCall({ id: innerCallId, name, status: 'completed', durationMs: Math.round(durationMs), resultTokens, resultPreview });
-            return res.status(200).json({ result });
+            let result: unknown;
+            try {
+                try {
+                    const runTool = () =>
+                        // rawToolResults: this endpoint serves PROGRAMMATIC callers (the
+                        // run_script sandbox, CLI, skills) whose output stays out of model
+                        // context — the tool-hooks wrapper must hand back the full result
+                        // (secrets still redacted), never a '[alma compacted]' version
+                        // that corrupts JSON the caller's code needs to parse.
+                        toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source, rawToolResults: true }, () =>
+                            toolObj.execute(effectiveArgs, { toolCallId: innerCallId, abortSignal: innerAbort.signal })
+                        );
+                    result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
+                } catch (execErr) {
+                    const durationMs = performance.now() - started;
+                    const message = execErr instanceof Error ? execErr.message : String(execErr);
+                    if (taskCardPart && taskCardMessageId) {
+                        taskCardPart.state = 'output-error';
+                        taskCardPart.errorText = message;
+                        taskCardPart.executionDurationMs = Math.round(durationMs);
+                        syncTaskCard(false);
+                    }
+                    recordCall({ name, args: effectiveArgs, ok: false, durationMs, error: message });
+                    emitInnerCall({ id: innerCallId, name, status: 'error', durationMs: Math.round(durationMs), error: message });
+                    return res.status(500).json({ error: message, isError: true });
+                }
+
+                const durationMs = performance.now() - started;
+                if (taskCardPart && taskCardMessageId) {
+                    const resultObj = result && typeof result === 'object' ? (result as { status?: unknown; error?: unknown }) : null;
+                    const isBackground = resultObj?.status === 'running';
+                    const nextState = isBackground ? 'input-available' : resultObj?.status === 'failed' ? 'output-error' : 'output-available';
+                    taskCardPart.state = nextState;
+                    taskCardPart.output = result;
+                    if (!isBackground) taskCardPart.executionDurationMs = Math.round(durationMs);
+                    if (nextState === 'output-error' && resultObj?.error) {
+                        taskCardPart.errorText = String(resultObj.error);
+                    }
+                    syncTaskCard(false);
+                }
+                // Estimate the tokens of this result — they stay in the sandbox, not the model's context.
+                const resultText = typeof result === 'string' ? result : JSON.stringify(result ?? '');
+                const resultTokens = estimateTokensFromText(resultText);
+                const resultPreview = serializeForUiPreview(result, 1200);
+                recordCall({ name, args: effectiveArgs, ok: true, durationMs, resultTokens, resultPreview });
+                emitInnerCall({ id: innerCallId, name, status: 'completed', durationMs: Math.round(durationMs), resultTokens, resultPreview });
+                return res.status(200).json({ result });
+            } finally {
+                if (tempSubagentContext) releaseSubagentContextForThread(ctx.threadId, tempSubagentContext);
+            }
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : 'invoke failed', isError: true });
         }
@@ -18626,6 +18783,30 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
 
         this.subagentAccumulators.delete(subagentMessageId);
+
+        if (completedPayload.context.parentMessageId && completedPayload.context.parentToolCallId?.startsWith('ptc-Task-')) {
+            try {
+                const parentMsg = databaseService.getMessageById(completedPayload.context.parentMessageId);
+                if (parentMsg && Array.isArray(parentMsg.message?.parts)) {
+                    const taskRecord = completedPayload.context.taskId ? getTaskRecord(completedPayload.context.taskId) : null;
+                    const settled = settlePtcTaskCardParts(
+                        parentMsg.message.parts,
+                        completedPayload.context.parentToolCallId,
+                        completedPayload.context.taskId,
+                        taskRecord
+                    );
+                    if (settled.changed) {
+                        const updatedParent = databaseService.updateMessageContent(completedPayload.context.parentMessageId, {
+                            ...parentMsg.message,
+                            parts: settled.parts as unknown as UIPart[],
+                        });
+                        if (updatedParent) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedParent));
+                    }
+                }
+            } catch (settleErr) {
+                console.warn('[PTC] Failed to settle completed Task card:', settleErr);
+            }
+        }
     }
 
     private parseTaskIdFromSubagentMessageId(subagentMessageId?: string | null): string | null {
