@@ -3,6 +3,7 @@ package me.yetone.alma.design
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -100,7 +101,7 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
     val dark = LocalDark.current
     val time = remember { Animatable(SendRipple.DURATION) }
     val at = remember { FloatArray(2) }
-    val shader = remember { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(SendRipple.SHADER) else null }
+    val wave = remember { if (Build.VERSION.SDK_INT >= 33) SendWave() else null }
     LaunchedEffect(ripple.id) {
         if (ripple.id == 0) return@LaunchedEffect
         time.snapTo(0f)
@@ -145,20 +146,35 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
         .graphicsLayer {
             val t = time.value
             val o = ripple.origin
-            renderEffect = if (Build.VERSION.SDK_INT >= 33 && shader != null &&
+            renderEffect = if (Build.VERSION.SDK_INT >= 33 && wave != null &&
                 t > 0f && t < SendRipple.DURATION && o != Offset.Unspecified
             ) {
-                shader.setFloatUniform("origin", o.x - at[0], o.y - at[1])
-                shader.setFloatUniform("time", t)
-                shader.setFloatUniform("amplitude", SendRipple.AMPLITUDE_DP * density)
-                shader.setFloatUniform("frequency", SendRipple.FREQUENCY)
-                shader.setFloatUniform("decay", SendRipple.DECAY)
-                shader.setFloatUniform("speed", SendRipple.SPEED_DP * density)
-                RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+                wave.effect(o.x - at[0], o.y - at[1], t, density)
             } else {
                 null
             }
         }
+}
+
+/**
+ * The wave's shader, in a class of ours so that [sendRipple] never names
+ * RuntimeShader: what `remember` hands back is cast to its type even when it
+ * is null, and before Android 13 there is no such class to cast to. With Chat
+ * water on, a chat died there as it opened (postmortem/489).
+ */
+@RequiresApi(33)
+private class SendWave {
+    private val shader = RuntimeShader(SendRipple.SHADER)
+
+    fun effect(x: Float, y: Float, t: Float, density: Float): androidx.compose.ui.graphics.RenderEffect {
+        shader.setFloatUniform("origin", x, y)
+        shader.setFloatUniform("time", t)
+        shader.setFloatUniform("amplitude", SendRipple.AMPLITUDE_DP * density)
+        shader.setFloatUniform("frequency", SendRipple.FREQUENCY)
+        shader.setFloatUniform("decay", SendRipple.DECAY)
+        shader.setFloatUniform("speed", SendRipple.SPEED_DP * density)
+        return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+    }
 }
 
 /** cubic-bezier(.23, 1, .32, 1), near enough: a strong ease-out. */
