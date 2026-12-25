@@ -48,7 +48,16 @@ import { databaseService, type MCPServer, type Provider } from '../database-sqli
 import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
-import { acpAgentKeyEnv, acpAuthMethodFor } from '../acp-launch';
+import { acpAgentKeyEnv, acpAuthMethodFor, isAgyCommand, isDshCommand, withAcpUserEnv } from '../acp-launch';
+import {
+    findModelConfigOption,
+    getAcpCurrentModel,
+    syncAcpSessionEffort,
+    syncAcpSessionModel,
+    usesModelConfigOption,
+    type AcpLanguageModelLike,
+    type AcpSessionResponseLike,
+} from '../acp-session-model';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
 import { buildClaudeCodeAgentEnv } from './agentSpawnEnv';
 import { getShellInfo, isPwsh } from '../shellDetector';
@@ -266,6 +275,100 @@ function normalizeACPModelId(modelId: string): string {
     return modelId;
 }
 
+function sessionAdvertisesACPModel(sessionResponse: AcpSessionResponseLike | null | undefined, modelId: string): boolean {
+    if (!modelId || !sessionResponse) return false;
+    const modelOption = findModelConfigOption(sessionResponse);
+    if (modelOption?.options) {
+        const values = modelOption.options
+            .flatMap(entry => (Array.isArray(entry?.options) ? entry.options : [entry]))
+            .map(entry => entry?.value);
+        if (values.includes(modelId)) return true;
+    }
+    const availableModels = sessionResponse.models?.availableModels;
+    return Array.isArray(availableModels) && availableModels.some(item => item?.modelId === modelId);
+}
+
+/**
+ * Keep exact model IDs for `agy`, `dsh`, tuple-encoded values, or any ID already
+ * advertised verbatim by the live ACP session; only normalize legacy display names.
+ */
+export function resolveEffectiveACPSubagentModelId(
+    acpCommand: string | undefined,
+    modelId: string,
+    sessionResponse?: AcpSessionResponseLike | null
+): string {
+    const keepsModelId = isAgyCommand(acpCommand) || isDshCommand(acpCommand) || modelId.startsWith('[');
+    if (keepsModelId || sessionAdvertisesACPModel(sessionResponse, modelId)) {
+        return modelId;
+    }
+    return normalizeACPModelId(modelId);
+}
+
+async function setLegacyAcpSessionConfigOption(rawModel: AcpLanguageModelLike, configId: string, value: string): Promise<void> {
+    const connection = rawModel.connection;
+    const sessionId = rawModel.sessionId;
+    if (!connection || typeof connection.setSessionConfigOption !== 'function' || !sessionId) {
+        throw new Error('ACP session/set_config_option unavailable: no live session connection');
+    }
+    const result = (await connection.setSessionConfigOption({ sessionId, configId, value })) as
+        | { configOptions?: AcpSessionResponseLike['configOptions'] }
+        | null
+        | undefined;
+    if (rawModel.sessionResponse && Array.isArray(result?.configOptions)) {
+        rawModel.sessionResponse.configOptions = result.configOptions;
+    }
+}
+
+/**
+ * Acquire the ACP language model without passing `modelId` into `languageModel(id)`
+ * (so config-option agents never receive a replayed legacy `session/set_model`), then
+ * sync the target model and reasoning effort onto the live session in order.
+ */
+export async function prepareACPSubagentModel(
+    acpProvider: { languageModel: () => unknown },
+    provider: Pick<Provider, 'acpCommand'>,
+    modelId: string,
+    reasoningEffort?: string
+) {
+    const acpModel = acpProvider.languageModel();
+    const rawModel = acpModel as AcpLanguageModelLike;
+    const effectiveModelId = resolveEffectiveACPSubagentModelId(provider.acpCommand, modelId, rawModel.sessionResponse);
+    const isLegacyAgyAcp = provider.acpCommand === 'agy-acp' && !usesModelConfigOption(rawModel);
+
+    if (isLegacyAgyAcp) {
+        if (effectiveModelId && effectiveModelId !== 'default') {
+            try {
+                await setLegacyAcpSessionConfigOption(rawModel, 'model', effectiveModelId);
+                console.log(`[Agent] Applied agy-acp model config option: ${effectiveModelId}`);
+            } catch (setOptionError) {
+                console.warn(`[Agent] Could not set agy-acp model "${effectiveModelId}":`, setOptionError);
+            }
+        }
+    } else if (effectiveModelId) {
+        try {
+            const method = await syncAcpSessionModel(rawModel, effectiveModelId);
+            console.log(
+                `[Agent] Subagent ACP model: requested "${effectiveModelId}" via ${method}; agent reports "${getAcpCurrentModel(rawModel) ?? 'unknown'}"`
+            );
+        } catch (setModelError) {
+            console.warn(`[Agent] Could not set subagent ACP model "${effectiveModelId}":`, setModelError);
+        }
+    }
+
+    if (reasoningEffort) {
+        try {
+            const applied = await syncAcpSessionEffort(rawModel, reasoningEffort);
+            if (applied === 'config_option') {
+                console.log(`[Agent] Subagent ACP effort: applied "${reasoningEffort}"`);
+            }
+        } catch (effortError) {
+            console.warn(`[Agent] Could not set subagent ACP effort "${reasoningEffort}":`, effortError);
+        }
+    }
+
+    return acpModel;
+}
+
 function requireLocalApiServerPort(providerName: string): number {
     const port = getLocalApiServerPort();
     if (!port) {
@@ -364,6 +467,8 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
     const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
     // An agent's own key, pasted on the provider (Command Code).
     apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
+    // Custom environment variables configured on the ACP provider (same as main chat).
+    apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
 
     const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
     return {
@@ -1496,8 +1601,7 @@ async function executeWithACPProvider(
             console.warn(`[Agent] Failed to initialize ACP session for ${provider.name}:`, error);
         }
 
-        const normalizedModelId = normalizeACPModelId(modelId);
-        const acpModel = normalizedModelId === 'default' ? acpProvider.languageModel() : acpProvider.languageModel(normalizedModelId);
+        const acpModel = (await prepareACPSubagentModel(acpProvider, provider, modelId, task.reasoningEffort)) as LanguageModel;
         const result = streamText({
             model: acpModel,
             messages: [
@@ -2610,6 +2714,33 @@ export function isAgentRunning(taskId: string): boolean {
 }
 
 /**
+ * Fallback model resolver for external/ACP tool invocations that enter Task
+ * without an active in-process turn model registered in modelRegistry.
+ */
+export async function resolveFallbackSubagentModel(
+    task: TaskRecord,
+    options?: Pick<SubagentExecutionOptions, 'threadId'>
+): Promise<LanguageModel | null> {
+    if (!task.model?.trim()) {
+        const fallbackThreadId = options?.threadId || task.parentThreadId;
+        const thread = fallbackThreadId ? databaseService.getThreadById(fallbackThreadId) : null;
+        if (thread?.model && typeof thread.model === 'string') {
+            task.model = thread.model;
+        }
+    }
+    if (resolveExplicitACPModel(task)) {
+        return {} as unknown as LanguageModel;
+    }
+    if (task.subagentType === 'coder' && !task.model?.trim()) {
+        const strategy = await resolveCoderExecutionStrategy(task);
+        if (strategy.kind === 'acp' || strategy.kind === 'claude-code') {
+            return {} as unknown as LanguageModel;
+        }
+    }
+    return resolvePreferredBuiltinModel(task);
+}
+
+/**
  * Execute an agent using the current model from the registry
  */
 export async function executeAgentWithCurrentModel(
@@ -2620,7 +2751,7 @@ export async function executeAgentWithCurrentModel(
     result: string;
     error?: string;
 }> {
-    const model = await resolveCurrentModel(options?.threadId);
+    const model = (await resolveCurrentModel(options?.threadId)) ?? (await resolveFallbackSubagentModel(task, options));
     if (!model) {
         const error = 'No model available. Agent execution requires an active model context.';
         updateTaskResult(task.id, {
@@ -2639,7 +2770,7 @@ export async function executeAgentWithCurrentModel(
  * Execute an agent in the background using the current model
  */
 export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord, options?: SubagentExecutionOptions): Promise<boolean> {
-    const model = await resolveCurrentModel(options?.threadId);
+    const model = (await resolveCurrentModel(options?.threadId)) ?? (await resolveFallbackSubagentModel(task, options));
     if (!model) {
         updateTaskResult(task.id, {
             success: false,
