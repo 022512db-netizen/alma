@@ -392,7 +392,7 @@ struct ThreadsView: View {
             .accessibilityIdentifier("threadsNewLead")
             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
         } label: {
-            Image(systemName: "square.and.pencil")
+            Label("New Chat", systemImage: "square.and.pencil").labelStyle(.iconOnly)
         } primaryAction: {
             newChat(in: nil)
         }
@@ -870,15 +870,31 @@ struct ThreadsView: View {
     /// upright is regular width at under 700 points, where a full-width
     /// list would leave the page half the screen.
     @State private var width: CGFloat = 1024
-    /// A sidebar with no room for all five buttons (an open iPhone Duo's,
-    /// an iPad mini's): past that the bar folds
-    /// them all, the Agents button with them, into one "…" menu. Read off
-    /// the column as laid out: the split view can set it narrower than
-    /// asked (an open Duo held sideways got 260 for 340). Kept as the
-    /// side of 330 it is on, not the width: a width here changed on every
-    /// frame of a resize and rebuilt the whole page each time.
-    private var narrowBar: Bool { split && (shownListNarrow ?? (listWidth < 330)) }
-    @State private var shownListNarrow: Bool?
+    /// A sidebar with no room for all its buttons (an open iPhone Duo's,
+    /// an iPad's): past that iOS folds the ones on the right, the Agents
+    /// button first, into a "…" of its own. Read off the column as laid
+    /// out: the split view can set it narrower than asked (an open Duo held
+    /// sideways got 260 for 340).
+    private var narrowBar: Bool {
+        guard split else { return false }
+        switch shownListRoom ?? BarRoom(listWidth) {
+        case .tight: return true
+        // Room for five, and all six are there: the computer's screen and
+        // the agents. 340, an iPad's own width for the list, is in here, and
+        // the Agents button was nowhere (Discord: Ian).
+        case .five: return app.hasScreen() && herdrShown && !sidebarLike && !duoTabs
+        case .all: return false
+        }
+    }
+
+    /// How many buttons the list's bar has room for. Kept instead of the
+    /// width: a width here changed on every frame of a resize and rebuilt
+    /// the whole page each time.
+    enum BarRoom {
+        case tight, five, all
+        init(_ width: CGFloat) { self = width < 330 ? .tight : width < 380 ? .five : .all }
+    }
+    @State private var shownListRoom: BarRoom?
     private var defaultListWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded(.down)) : 340 }
     /// As wide as the list may be dragged: 40% of the window. Give the
     /// page less than the other 60% and the split view stops setting it
@@ -1045,7 +1061,7 @@ struct ThreadsView: View {
                             if listColumn.live {
                                 listColumn.live = false
                                 listColumn.hold.inset = nil
-                                shownListNarrow = w < 330
+                                shownListRoom = BarRoom(w)
                             }
                             if w == 0 { listColumn.animateNext = true }
                             draggedListWidth = w
@@ -1055,11 +1071,11 @@ struct ThreadsView: View {
                     .background { SplitViewFinder(column: listColumn) }
                     .navigationSplitViewColumnWidth(listWidth)
                     .onChange(of: listWidth / max(width, 1), initial: true) { _, f in listColumn.apply(f) }
-                    .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { narrow in
+                    .onGeometryChange(for: BarRoom.self) { BarRoom($0.size.width) } action: { room in
                         // Folding the bar rebuilds the page: not under a
                         // moving finger, where it held the edge still for
                         // a beat. It folds when the finger lifts.
-                        if !listColumn.live { shownListNarrow = narrow }
+                        if !listColumn.live { shownListRoom = room }
                     }
                 } detail: {
                     HeldDetail(hold: listColumn.hold) { detailColumn }
@@ -1358,7 +1374,7 @@ struct ThreadsView: View {
             } else {
                 NavigationStack { threadList }
                     .background { ThreadCacheWarmer() }
-                    .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
+                    .onGeometryChange(for: BarRoom.self) { BarRoom($0.size.width) } action: { shownListRoom = $0 }
             }
         } else {
             pagedDuoList
@@ -1397,7 +1413,7 @@ struct ThreadsView: View {
             guard !Task.isCancelled else { return }
             herdrWarmed = true
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
+        .onGeometryChange(for: BarRoom.self) { BarRoom($0.size.width) } action: { shownListRoom = $0 }
         .background { ThreadCacheWarmer() }
     }
 
@@ -1725,6 +1741,7 @@ struct ThreadsView: View {
             } else if split, !narrowBar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                        .accessibilityLabel("Settings")
                 }
                 if app.hasScreen() { ToolbarItem(placement: .topBarLeading) { desktopButton } }
                 // The sidebar's bar has no title to open it from.
@@ -1766,10 +1783,17 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
                         // The herdr ram (herdr.dev logo), cut to a circle.
-                        Image("HerdrMark")
-                            .overlay(alignment: .topTrailing) {
-                                HerdrBlockedDot()
-                            }
+                        // With its name: iOS leaves a button without one out
+                        // of the "…" it folds a full bar into.
+                        Label {
+                            Text("Agents")
+                        } icon: {
+                            Image("HerdrMark")
+                                .overlay(alignment: .topTrailing) {
+                                    HerdrBlockedDot()
+                                }
+                        }
+                        .labelStyle(.iconOnly)
                     }
                     .accessibilityLabel("Agents")
                 }
