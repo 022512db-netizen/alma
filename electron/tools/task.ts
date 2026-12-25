@@ -191,6 +191,13 @@ export const taskTool = tool({
             const resumed = resumeTask(resume, runPrompt, run_in_background);
             if (resumed) {
                 task = resumed;
+                if (fromCaller && effectiveModel) {
+                    task.model = effectiveModel;
+                    if (reasoning_effort === undefined) {
+                        task.reasoningEffort = undefined;
+                        task.reasoningEffortFromCaller = false;
+                    }
+                }
                 if (max_steps !== undefined) task.maxSteps = normalizeSubagentMaxSteps(max_steps);
                 if (reasoning_effort !== undefined) {
                     task.reasoningEffort = reasoning_effort;

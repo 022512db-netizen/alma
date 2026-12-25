@@ -48,7 +48,8 @@ import { databaseService, type MCPServer, type Provider } from '../database-sqli
 import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
-import { acpAgentKeyEnv, acpAuthMethodFor, isAgyCommand, isDshCommand, withAcpUserEnv } from '../acp-launch';
+import { acpAgentKeyEnv, acpAuthMethodFor, isAgyInteraction, isDshCommand, withAcpUserEnv } from '../acp-launch';
+import { buildRemoteAcpSpawn, mergeRemoteAcpEnv, resolveRemoteAcpConfig, type RemoteAcpProviderInput } from '../remote-acp';
 import {
     findModelConfigOption,
     getAcpCurrentModel,
@@ -293,11 +294,17 @@ function sessionAdvertisesACPModel(sessionResponse: AcpSessionResponseLike | nul
  * advertised verbatim by the live ACP session; only normalize legacy display names.
  */
 export function resolveEffectiveACPSubagentModelId(
-    acpCommand: string | undefined,
+    acpCommand: string | null | undefined,
     modelId: string,
-    sessionResponse?: AcpSessionResponseLike | null
+    sessionResponse?: AcpSessionResponseLike | null,
+    acpArgs?: readonly string[] | null,
+    remoteProvider?: RemoteAcpProviderInput | null
 ): string {
-    const keepsModelId = isAgyCommand(acpCommand) || isDshCommand(acpCommand) || modelId.startsWith('[');
+    const keepsModelId =
+        isAgyInteraction(acpCommand, acpArgs) ||
+        isDshCommand(acpCommand) ||
+        modelId.startsWith('[') ||
+        Boolean(remoteProvider && resolveRemoteAcpConfig(remoteProvider));
     if (keepsModelId || sessionAdvertisesACPModel(sessionResponse, modelId)) {
         return modelId;
     }
@@ -326,14 +333,19 @@ async function setLegacyAcpSessionConfigOption(rawModel: AcpLanguageModelLike, c
  */
 export async function prepareACPSubagentModel(
     acpProvider: { languageModel: () => unknown },
-    provider: Pick<Provider, 'acpCommand'>,
+    provider: Pick<Provider, 'acpCommand'> & {
+        acpArgs?: readonly string[] | null;
+        baseURL?: string | null;
+        apiKey?: string | null;
+        acpEnv?: Record<string, unknown> | null;
+    },
     modelId: string,
     reasoningEffort?: string
 ) {
     const acpModel = acpProvider.languageModel();
     const rawModel = acpModel as AcpLanguageModelLike;
-    const effectiveModelId = resolveEffectiveACPSubagentModelId(provider.acpCommand, modelId, rawModel.sessionResponse);
-    const isLegacyAgyAcp = provider.acpCommand === 'agy-acp' && !usesModelConfigOption(rawModel);
+    const effectiveModelId = resolveEffectiveACPSubagentModelId(provider.acpCommand, modelId, rawModel.sessionResponse, provider.acpArgs, provider);
+    const isLegacyAgyAcp = provider.acpCommand === 'agy-acp' && !resolveRemoteAcpConfig(provider) && !usesModelConfigOption(rawModel);
 
     if (isLegacyAgyAcp) {
         if (effectiveModelId && effectiveModelId !== 'default') {
@@ -377,8 +389,10 @@ function requireLocalApiServerPort(providerName: string): number {
     return port;
 }
 
-async function buildACPConfigForProvider(provider: Provider, modelId: string, requestThreadId?: string, workspacePath?: string): Promise<ACPSessionConfig> {
-    if (!provider.acpCommand) {
+/** 构建 ACP 子代理会话启动配置（优先适配内置远程 ACP）。 */
+export async function buildACPConfigForProvider(provider: Provider, modelId: string, requestThreadId?: string, workspacePath?: string): Promise<ACPSessionConfig> {
+    const remoteAcp = resolveRemoteAcpConfig(provider);
+    if (!remoteAcp && !provider.acpCommand) {
         throw new Error(`ACP provider "${provider.name}" has no command configured.`);
     }
 
@@ -386,6 +400,20 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
         ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((server): server is MCPServer => server != null)
         : [];
 
+    if (remoteAcp) {
+        const remoteSpawn = buildRemoteAcpSpawn(remoteAcp);
+        return {
+            command: remoteSpawn.command,
+            args: remoteSpawn.args,
+            cwd: resolveLocalAgentCwd(workspacePath),
+            agent: { command: remoteSpawn.command, args: remoteSpawn.args },
+            mcpServers,
+            requestThreadId,
+            apiProviderEnv: mergeRemoteAcpEnv(remoteSpawn.env, provider.acpEnv) as ACPSessionConfig['apiProviderEnv'],
+        };
+    }
+
+    const acpCommand = provider.acpCommand!;
     let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
     let linkedProviderId: string | undefined;
     let targetModelId: string | undefined;
@@ -396,7 +424,7 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
             throw new Error(`Linked API provider for "${provider.name}" is missing or not authenticated.`);
         }
 
-        if (provider.acpCommand === 'claude-code-acp') {
+        if (acpCommand === 'claude-code-acp') {
             let baseURL: string;
             switch (linkedProvider.type) {
                 case 'anthropic':
@@ -448,7 +476,7 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
                     CLAUDE_CODE_SUBAGENT_MODEL: modelMapping?.subagentModel || modelMapping?.defaultModel || modelId,
                 }),
             };
-        } else if (provider.acpCommand === 'codex-acp') {
+        } else if (acpCommand === 'codex-acp') {
             const port = requireLocalApiServerPort(provider.name);
             apiProviderEnv = {
                 OPENAI_BASE_URL: `http://localhost:${port}/proxy/${linkedProvider.id}`,
@@ -464,13 +492,13 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
         }
     }
 
-    const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
+    const authMethodId = apiProviderEnv ? (acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : acpAuthMethodFor(acpCommand, provider.acpAuthMethodId ?? undefined);
     // An agent's own key, pasted on the provider (Command Code).
-    apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
+    apiProviderEnv ??= acpAgentKeyEnv(acpCommand, provider.apiKey);
     // Custom environment variables configured on the ACP provider (same as main chat).
     apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
 
-    const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
+    const resolvedSpawn = resolveAcpSpawn(acpCommand, provider.acpArgs || []);
     return {
         command: resolvedSpawn.command,
         args: resolvedSpawn.args,
@@ -828,9 +856,20 @@ interface SubagentPartSnapshot {
     toolCallId?: string;
     textLen: number;
     inputLens: Record<string, number>;
+    activity?: readonly unknown[];
     /** Identity handles: a NEW object here means the field actually changed. */
     inputRef: unknown;
     outputRef: unknown;
+}
+
+// ACP can fill the title or nested arguments after the initial tool event.
+// Keep just the displayed fields by value, even if the SDK mutates input in place.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function activityFields(p: any): readonly unknown[] | undefined {
+    const raw = p?.input?.args ?? p?.input;
+    if (p?.type !== 'dynamic-tool' && raw?.ServerName !== 'workpc') return undefined;
+    const args = raw?.Arguments ?? raw;
+    return [p.toolName, p.errorText, raw?.ToolName, args?.toolSummary, args?.description, args?.command, args?.path, args?.file_path, args?.pattern];
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -847,6 +886,7 @@ function snapshotPart(p: any): SubagentPartSnapshot {
         toolCallId: p?.toolCallId,
         textLen: (p?.text ?? '').length,
         inputLens,
+        activity: activityFields(p),
         inputRef: p?.input,
         outputRef: p?.output,
     };
@@ -865,6 +905,8 @@ function partUnchangedFromSnapshot(prev: SubagentPartSnapshot, curr: any): boole
     if (prev.type !== curr.type) return false;
     if (prev.state !== curr.state) return false;
     if (prev.toolCallId !== curr.toolCallId) return false;
+    const activity = activityFields(curr);
+    if (activity?.length !== prev.activity?.length || activity?.some((v, i) => v !== prev.activity?.[i])) return false;
     if (prev.textLen !== (curr.text ?? '').length) return false;
     if (curr.input && typeof curr.input === 'object') {
         for (const [k, v] of Object.entries(curr.input as Record<string, unknown>)) {
@@ -947,8 +989,17 @@ export class SubagentDeltaTracker {
                 }
             }
 
-            // Tool input streaming
-            if (curr.type?.startsWith?.('tool-') && prev.type === curr.type) {
+            // The clients' tool_* deltas only address tool-<name> parts. ACP
+            // dynamic tools use the generic part patch, including nested args.
+            if (prev.type === curr.type && (prev.activity || activityFields(curr))) {
+                const updates: Record<string, unknown> = { state: curr.state, toolName: curr.toolName };
+                if (curr.input !== undefined) updates.input = curr.input;
+                if (curr.errorText !== undefined) updates.errorText = curr.errorText;
+                if (curr.output !== undefined && (prev.state !== curr.state || prev.outputRef !== curr.output)) {
+                    updates.output = curr.output;
+                }
+                deltas.push({ type: 'part_update', messageId, threadId, seq: ++this.lastSeq, partIndex: i, toolCallId: curr.toolCallId, updates });
+            } else if (curr.type?.startsWith?.('tool-') && prev.type === curr.type) {
                 const currInput = curr.input || {};
 
                 // Check each input key for appends
@@ -1670,7 +1721,7 @@ async function executeWithACPProvider(
                       ...lastMessage,
                       parts: lastMessage.parts.map(part => {
                           const toolPart = part as { type?: string; state?: string; output?: unknown };
-                          if (toolPart.type?.startsWith('tool-') && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
+                          if ((toolPart.type === 'dynamic-tool' || toolPart.type?.startsWith('tool-')) && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
                               return settleUnfinishedToolPart(part as unknown as Record<string, unknown>) as unknown as UIPart;
                           }
                           return part;
@@ -1723,7 +1774,7 @@ async function executeWithACPProvider(
         if (context && onStreamProgress && lastMessage) {
             const fixedParts = (lastMessage.parts || []).map(part => {
                 const toolPart = part as { type?: string; state?: string };
-                if (toolPart.type?.startsWith('tool-') && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
+                if ((toolPart.type === 'dynamic-tool' || toolPart.type?.startsWith('tool-')) && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
                     return { ...part, state: 'output-error', errorText: errorMessage } as UIPart;
                 }
                 return part;

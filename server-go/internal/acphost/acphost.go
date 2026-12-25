@@ -25,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
@@ -121,6 +122,19 @@ func (h *Host) idleLimits() (time.Duration, int) {
 
 const hookTimeout = 30 * time.Second
 
+// defaultSpawnFunc 返回优先使用覆盖函数、否则按命令路由到内置远程或本地进程启动的函数。
+func defaultSpawnFunc(override acp.SpawnFunc) acp.SpawnFunc {
+	if override != nil {
+		return override
+	}
+	return func(command string, args []string, cwd string, env []string, stderr io.Writer) (*acp.AgentProcess, error) {
+		if command == remoteacp.InternalCommand || remoteacp.IsBuiltinRemoteCommand(command) {
+			return remoteacp.SpawnProcess(command, args, cwd, env, stderr)
+		}
+		return acp.SpawnProcess(command, args, cwd, env, stderr)
+	}
+}
+
 // New returns the host.
 func New(d Deps) *Host {
 	if d.Log == nil {
@@ -131,7 +145,7 @@ func New(d Deps) *Host {
 		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{},
 		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{}}
 	md := d.Manager
-	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
+	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: defaultSpawnFunc(d.Spawn), ToolProxyServer: acp.NodeToolProxyServer})
 	md.TurnContext = acpsession.TurnFromContext
 	md.EndAtReply = func(threadID string) bool {
 		h.mu.Lock()
@@ -259,7 +273,14 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		}
 		h.d.Log("[ACP] Error initializing session: %v", err)
 	}
-	normalized := acpsession.NormalizeModelID(p.ACP.AcpCommand, p.ModelID)
+	agentCmd, agentArgs := p.ACP.AcpCommand, p.ACP.Config.Args
+	if agentCmd == "" && p.ACP.Config.Agent != nil {
+		agentCmd, agentArgs = p.ACP.Config.Agent.Command, p.ACP.Config.Agent.Args
+	}
+	normalized := p.ModelID
+	if !acpsession.IsAgyInteraction(p.ACP.Config.Command, p.ACP.Config.Args) {
+		normalized = acpsession.NormalizeModelIDWithArgs(agentCmd, agentArgs, p.ModelID)
+	}
 	if normalized != p.ModelID {
 		h.d.Log("[ACP] Normalized model ID: %q -> %q", p.ModelID, normalized)
 	}

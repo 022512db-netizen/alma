@@ -74,11 +74,69 @@ func msgToolName(pt *api.Part) string {
 	return strings.TrimPrefix(pt.Type, "tool-")
 }
 
+// Only the activity view translates these names. Preserve the actual call,
+// arguments and ID for the inspector, approvals, dispatch and history.
+func msgActivityTool(pt *api.Part) (string, map[string]any) {
+	in := msgInput(pt)
+	if in["ServerName"] == "workpc" {
+		if args, ok := in["Arguments"].(map[string]any); ok {
+			switch in["ToolName"] {
+			case "workpc_run_command":
+				return "Bash", args
+			case "workpc_read_file":
+				return "Read", args
+			case "workpc_edit_file":
+				return "Edit", args
+			case "workpc_write_file":
+				return "Write", args
+			case "workpc_find_files":
+				return "Glob", args
+			case "workpc_grep":
+				return "Grep", args
+			case "workpc_list_dir":
+				return "LS", args
+			}
+		}
+	}
+	return msgToolName(pt), in
+}
+
+// While the localized summary is pending, a single call can already have
+// a human description. Never substitute the shell command for this caption.
+func msgActivityDescription(m *api.Message, g *msgGroup) string {
+	var text string
+	for _, ph := range g.phases {
+		if ph.kind == "thinking" {
+			continue
+		}
+		if len(ph.items) != 1 || text != "" {
+			return ""
+		}
+		pt := &m.Message.Parts[ph.items[0]]
+		name, in := msgActivityTool(pt)
+		for _, k := range []string{"toolSummary", "description"} {
+			if s, ok := in[k].(string); ok && strings.TrimSpace(s) != "" {
+				text, _ = clipChars(strings.Join(strings.Fields(s), " "), 90)
+				break
+			}
+		}
+		if text == "" && name != msgToolName(pt) {
+			verb, object := msgPhaseLabel(m, &ph, false, 0)
+			text = strings.TrimSpace(verb + " " + object)
+		}
+		if text == "" {
+			return ""
+		}
+	}
+	return text
+}
+
 func msgPhaseKind(pt *api.Part) string {
 	if pt.Type == "reasoning" {
 		return "thinking"
 	}
-	n := " " + msgToolName(pt) + " "
+	name, _ := msgActivityTool(pt)
+	n := " " + name + " "
 	switch {
 	case strings.Contains(msgExploringTools, n):
 		return "exploring"
@@ -363,8 +421,8 @@ func msgRowFor(pt *api.Part) msgRowLabel { return msgRowHeld(pt, false) }
 // call: the server keeps such a part at input-available, so its state
 // alone reads as running.
 func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
-	name := msgToolName(pt)
-	in := msgInput(pt)
+	name, in := msgActivityTool(pt)
+	remote := name != msgToolName(pt)
 	r := msgRowLabel{
 		err:     pt.State == "output-error" || pt.State == "output-denied",
 		running: pt.State == "input-streaming" || pt.State == "input-available",
@@ -376,7 +434,7 @@ func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
 	file := ""
 	if s, ok := in["file_path"].(string); ok {
 		file = msgShortenPath(s)
-	} else if s, ok := in["path"].(string); ok && name == "Edit" {
+	} else if s, ok := in["path"].(string); ok && (name == "Edit" || remote) {
 		file = msgShortenPath(s) // the hashline Edit's {path, edits}
 	}
 	orDots := func(s string) string {
@@ -390,6 +448,8 @@ func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
 	switch name {
 	case "Read":
 		r.verb, r.object = v("read", "Read"), orDots(file)
+	case "LS":
+		r.verb, r.object = v("read", "Read"), orDots(file)
 	case "Glob":
 		r.verb, r.object = v("globbed", "Globbed"), msgStr(in["pattern"])
 	case "Grep":
@@ -400,7 +460,11 @@ func msgRowHeld(pt *api.Part, held bool) msgRowLabel {
 		r.verb, r.object = v("fetched", "Fetched"), msgStr(in["url"])
 	case "Edit":
 		r.verb, r.object = v("edited", "Edited"), orDots(file)
-		r.minus, r.plus, r.diff = msgCountLines(in["old_string"]), msgCountLines(in["new_string"]), true
+		if remote {
+			r.minus, r.plus, r.diff = msgCountLines(in["target"]), msgCountLines(in["replacement"]), true
+		} else {
+			r.minus, r.plus, r.diff = msgCountLines(in["old_string"]), msgCountLines(in["new_string"]), true
+		}
 	case "MultiEdit":
 		r.verb, r.object = v("edited", "Edited"), orDots(file)
 	case "Write":
@@ -626,7 +690,7 @@ func msgPhaseLabelHeld(m *api.Message, ph *msgPhase, live bool, secs int, held f
 	case "exploring":
 		reads := 0
 		for _, i := range ph.items {
-			if msgToolName(&m.Message.Parts[i]) == "Read" {
+			if name, _ := msgActivityTool(&m.Message.Parts[i]); name == "Read" {
 				reads++
 			}
 		}
@@ -638,7 +702,7 @@ func msgPhaseLabelHeld(m *api.Message, ph *msgPhase, live bool, secs int, held f
 	case "making":
 		creates, edits := 0, 0
 		for _, i := range ph.items {
-			if msgToolName(&m.Message.Parts[i]) == "Write" {
+			if name, _ := msgActivityTool(&m.Message.Parts[i]); name == "Write" {
 				creates++
 			} else {
 				edits++
@@ -879,6 +943,9 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					a.msgLabel(c, p, i18n.T("activity.phase.thought", "Thought"), rest, labelFg, false)
 				} else {
 					title := a.tgsAlmaFor(m, g, !live && !turnStreaming)
+					if title == "" {
+						title = msgActivityDescription(m, g)
+					}
 					if title == "" {
 						title = msgPlural("activity.toolsUsed", "{{count}} tool used", "{{count}} tools used", units)
 					}

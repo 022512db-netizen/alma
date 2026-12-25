@@ -128,6 +128,35 @@ func TestTurnFoldAll(t *testing.T) {
 	}
 }
 
+func TestTurnFoldACPInlineActivity(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, ts := liveApp()
+	asst := mustMsg("a1", "assistant", "", 1)
+	asst.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"text","text":"Before call","state":"done"}`),
+		rfPart(t, `{"type":"dynamic-tool","toolName":"执行 RAW_COMMAND","toolCallId":"acp1","state":"output-available","input":{"ServerName":"workpc","ToolName":"workpc_run_command","Arguments":{"command":"RAW_COMMAND","description":"核对模型解析"}},"output":"done"}`),
+		rfPart(t, `{"type":"text","text":"After call","state":"done"}`),
+	}
+	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Check", 0), asst}
+	tt := ui.NewTester(a.View, 1100, 820)
+	rfFrames(tt, 30)
+	before, b := tt.Find("Before call")
+	caption, c := tt.Find("核对模型解析")
+	after, d := tt.Find("After call")
+	if !b || !c || !d || before.Y >= caption.Y || caption.Y >= after.Y || tt.HasText("执行 RAW_COMMAND") {
+		t.Fatalf("unexpected inline ACP activity: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand activity"); err != nil {
+		t.Fatal(err)
+	}
+	rfFrames(tt, 30)
+	if !tt.HasText("Collapse activity") || !tt.HasText("核对模型解析") {
+		t.Fatalf("expanded ACP activity: %q", tt.Texts())
+	}
+}
+
 // TestTurnFoldOneCall: a turn with one tool call has the button too, so no
 // turn that did something reads as missing it (Discord: lxcontract); a
 // reply of text alone has nothing to fold and no button.

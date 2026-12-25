@@ -30,7 +30,7 @@ import {
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
 import { AgySubagentFolder } from './acp-agy-subagents';
-import { buildAcpEnv, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
+import { buildAcpEnv, codexAcpAuthMethodId, isAgyInteraction } from './acp-launch';
 import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
@@ -576,7 +576,12 @@ class ACPSessionManager {
                 const originalSessionUpdate = client.sessionUpdate.bind(client);
                 client.__almaSessionUpdatePatched = true;
                 // agy's subagent calls fold under a Task of their own (acp-agy-subagents.ts).
-                const agyFolder = isAgyCommand(session.config.agent?.command ?? session.config.command) ? new AgySubagentFolder() : null;
+                const agyFolder = isAgyInteraction(
+                    session.config.agent?.command ?? session.config.command,
+                    session.config.agent?.args ?? session.config.args
+                )
+                    ? new AgySubagentFolder()
+                    : null;
                 session.agyFolder = agyFolder ?? undefined;
                 client.sessionUpdate = (params: ACPSessionUpdateNotification) => {
                     // The agent's own compaction arrives as assistant text ("Compacting...",

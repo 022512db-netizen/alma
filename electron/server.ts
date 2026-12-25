@@ -337,7 +337,7 @@ import {
     isTaskToolPartRecord,
     resolveResumeModelCandidates,
 } from './tools/subagentResumeHelpers';
-import { extractExternalTaskToolCallId, mergeInjectedParts, settlePtcTaskCardParts } from './ptc-task-parts';
+import { resolveExternalTaskToolCallId, mergeInjectedParts, settlePtcTaskCardParts } from './ptc-task-parts';
 import {
     setBashStreamingContextForThread,
     clearBashStreamingContextForThread,
@@ -388,7 +388,8 @@ import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } f
 import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-prompt';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isDshCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isAgyInteraction, isDshCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { buildRemoteAcpSpawn, fetchRemoteAgyUsage, mergeRemoteAcpEnv, resolveRemoteAcpConfig } from './remote-acp';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -1738,11 +1739,17 @@ const truncateMessageForStorage = (message: UIMessage): UIMessage => {
  * emitted copies cannot re-trigger deltas.
  */
 const isBroadcastTruncateExempt = (partType: unknown): boolean =>
-    typeof partType === 'string' && (!partType.startsWith('tool-') || STORAGE_TRUNCATE_EXEMPT_TOOL_PREFIXES.some(p => partType.startsWith(p)));
+    typeof partType === 'string' && partType !== 'dynamic-tool' && (!partType.startsWith('tool-') || STORAGE_TRUNCATE_EXEMPT_TOOL_PREFIXES.some(p => partType.startsWith(p)));
 
 const truncateDeltasForBroadcast = (deltas: MessageDelta[], partTypeAt: (index: number) => unknown): MessageDelta[] => {
     let changed = false;
     const mapped = deltas.map(delta => {
+        if (delta.type === 'part_update' && delta.updates.output !== undefined && !isBroadcastTruncateExempt(partTypeAt(delta.partIndex))) {
+            const truncated = truncateFieldForStorage(delta.updates.output);
+            if (truncated === delta.updates.output) return delta;
+            changed = true;
+            return { ...delta, updates: { ...delta.updates, output: truncated } };
+        }
         if (delta.type === 'tool_output_set') {
             const d = delta as ToolOutputSetDelta;
             // Unknown part type (index not resolvable) still truncates:
@@ -11419,9 +11426,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // ACP providers don't need API keys, they need acpCommand
+            const remoteAcp = provider.type === 'acp' ? resolveRemoteAcpConfig(provider) : null;
+
+            // ACP providers don't need API keys, they need acpCommand or remote ACP config
             if (provider.type === 'acp') {
-                if (!provider.acpCommand) {
+                if (!remoteAcp && !provider.acpCommand) {
                     return res.status(400).json({ error: 'ACP command is required' });
                 }
             } else if (!provider.apiKey) {
@@ -11434,88 +11443,109 @@ Write it in the same language as the user's message (or the agent's reply if the
             // ACP providers need special handling - test by initializing a session
             if (provider.type === 'acp') {
                 try {
-                    const resolvedSpawn = resolveAcpSpawn(provider.acpCommand!, provider.acpArgs || []);
-                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedSpawn.command})`);
+                    const displayCommand = provider.acpCommand || 'remote-acp';
                     const acpOptions: Parameters<typeof createACPProvider>[0] = {
-                        command: resolvedSpawn.command,
-                        args: resolvedSpawn.args,
+                        command: '',
+                        args: [],
                         session: { cwd: process.cwd(), mcpServers: [] },
                     };
+                    let resolvedCommand: string;
+                    let resolvedArgs: string[];
 
-                    // Build env and authMethodId for test provider session.
-                    // Without these, agents like codex-acp hang on session/new waiting for auth.
-                    if (provider.acpCommand === 'claude-code-acp') {
-                        if (provider.acpApiProviderId) {
-                            const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
-                            if (linkedProv?.apiKey) {
-                                (acpOptions as unknown as Record<string, unknown>).env = {
-                                    ANTHROPIC_AUTH_TOKEN: linkedProv.apiKey,
-                                    ANTHROPIC_BASE_URL: linkedProv.baseURL || 'https://api.anthropic.com',
-                                };
-                            }
-                        }
-                    } else if (provider.acpCommand === 'codex-acp') {
-                        if (provider.acpApiProviderId) {
-                            const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
-                            if (linkedProv?.apiKey) {
-                                (acpOptions as unknown as Record<string, unknown>).authMethodId = 'openai-api-key';
-                                (acpOptions as unknown as Record<string, unknown>).env = {
-                                    OPENAI_API_KEY: linkedProv.apiKey,
-                                    OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
-                                };
-                            }
-                        } else {
-                            // No linked provider — try reading key from ~/.codex/auth.json
-                            try {
-                                const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
-                                if (fs.existsSync(codexAuthPath)) {
-                                    const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
-                                    const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
-                                    if (codexKey) {
-                                        (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
-                                            ? 'codex-api-key'
-                                            : 'openai-api-key';
-                                        (acpOptions as unknown as Record<string, unknown>).env = {
-                                            ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
-                                            ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
-                                        };
-                                    }
+                    if (remoteAcp) {
+                        const remoteSpawn = buildRemoteAcpSpawn(remoteAcp);
+                        resolvedCommand = remoteSpawn.command;
+                        resolvedArgs = remoteSpawn.args;
+                        console.log(`[TestProvider] ACP - Testing remote provider ${provider.name} (url: ${remoteAcp.baseURL}, binary: ${resolvedCommand})`);
+                        acpOptions.command = resolvedCommand;
+                        acpOptions.args = resolvedArgs;
+                        (acpOptions as unknown as Record<string, unknown>).env = {
+                            ...buildAcpEnv(resolvedCommand, undefined, resolvedArgs),
+                            ...mergeRemoteAcpEnv(remoteSpawn.env, provider.acpEnv),
+                        };
+                    } else {
+                        const resolvedSpawn = resolveAcpSpawn(provider.acpCommand!, provider.acpArgs || []);
+                        resolvedCommand = resolvedSpawn.command;
+                        resolvedArgs = resolvedSpawn.args;
+                        console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
+                        acpOptions.command = resolvedCommand;
+                        acpOptions.args = resolvedArgs;
+
+                        // Build env and authMethodId for test provider session.
+                        // Without these, agents like codex-acp hang on session/new waiting for auth.
+                        if (provider.acpCommand === 'claude-code-acp') {
+                            if (provider.acpApiProviderId) {
+                                const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                                if (linkedProv?.apiKey) {
+                                    (acpOptions as unknown as Record<string, unknown>).env = {
+                                        ANTHROPIC_AUTH_TOKEN: linkedProv.apiKey,
+                                        ANTHROPIC_BASE_URL: linkedProv.baseURL || 'https://api.anthropic.com',
+                                    };
                                 }
-                            } catch {
-                                // Ignore - will fall through to timeout with helpful error
                             }
+                        } else if (provider.acpCommand === 'codex-acp') {
+                            if (provider.acpApiProviderId) {
+                                const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                                if (linkedProv?.apiKey) {
+                                    (acpOptions as unknown as Record<string, unknown>).authMethodId = 'openai-api-key';
+                                    (acpOptions as unknown as Record<string, unknown>).env = {
+                                        OPENAI_API_KEY: linkedProv.apiKey,
+                                        OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
+                                    };
+                                }
+                            } else {
+                                // No linked provider — try reading key from ~/.codex/auth.json
+                                try {
+                                    const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
+                                    if (fs.existsSync(codexAuthPath)) {
+                                        const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
+                                        const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
+                                        if (codexKey) {
+                                            (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
+                                                ? 'codex-api-key'
+                                                : 'openai-api-key';
+                                            (acpOptions as unknown as Record<string, unknown>).env = {
+                                                ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
+                                                ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
+                                            };
+                                        }
+                                    }
+                                } catch {
+                                    // Ignore - will fall through to timeout with helpful error
+                                }
+                            }
+                        } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId ?? undefined)) {
+                            (acpOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId ?? undefined);
                         }
-                    } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
-                        (acpOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
+                        // Augment the env with PATH / isolated npm cache (for the npx fallback)
+                        // on top of any auth env set above, so an un-installed agent still launches.
+                        (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAcpAuthMethodId(
+                            (acpOptions as unknown as Record<string, unknown>).authMethodId as string | undefined,
+                            resolvedCommand,
+                            resolvedArgs
+                        );
+                        const testApiEnv = withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
+                        (acpOptions as unknown as Record<string, unknown>).env = {
+                            ...buildAcpEnv(resolvedCommand, testApiEnv, resolvedArgs),
+                            ...(await claudeCodeExecutableOverrides(resolvedCommand, resolvedArgs, { env: testApiEnv })),
+                        };
                     }
-                    // Augment the env with PATH / isolated npm cache (for the npx fallback)
-                    // on top of any auth env set above, so an un-installed agent still launches.
-                    (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAcpAuthMethodId(
-                        (acpOptions as unknown as Record<string, unknown>).authMethodId as string | undefined,
-                        resolvedSpawn.command,
-                        resolvedSpawn.args
-                    );
-                    const testApiEnv = withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
-                    (acpOptions as unknown as Record<string, unknown>).env = {
-                        ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
-                        ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: testApiEnv })),
-                    };
                     const tempProvider = (await loadAcpSdk()).createACPProvider(acpOptions);
 
                     try {
                         const initPromise = tempProvider.initSession();
-                        const agentExit = watchAcpAgentExit(tempProvider, provider.acpCommand!);
+                        const agentExit = watchAcpAgentExit(tempProvider, displayCommand);
                         let session: Awaited<typeof initPromise>;
                         try {
                             session = await Promise.race([initPromise, agentExit.promise]);
                         } catch (initError) {
                             const agentSaid = await acpStartupFailureText(initError, {
-                                command: resolvedSpawn.command,
-                                args: resolvedSpawn.args,
+                                command: resolvedCommand,
+                                args: resolvedArgs,
                                 env: (acpOptions as unknown as { env?: Record<string, string> }).env,
                                 cwd: process.cwd(),
                             });
-                            throw agentSaid ? new Error(`"${provider.acpCommand}" failed to start: ${agentSaid}`) : initError;
+                            throw agentSaid ? new Error(`"${displayCommand}" failed to start: ${agentSaid}`) : initError;
                         } finally {
                             agentExit.dispose();
                         }
@@ -11951,12 +11981,13 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return res.status(400).json({ error: 'Provider is not an ACP provider' });
             }
 
-            if (!provider.acpCommand) {
+            const remoteAcp = resolveRemoteAcpConfig(provider);
+            if (!remoteAcp && !provider.acpCommand) {
                 return res.status(400).json({ error: 'ACP command is not configured' });
             }
 
             // Gemini CLI / the agy-acp adapter don't expose slash commands (`agy acp` itself may), return empty array immediately
-            if (provider.acpCommand === 'gemini' || provider.acpCommand === 'agy-acp') {
+            if (!remoteAcp && (provider.acpCommand === 'gemini' || provider.acpCommand === 'agy-acp')) {
                 console.log(`[ACP] ${provider.acpCommand} doesn't support slash commands, returning empty array`);
                 return res.json({
                     commands: [],
@@ -11966,7 +11997,6 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
 
             // The spawn a commands request opens the thread's session with.
-            const acpCommand = provider.acpCommand;
             const commandsConfig = (): ACPSessionConfig => {
                 // Get the thread's workspace for ACP session context
                 const thread = databaseService.getThreadById(threadId);
@@ -11987,6 +12017,19 @@ Write it in the same language as the user's message (or the agent's reply if the
                     ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
                     : [];
 
+                if (remoteAcp) {
+                    const remoteSpawn = buildRemoteAcpSpawn(remoteAcp);
+                    return {
+                        command: remoteSpawn.command,
+                        args: remoteSpawn.args,
+                        cwd: workspacePath || process.cwd(),
+                        agent: { command: remoteSpawn.command, args: remoteSpawn.args },
+                        mcpServers,
+                        apiProviderEnv: mergeRemoteAcpEnv(remoteSpawn.env, provider.acpEnv) as ACPSessionConfig['apiProviderEnv'],
+                    };
+                }
+
+                const acpCommand = provider.acpCommand!;
                 // Claude Code ACP handles auth externally via `claude /login`; Antigravity signs in
                 // once in a terminal (`agy`, or `agy acp --login`) - don't pass authMethodId
                 const shouldSkipAuth = acpCommand === 'claude-code-acp' || isAgyCommand(acpCommand);
@@ -11996,7 +12039,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     args: resolvedSpawn.args,
                     cwd: workspacePath || process.cwd(),
                     mcpServers,
-                    authMethodId: shouldSkipAuth ? undefined : acpAuthMethodFor(acpCommand, provider.acpAuthMethodId),
+                    authMethodId: shouldSkipAuth ? undefined : acpAuthMethodFor(acpCommand, provider.acpAuthMethodId ?? undefined),
                     // The turn's env, so this reuses the thread's agent instead of restarting it.
                     apiProviderEnv: withAcpUserEnv(acpAgentKeyEnv(acpCommand, provider.apiKey), provider.acpEnv),
                 };
@@ -12963,16 +13006,18 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
                 case 'acp': {
                     // ACP providers discover models via initSession()
-                    if (!provider.acpCommand) {
+                    const remoteAcp = resolveRemoteAcpConfig(provider);
+                    if (!remoteAcp && !provider.acpCommand) {
                         return res.status(400).json({ error: 'ACP command is required for ACP providers' });
                     }
 
+                    const displayCommand = provider.acpCommand || 'remote-acp';
                     console.log(
-                        `[ACP] Fetching models for provider: ${provider.name}, acpCommand: ${provider.acpCommand}, acpApiProviderId: ${provider.acpApiProviderId || 'none'}`
+                        `[ACP] Fetching models for provider: ${provider.name}, acpCommand: ${displayCommand}, acpApiProviderId: ${provider.acpApiProviderId || 'none'}`
                     );
 
                     // If an external API provider is configured, fetch models from that provider instead
-                    if (provider.acpApiProviderId) {
+                    if (!remoteAcp && provider.acpApiProviderId) {
                         const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
                         if (linkedProvider && linkedProvider.apiKey) {
                             console.log(`[ACP] Fetching models from linked provider: ${linkedProvider.name} (${linkedProvider.type})`);
@@ -13170,9 +13215,20 @@ Write it in the same language as the user's message (or the agent's reply if the
                     }
 
                     try {
-                        const resolvedSpawn = resolveAcpLaunch(provider.acpCommand, provider.acpArgs || []);
+                        const resolvedSpawn = remoteAcp
+                            ? (() => {
+                                  const remoteSpawn = buildRemoteAcpSpawn(remoteAcp);
+                                  return {
+                                      command: remoteSpawn.command,
+                                      args: remoteSpawn.args,
+                                      launcher: 'local' as const,
+                                      source: 'remote-acp',
+                                      remoteEnv: remoteSpawn.env,
+                                  };
+                              })()
+                            : { ...resolveAcpLaunch(provider.acpCommand!, provider.acpArgs || []), remoteEnv: undefined };
                         console.log(
-                            `[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedSpawn.command}, launcher: ${resolvedSpawn.launcher})`
+                            `[ACP] Discovering models for provider ${provider.name} (command: ${displayCommand}, resolved: ${resolvedSpawn.command}, launcher: ${resolvedSpawn.launcher})`
                         );
                         // Create a temporary provider to discover models
                         const acpDiscoverOptions: Parameters<typeof createACPProvider>[0] = {
@@ -13181,78 +13237,88 @@ Write it in the same language as the user's message (or the agent's reply if the
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
 
-                        // Build env and authMethodId for model discovery.
-                        // Without these, agents like codex-acp hang on session/new waiting for auth.
-                        if (provider.acpCommand === 'claude-code-acp') {
-                            // Claude Code ACP handles auth externally via env vars - don't pass authMethodId
-                            if (provider.acpApiProviderId) {
-                                const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
-                                if (linkedProv?.apiKey) {
-                                    (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
-                                        ANTHROPIC_AUTH_TOKEN: linkedProv.apiKey,
-                                        ANTHROPIC_BASE_URL: linkedProv.baseURL || 'https://api.anthropic.com',
-                                    };
-                                }
-                            }
-                        } else if (provider.acpCommand === 'codex-acp') {
-                            // Codex ACP requires authentication via authMethodId + env vars.
-                            // Without auth, session/new hangs indefinitely causing timeout.
-                            // Interactive auth methods (e.g. "chatgpt" OAuth) cannot work headless,
-                            // so we always use "openai-api-key" with the key from linked provider or ~/.codex/auth.json.
-                            if (provider.acpApiProviderId) {
-                                const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
-                                if (linkedProv?.apiKey) {
-                                    (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = 'openai-api-key';
-                                    (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
-                                        OPENAI_API_KEY: linkedProv.apiKey,
-                                        OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
-                                    };
-                                }
-                            } else {
-                                // No linked provider — try reading key from ~/.codex/auth.json
-                                try {
-                                    const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
-                                    if (fs.existsSync(codexAuthPath)) {
-                                        const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
-                                        const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
-                                        if (codexKey) {
-                                            console.log('[ACP] Using API key from ~/.codex/auth.json for model discovery');
-                                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
-                                                ? 'codex-api-key'
-                                                : 'openai-api-key';
-                                            (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
-                                                ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
-                                                ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
-                                            };
-                                        }
+                        if (resolvedSpawn.remoteEnv) {
+                            (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                ...buildAcpEnv(resolvedSpawn.command, undefined, resolvedSpawn.args),
+                                ...mergeRemoteAcpEnv(resolvedSpawn.remoteEnv, provider.acpEnv),
+                            };
+                        } else {
+                            // Build env and authMethodId for model discovery.
+                            // Without these, agents like codex-acp hang on session/new waiting for auth.
+                            if (provider.acpCommand === 'claude-code-acp') {
+                                // Claude Code ACP handles auth externally via env vars - don't pass authMethodId
+                                if (provider.acpApiProviderId) {
+                                    const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                                    if (linkedProv?.apiKey) {
+                                        (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                            ANTHROPIC_AUTH_TOKEN: linkedProv.apiKey,
+                                            ANTHROPIC_BASE_URL: linkedProv.baseURL || 'https://api.anthropic.com',
+                                        };
                                     }
-                                } catch {
-                                    console.log('[ACP] Could not read ~/.codex/auth.json, skipping');
                                 }
+                            } else if (provider.acpCommand === 'codex-acp') {
+                                // Codex ACP requires authentication via authMethodId + env vars.
+                                // Without auth, session/new hangs indefinitely causing timeout.
+                                // Interactive auth methods (e.g. "chatgpt" OAuth) cannot work headless,
+                                // so we always use "openai-api-key" with the key from linked provider or ~/.codex/auth.json.
+                                if (provider.acpApiProviderId) {
+                                    const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                                    if (linkedProv?.apiKey) {
+                                        (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = 'openai-api-key';
+                                        (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                            OPENAI_API_KEY: linkedProv.apiKey,
+                                            OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
+                                        };
+                                    }
+                                } else {
+                                    // No linked provider — try reading key from ~/.codex/auth.json
+                                    try {
+                                        const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
+                                        if (fs.existsSync(codexAuthPath)) {
+                                            const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
+                                            const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
+                                            if (codexKey) {
+                                                console.log('[ACP] Using API key from ~/.codex/auth.json for model discovery');
+                                                (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
+                                                    ? 'codex-api-key'
+                                                    : 'openai-api-key';
+                                                (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                                    ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
+                                                    ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
+                                                };
+                                            }
+                                        }
+                                    } catch {
+                                        console.log('[ACP] Could not read ~/.codex/auth.json, skipping');
+                                    }
+                                }
+                            } else if (acpAuthMethodFor(provider.acpCommand ?? undefined, provider.acpAuthMethodId ?? undefined)) {
+                                // Other ACP agents: pass configured authMethodId
+                                (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(
+                                    provider.acpCommand ?? undefined,
+                                    provider.acpAuthMethodId ?? undefined
+                                );
                             }
-                        } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
-                            // Other ACP agents: pass configured authMethodId
-                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
+                            const agentKeyEnv = acpAgentKeyEnv(provider.acpCommand ?? undefined, provider.apiKey);
+                            if (agentKeyEnv) {
+                                const o = acpDiscoverOptions as unknown as Record<string, unknown>;
+                                o.env = { ...((o.env as Record<string, string>) ?? {}), ...agentKeyEnv };
+                            }
+                            // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
+                            const discoverOpts = acpDiscoverOptions as unknown as Record<string, unknown>;
+                            discoverOpts.authMethodId = codexAcpAuthMethodId(
+                                discoverOpts.authMethodId as string | undefined,
+                                resolvedSpawn.command,
+                                resolvedSpawn.args
+                            );
+                            // Augment env with PATH / isolated npm cache (for the npx fallback)
+                            // on top of any auth env set above.
+                            const discoverApiEnv = withAcpUserEnv((acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
+                            (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                ...buildAcpEnv(resolvedSpawn.command, discoverApiEnv, resolvedSpawn.args),
+                                ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: discoverApiEnv })),
+                            };
                         }
-                        const agentKeyEnv = acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
-                        if (agentKeyEnv) {
-                            const o = acpDiscoverOptions as unknown as Record<string, unknown>;
-                            o.env = { ...((o.env as Record<string, string>) ?? {}), ...agentKeyEnv };
-                        }
-                        // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
-                        const discoverOpts = acpDiscoverOptions as unknown as Record<string, unknown>;
-                        discoverOpts.authMethodId = codexAcpAuthMethodId(
-                            discoverOpts.authMethodId as string | undefined,
-                            resolvedSpawn.command,
-                            resolvedSpawn.args
-                        );
-                        // Augment env with PATH / isolated npm cache (for the npx fallback)
-                        // on top of any auth env set above.
-                        const discoverApiEnv = withAcpUserEnv((acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
-                        (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
-                            ...buildAcpEnv(resolvedSpawn.command, discoverApiEnv, resolvedSpawn.args),
-                            ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: discoverApiEnv })),
-                        };
 
                         // Helper to add timeout to promise
                         const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> => {
@@ -13270,12 +13336,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                             // The SDK spawns the agent inside initSession(): watch it, so one
                             // that exits on start fails now rather than at the timeout.
                             const initPromise = tempProvider.initSession();
-                            const agentExit = watchAcpAgentExit(tempProvider, provider.acpCommand);
+                            const agentExit = watchAcpAgentExit(tempProvider, displayCommand);
                             try {
                                 session = await withTimeout(
                                     Promise.race([initPromise, agentExit.promise]),
                                     initTimeoutMs,
-                                    `Timeout: "${provider.acpCommand}" did not respond. Make sure it is installed and working.`
+                                    `Timeout: "${displayCommand}" did not respond. Make sure it is installed and working.`
                                 );
                                 break;
                             } catch (attemptError) {
@@ -13294,13 +13360,13 @@ Write it in the same language as the user's message (or the agent's reply if the
                                         cwd: process.cwd(),
                                     });
                                     if (agentSaid) {
-                                        console.warn(`[ACP] "${provider.acpCommand}" failed to start, saying:\n${agentSaid}`);
-                                        throw Object.assign(new Error(`"${provider.acpCommand}" failed to start: ${agentSaid}`), { acpAgentSaid: true });
+                                        console.warn(`[ACP] "${displayCommand}" failed to start, saying:\n${agentSaid}`);
+                                        throw Object.assign(new Error(`"${displayCommand}" failed to start: ${agentSaid}`), { acpAgentSaid: true });
                                     }
                                     throw attemptError;
                                 }
                                 console.warn(
-                                    `[ACP] Discovery attempt ${attempt} failed for "${provider.acpCommand}"; purging npx cache and retrying:`,
+                                    `[ACP] Discovery attempt ${attempt} failed for "${displayCommand}"; purging npx cache and retrying:`,
                                     acpErrorMessage(attemptError)
                                 );
                                 purgeAcpNpxCache();
@@ -13439,7 +13505,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
                             // Codex shows its Fast switch and thinking depth for the current model
                             // only; its own catalog says what the others have (Discord: Sloan; X: @wzseng).
-                            if (isCodexAcpCommand(provider.acpCommand, provider.acpArgs)) {
+                            if (!remoteAcp && isCodexAcpCommand(provider.acpCommand, provider.acpArgs)) {
                                 modelsWithCapabilities = withCodexCatalog(modelsWithCapabilities, readCodexCatalog()) ?? modelsWithCapabilities;
                             }
 
@@ -13462,6 +13528,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                         const errorMessage = acpErrorMessage(error);
                         if ((error as { acpAgentSaid?: boolean })?.acpAgentSaid) {
                             return res.status(500).json({ error: errorMessage });
+                        }
+                        if (remoteAcp) {
+                            return res.status(500).json({
+                                error: `Failed to discover remote ACP models: ${errorMessage}`,
+                                details: 'Check the remote ACP URL, token, and built-in alma-server binary.',
+                            });
                         }
                         const errorCode = (error as NodeJS.ErrnoException)?.code || '';
                         const errorName = (error as Error)?.name || '';
@@ -13747,7 +13819,8 @@ Write it in the same language as the user's message (or the agent's reply if the
     private async buildAcpSessionConfig(row: Provider, modelId: string, workspacePath?: string, threadId?: string): Promise<ACPSessionConfig> {
         // A window set for this chat is the agent's, before the one set on the model.
         const provider = threadId ? providerForChat(row, databaseService.getThreadById(threadId)?.metadata, row.id, modelId) : row;
-        if (!provider.acpCommand) {
+        const remoteAcp = resolveRemoteAcpConfig(provider);
+        if (!remoteAcp && !provider.acpCommand) {
             throw new Error('ACP command is required for ACP provider');
         }
 
@@ -13755,6 +13828,25 @@ Write it in the same language as the user's message (or the agent's reply if the
         const mcpServers = provider.acpMcpServerIds?.length
             ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
             : [];
+
+        if (remoteAcp) {
+            const remoteSpawn = buildRemoteAcpSpawn(remoteAcp);
+            const remoteCompactWindow = ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides
+                ?.contextWindow;
+            console.log(`[ACP] Using built-in remote ACP for provider ${provider.name}: ${remoteAcp.baseURL}`);
+            return {
+                command: remoteSpawn.command,
+                args: remoteSpawn.args,
+                cwd: workspacePath || process.cwd(),
+                agent: { command: remoteSpawn.command, args: remoteSpawn.args },
+                additionalDirectories: workspacePath ? additionalPathsForWorkspacePath(workspacePath) : undefined,
+                mcpServers,
+                apiProviderEnv: mergeRemoteAcpEnv(remoteSpawn.env, provider.acpEnv) as ACPSessionConfig['apiProviderEnv'],
+                compactWindow: typeof remoteCompactWindow === 'number' && remoteCompactWindow > 0 ? remoteCompactWindow : undefined,
+            };
+        }
+
+        const acpCommand = provider.acpCommand!;
 
         // Build apiProviderEnv if an external API provider is configured
         let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
@@ -13905,19 +13997,19 @@ Write it in the same language as the user's message (or the agent's reply if the
             // When using external API providers:
             // - Claude Code ACP: skip authMethodId (uses ANTHROPIC_AUTH_TOKEN directly via env)
             // - Codex ACP: set authMethodId to "openai-api-key" to use OPENAI_API_KEY env var
-            authMethodId = provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined;
+            authMethodId = acpCommand === 'codex-acp' ? 'openai-api-key' : undefined;
         } else {
             // Use the configured auth method
-            authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
+            authMethodId = acpAuthMethodFor(acpCommand, provider.acpAuthMethodId ?? undefined);
         }
         // An agent's own key, pasted on the provider (Command Code).
-        apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
+        apiProviderEnv ??= acpAgentKeyEnv(acpCommand, provider.apiKey);
         // The provider's own environment variables, over all of the above.
         apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
         // The Context Window the user set on this model, enforced in Claude Code too.
         const compactWindow = ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides
             ?.contextWindow;
-        apiProviderEnv = withClaudeCodeCompactWindow(apiProviderEnv, isClaudeCodeAcp(provider.acpCommand, provider.acpArgs), compactWindow);
+        apiProviderEnv = withClaudeCodeCompactWindow(apiProviderEnv, isClaudeCodeAcp(acpCommand, provider.acpArgs), compactWindow);
 
         // Determine the actual target model for the linked provider
         // For Claude Code ACP with OpenAI-compatible providers, use model mapping
@@ -13925,7 +14017,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         let actualTargetModelId: string | undefined;
         if (codexLinkedProviderId) {
             const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId!);
-            if (provider.acpCommand === 'claude-code-acp') {
+            if (acpCommand === 'claude-code-acp') {
                 // Use model mapping for Claude Code ACP
                 // linkedProvider.models is now string[] of enabled model IDs
                 const modelMapping = provider.acpModelMapping;
@@ -13936,12 +14028,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
         }
 
-        const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
+        const resolvedSpawn = resolveAcpSpawn(acpCommand, provider.acpArgs || []);
         return {
             command: resolvedSpawn.command,
             args: resolvedSpawn.args,
             cwd: workspacePath || process.cwd(),
-            agent: { command: provider.acpCommand, args: provider.acpArgs || [] },
+            agent: { command: acpCommand, args: provider.acpArgs || [] },
             additionalDirectories: workspacePath ? additionalPathsForWorkspacePath(workspacePath) : undefined,
             mcpServers,
             // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
@@ -14498,11 +14590,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
                 // agy-acp is exempt: its model option *values* are display names ("Gemini 3 Pro"),
                 // and that exact string is what session/set_config_option expects back.
-                const isAgyAcp = provider.acpCommand === 'agy-acp';
+                const remoteAcp = resolveRemoteAcpConfig(provider);
+                const isAgyAcp = provider.acpCommand === 'agy-acp' && !remoteAcp;
                 // The CLI's own `agy acp` too: its ids are what it listed, and the first word
                 // of one is another model or none (Discord: 思维怪怪). Same for `dsh` whose
                 // option values are opaque JSON tuples `["provider","model"]` (X: @CNSA0422).
-                const keepsModelId = isAgyCommand(provider.acpCommand) || isDshCommand(provider.acpCommand) || modelId.startsWith('[');
+                const keepsModelId = Boolean(remoteAcp) || isAgyInteraction(provider.acpCommand, provider.acpArgs) || isDshCommand(provider.acpCommand) || modelId.startsWith('[');
                 let normalizedModelId = modelId;
                 if (!keepsModelId && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
                     // Extract the first word and lowercase it
@@ -15361,7 +15454,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // Correlation id so the UI can match the live "running" event to its result.
             // External ACP callers calling Task/Agent pass their own toolCallId so the
             // native inline subagent card attaches directly to that tool call.
-            const externalTaskCallId = extractExternalTaskToolCallId(name, args);
+            const externalTaskCallId = resolveExternalTaskToolCallId(name, args, context, ctx, Boolean(goPtc || sessionId || token));
             const innerCallId = externalTaskCallId || `ptc-${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
             // Emit a live event so the inner call shows up under the run_script card
             // as it starts (not just when run_script finishes). UI-only; never the model.
@@ -18783,29 +18876,28 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
 
         this.subagentAccumulators.delete(subagentMessageId);
+    }
 
-        if (completedPayload.context.parentMessageId && completedPayload.context.parentToolCallId?.startsWith('ptc-Task-')) {
-            try {
-                const parentMsg = databaseService.getMessageById(completedPayload.context.parentMessageId);
-                if (parentMsg && Array.isArray(parentMsg.message?.parts)) {
-                    const taskRecord = completedPayload.context.taskId ? getTaskRecord(completedPayload.context.taskId) : null;
-                    const settled = settlePtcTaskCardParts(
-                        parentMsg.message.parts,
-                        completedPayload.context.parentToolCallId,
-                        completedPayload.context.taskId,
-                        taskRecord
-                    );
-                    if (settled.changed) {
-                        const updatedParent = databaseService.updateMessageContent(completedPayload.context.parentMessageId, {
-                            ...parentMsg.message,
-                            parts: settled.parts as unknown as UIPart[],
-                        });
-                        if (updatedParent) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedParent));
-                    }
-                }
-            } catch (settleErr) {
-                console.warn('[PTC] Failed to settle completed Task card:', settleErr);
-            }
+    // ACP can complete the transcript before recording the task outcome.
+    // Only the task completion event knows whether the run actually succeeded.
+    private settleInjectedTaskCard(messageId: string, callId: string, taskId: string, result: import('./tools/taskManager').TaskResult): void {
+        try {
+            const parent = databaseService.getMessageById(messageId);
+            if (!parent || !Array.isArray(parent.message?.parts)) return;
+            const settled = settlePtcTaskCardParts(parent.message.parts, callId, taskId, { result });
+            if (!settled.changed) return;
+            const card = settled.parts.find(p => p?.toolCallId === callId);
+            const pending = this.pendingMessagePartInjections.get(messageId)?.find(e => (e.part as { toolCallId?: string }).toolCallId === callId);
+            // The next main-turn flush replays these parts, including background calls.
+            if (pending && card) Object.assign(pending.part, card);
+            const updated = databaseService.updateMessageContent(messageId, {
+                ...parent.message,
+                parts: settled.parts as unknown as UIPart[],
+            });
+            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+            if (pending) this.goTurnBridge?.injected(messageId);
+        } catch (err) {
+            console.warn('[PTC] Failed to settle completed Task card:', err);
         }
     }
 
@@ -27953,6 +28045,9 @@ ${memoryList}`;
         onTaskCompletion((taskId, result) => {
             try {
                 const task = getTaskRecord(taskId);
+                if (task?.parentMessageId && task.parentToolCallId?.startsWith('ptc-Task-')) {
+                    this.settleInjectedTaskCard(task.parentMessageId, task.parentToolCallId, taskId, result);
+                }
                 if (!task?.runInBackground || !task.parentThreadId) return; // foreground / not thread-scoped
                 const startStr = task.startedAt || task.createdAt;
                 const endStr = result.completedAt || task.updatedAt;
@@ -33017,7 +33112,10 @@ ${memoryList}`;
                 // agy also cuts any prompt past ~192 KB, newest text first to go.
                 const replay = boundAcpReplayMessages(currentModelMessages, {
                     maxTokens: acpReplayBudgetTokens(contextWindow),
-                    maxBytes: acpReplayBudgetBytes(isAgyCommand(provider?.acpCommand), systemPrompt),
+                    maxBytes: acpReplayBudgetBytes(
+                        isAgyInteraction(provider?.acpCommand, provider?.acpArgs) || Boolean(resolveRemoteAcpConfig(provider)),
+                        systemPrompt
+                    ),
                 });
                 if (replay.messages !== currentModelMessages) {
                     console.log(`[ACP] Bounded the history replay: ${replay.omittedMessages} oldest messages left out, ${replay.clippedParts} parts clipped`);
@@ -43138,10 +43236,42 @@ ${result.logs}
         }
     }
 
-    private async getAgyUsage(_req: express.Request, res: express.Response) {
+    private async getAgyUsage(req: express.Request, res: express.Response) {
         try {
             const { readAgyUsage } = await import('./agy-usage');
-            res.json({ windows: await readAgyUsage() });
+            const providerId = typeof req.query.providerId === 'string' ? req.query.providerId.trim() : '';
+            if (providerId) {
+                const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+                if (!provider) {
+                    return res.status(404).json({ error: 'Provider not found' });
+                }
+                const remoteAcp = resolveRemoteAcpConfig(provider);
+                if (remoteAcp) {
+                    return res.json({ windows: await fetchRemoteAgyUsage(remoteAcp) });
+                }
+                return res.json({ windows: await readAgyUsage() });
+            }
+
+            try {
+                return res.json({ windows: await readAgyUsage() });
+            } catch (localErr) {
+                const remoteProviders = databaseService
+                    .getAllProviders()
+                    .filter(p => p.enabled && p.type === 'acp')
+                    .map(p => resolveRemoteAcpConfig(p))
+                    .filter((cfg): cfg is NonNullable<typeof cfg> => cfg !== null);
+                if (remoteProviders.length === 0) throw localErr;
+
+                let lastRemoteErr: unknown = localErr;
+                for (const remoteCfg of remoteProviders) {
+                    try {
+                        return res.json({ windows: await fetchRemoteAgyUsage(remoteCfg) });
+                    } catch (err) {
+                        lastRemoteErr = err;
+                    }
+                }
+                throw lastRemoteErr;
+            }
         } catch (error) {
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }

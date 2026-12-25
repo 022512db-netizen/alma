@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/compaction"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 )
 
 // acp-replay-budget.ts: a fresh ACP session gets the whole thread flattened
@@ -39,6 +41,34 @@ const (
 func IsAgyCommand(command string) bool {
 	base := shimExtRE.ReplaceAllString(lastPathSegment(command), "")
 	return base == "agy" || base == "agy-acp"
+}
+
+// IsRemoteAcpCommand 判断命令是否指向内置远程 ACP 客户端。
+func IsRemoteAcpCommand(command string) bool {
+	return remoteacp.IsBuiltinRemoteCommand(command)
+}
+
+// IsAgyInteraction 判断当前命令与参数是否属于 AGY 交互（含本地 agy、内置远程 ACP 与旧 Python 桥接）。
+func IsAgyInteraction(command string, args []string) bool {
+	if IsAgyCommand(command) || IsRemoteAcpCommand(command) {
+		return true
+	}
+	base := strings.ToLower(shimExtRE.ReplaceAllString(lastPathSegment(command), ""))
+	if base != "python" && base != "python3" && base != "python3.12" {
+		return false
+	}
+	hasFlag, hasScript := false, false
+	for _, a := range args {
+		t := strings.TrimSpace(a)
+		if t == "-B" || t == "-u" || t == "-Bu" || t == "-uB" {
+			hasFlag = true
+		}
+		switch strings.ToLower(lastPathSegment(t)) {
+		case "agy_acp_v11.py", "agy_acp_run_v11.py":
+			hasScript = true
+		}
+	}
+	return hasFlag && hasScript
 }
 
 // IsDshCommand reports whether command invokes DeepSeek Harness (`dsh`),

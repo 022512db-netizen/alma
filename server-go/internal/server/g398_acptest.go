@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 )
 
 // G398: POST /api/providers/:id/test for an ACP provider, run by the Go ACP
@@ -43,8 +44,8 @@ func acpTestLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Con
 // launcher and the npx cache purge.
 func acpLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context, string) (*jsonx.Object, error), host acpsession.Host, getwd func() (string, error), withKey bool) (acphost.ProbeLaunch, bool) {
 	var none acphost.ProbeLaunch
-	acpCommand, ok := p.Val("acpCommand").(string)
-	if !ok || acpCommand == "" {
+	acpCommand, ok := optString(p.Val("acpCommand"))
+	if !ok {
 		return none, false
 	}
 	args := []string{}
@@ -59,6 +60,42 @@ func acpLaunch(ctx context.Context, p *jsonx.Object, linked func(context.Context
 			args = append(args, sx)
 		}
 	default:
+		return none, false
+	}
+	baseURL, ok := optString(p.Val("baseURL"))
+	if !ok {
+		return none, false
+	}
+	rawKey, ok := optString(p.Val("apiKey"))
+	if !ok {
+		return none, false
+	}
+	if remoteCfg, isRemote := remoteacp.ResolveProviderConfig(acpCommand, args, baseURL, rawKey, acpsession.AcpUserEnv(p.Val("acpEnv"))); isRemote {
+		wd, err := getwd()
+		if err != nil {
+			return none, false
+		}
+		displayCmd := acpCommand
+		if displayCmd == "" {
+			displayCmd = "remote-acp"
+		}
+		mergedEnv := acpsession.WithAcpUserEnv(nil, p.Val("acpEnv"))
+		if mergedEnv == nil {
+			mergedEnv = map[string]*string{}
+		}
+		for k, v := range remoteacp.ConfigToEnv(remoteCfg) {
+			mergedEnv[k] = v
+		}
+		return acphost.ProbeLaunch{
+			AcpCommand: displayCmd,
+			Command:    remoteacp.InternalCommand,
+			Args:       []string{},
+			Cwd:        wd,
+			APIEnv:     mergedEnv,
+			Launcher:   "local",
+		}, true
+	}
+	if p.Val("acpCommand") == nil || acpCommand == "" {
 		return none, false
 	}
 	var env map[string]*string

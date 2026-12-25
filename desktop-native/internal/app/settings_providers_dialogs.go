@@ -21,10 +21,13 @@ type provCustomDlg struct {
 
 // provACPDlg is the "Add Custom ACP Provider" dialog's form.
 type provACPDlg struct {
-	open            bool
-	pres            presence
-	name, cmd, args string
-	busy            bool
+	open                      bool
+	pres                      presence
+	mode                      string // "" 或 "remote" 为远程地址，"local" 为本地命令
+	name, cmd, args           string
+	remoteURL, remoteAPIKey   string
+	showRemoteKey             bool
+	busy                      bool
 }
 
 type provDlgKey struct{}
@@ -265,37 +268,83 @@ func (a *App) provCreateCustom(st *provState) {
 // provACPDialog is the Add Custom ACP Provider dialog.
 func (a *App) provACPDialog(c *ui.Context, p *theme.Palette, st *provState) {
 	d := &st.acpDlg
+	remote := d.mode != "local"
 	hint := func(s string) {
-		ui.Text(c, s).Margin(sgTight, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		ui.Text(c, s).Margin(sgTight, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 	}
-	a.provDialog(c, p, "prov-acp-dialog", &d.pres, &d.open, 364, func() {
+	a.provDialog(c, p, "prov-acp-dialog", &d.pres, &d.open, 396, func() {
 		provDialogTitle(c, p, siProvTerminal, provT("settings.providersUi.addCustomAcpProvider"))
 	}, func() {
 		ui.Column(c.Key("body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStackY).Children(func() {
+			ui.Column(c.Key("mode")).Children(func() {
+				provLabel(c, p, provT("settings.providersUi.acpConnectionMode"))
+				if next, changed := provACPModeBar(c, p, "ad-mode", remote); changed {
+					if next {
+						d.mode = "remote"
+					} else {
+						d.mode = "local"
+					}
+					remote = next
+				}
+			})
 			ui.Column(c.Key("name")).Children(func() {
 				provLabel(c, p, provT("settings.providersUi.providerName"))
-				provInput(c.Key("ad-name"), p, &d.name, provT("settings.providersUi.myCustomAcpProviderPlaceholder")).Radius(radiusMd)
+				namePh := provT("settings.providersUi.myCustomAcpProviderPlaceholder")
+				if remote {
+					namePh = provT("settings.providersUi.myRemoteAcpPlaceholder")
+				}
+				provInput(c.Key("ad-name"), p, &d.name, namePh).Radius(radiusMd)
 			})
-			ui.Column(c.Key("cmd")).Children(func() {
-				provLabel(c, p, provT("settings.providersUi.command"))
-				provInput(c.Key("ad-cmd"), p, &d.cmd, provT("settings.providersUi.commandPlaceholder")).Radius(radiusMd)
-				hint(provT("settings.providersUi.cliCommandHint"))
-			})
-			ui.Column(c.Key("args")).Children(func() {
-				provLabel(c, p, provT("settings.providersUi.argumentsOptional"))
-				provInput(c.Key("ad-args"), p, &d.args, provT("settings.providersUi.argsPlaceholder")).Radius(radiusMd)
-				hint(provT("settings.providersUi.argsHint"))
-			})
-			ui.Column(c.Key("note")).Padding(sgListItemPad).Gap(sgTextY).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
-				ui.Text(c, provT("settings.providersUi.note")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
-				ui.Text(c, provT("settings.providersUi.acpNote")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
+			if remote {
+				ui.Column(c.Key("remote-url")).Children(func() {
+					provLabel(c, p, provT("settings.providersUi.remoteAcpUrl"))
+					provInput(c.Key("ad-url"), p, &d.remoteURL, provT("settings.providersUi.remoteAcpUrlPlaceholder")).Radius(radiusMd)
+					hint(provT("settings.providersUi.remoteAcpUrlHint"))
+				})
+				ui.Column(c.Key("remote-key")).Children(func() {
+					provLabel(c, p, provT("settings.providersUi.apiKey"))
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+						in := provInput(c.Key("ad-key"), p, &d.remoteAPIKey, provT("settings.providersUi.enterApiKeyPlaceholder")).Radius(radiusMd)
+						if !d.showRemoteKey {
+							in.Password()
+						}
+						in.Grow(1).MinWidth(0)
+						ux23Reveal(c.Key("eye"), p, &d.showRemoteKey, 26)
+					})
+					hint(provT("settings.providersUi.remoteAcpApiKeyHint"))
+				})
+				ui.Column(c.Key("note")).Padding(sgListItemPad).Gap(sgTextY).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
+					ui.Text(c, provT("settings.providersUi.note")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+					ui.Text(c, provT("settings.providersUi.remoteAcpNote")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+				})
+			} else {
+				ui.Column(c.Key("cmd")).Children(func() {
+					provLabel(c, p, provT("settings.providersUi.command"))
+					provInput(c.Key("ad-cmd"), p, &d.cmd, provT("settings.providersUi.commandPlaceholder")).Radius(radiusMd)
+					hint(provT("settings.providersUi.cliCommandHint"))
+				})
+				ui.Column(c.Key("args")).Children(func() {
+					provLabel(c, p, provT("settings.providersUi.argumentsOptional"))
+					provInput(c.Key("ad-args"), p, &d.args, provT("settings.providersUi.argsPlaceholder")).Radius(radiusMd)
+					hint(provT("settings.providersUi.argsHint"))
+				})
+				ui.Column(c.Key("note")).Padding(sgListItemPad).Gap(sgTextY).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
+					ui.Text(c, provT("settings.providersUi.note")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
+					ui.Text(c, provT("settings.providersUi.acpNote")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+				})
+			}
 		})
 	}, func() {
 		if sButton(c.Key("ad-cancel"), p, btnOutline, provT("settings.providersUi.cancel"), false).Clicked() {
 			d.open = false
 		}
-		ok := strings.TrimSpace(d.name) != "" && strings.TrimSpace(d.cmd) != ""
+		var ok bool
+		if remote {
+			_, urlOK := provNormalizeRemoteACPURL(d.remoteURL)
+			ok = strings.TrimSpace(d.name) != "" && urlOK && provCleanRemoteACPToken(d.remoteAPIKey) != ""
+		} else {
+			ok = strings.TrimSpace(d.name) != "" && strings.TrimSpace(d.cmd) != ""
+		}
 		if sButton(c.Key("ad-add"), p, btnPrimary, provT("settings.providersUi.addCustomAcpProvider"), !ok || d.busy).Clicked() && ok {
 			a.provCreateACP(st)
 		}
@@ -319,9 +368,14 @@ func (a *App) provCreateACP(st *provState) {
 	if a.client == nil {
 		return
 	}
-	body := map[string]any{
-		"name": strings.TrimSpace(d.name), "type": "acp", "apiKey": "acp-provider", "baseURL": "", "models": []string{}, "enabled": true,
-		"acpCommand": strings.TrimSpace(d.cmd), "acpArgs": provSplitArgs(d.args),
+	var body map[string]any
+	if d.mode != "local" {
+		body = provRemoteACPCreateBody(d.name, d.remoteURL, d.remoteAPIKey)
+	} else {
+		body = map[string]any{
+			"name": strings.TrimSpace(d.name), "type": "acp", "apiKey": "acp-provider", "baseURL": "", "models": []string{}, "enabled": true,
+			"acpCommand": strings.TrimSpace(d.cmd), "acpArgs": provSplitArgs(d.args),
+		}
 	}
 	d.busy = true
 	client := a.client
@@ -335,6 +389,7 @@ func (a *App) provCreateACP(st *provState) {
 			}
 			d.open = false
 			d.name, d.cmd, d.args = "", "", ""
+			d.remoteURL, d.remoteAPIKey, d.showRemoteKey = "", "", false
 			if pr != nil {
 				st.active = pr.ID
 			}

@@ -49,6 +49,32 @@ func openTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
+func TestWorkpcActivitySummary(t *testing.T) {
+	envelope := map[string]any{
+		"ServerName": "workpc", "ToolName": "workpc_run_command",
+		"Arguments": map[string]any{"command": "RAW_COMMAND", "description": "核对模型解析"},
+	}
+	for _, input := range []any{envelope, map[string]any{"args": envelope}} {
+		p := map[string]any{"type": "tool-执行 RAW_COMMAND", "input": input, "toolCallId": "abc", "state": "output-error"}
+		got, ok := partToToolCall(p)
+		if !ok || got.ID != "abc" || got.Name != "Bash" || got.Arg != "核对模型解析" || !got.IsError {
+			t.Fatalf("unexpected call: %+v", got)
+		}
+	}
+}
+
+func TestWorkpcActivityCommandOnly(t *testing.T) {
+	input := map[string]any{
+		"ServerName": "workpc", "ToolName": "workpc_run_command",
+		"Arguments": map[string]any{"machine": "mac", "command": "pnpm typecheck"},
+	}
+	p := map[string]any{"type": "dynamic-tool", "toolName": "执行 pnpm typecheck", "input": input, "toolCallId": "cmd"}
+	got, ok := partToToolCall(p)
+	if !ok || got.Name != "Bash" || got.Arg != "pnpm typecheck" {
+		t.Fatalf("command fallback: %+v", got)
+	}
+}
+
 func TestSegmentKeyDeterministic(t *testing.T) {
 	k1 := SegmentKey("herdr", []string{"agy:1:0", "agy:2:0"})
 	k2 := SegmentKey("herdr", []string{" agy:1:0 ", "", "agy:2:0"})

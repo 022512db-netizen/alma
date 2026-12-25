@@ -1102,6 +1102,16 @@ func readStoredMessage(db *sql.DB, messageID string) (threadID string, msg *stor
 	return threadID, &m, true
 }
 
+var workpcActivityNames = map[string]string{
+	"workpc_run_command": "Bash",
+	"workpc_read_file":   "Read",
+	"workpc_write_file":  "Write",
+	"workpc_edit_file":   "Edit",
+	"workpc_find_files":  "Glob",
+	"workpc_grep":        "Grep",
+	"workpc_list_dir":    "LS",
+}
+
 func partToToolCall(p map[string]any) (ToolCall, bool) {
 	name := partToolName(p)
 	if name == "" {
@@ -1117,6 +1127,15 @@ func partToToolCall(p map[string]any) (ToolCall, bool) {
 			inMap = args
 		} else {
 			inMap = m
+		}
+	}
+	// AGY may put the full command in the title. Summarize the same
+	// structured operation and bounded argument as a native tool call.
+	if inMap["ServerName"] == "workpc" {
+		tool, _ := inMap["ToolName"].(string)
+		if native := workpcActivityNames[tool]; native != "" {
+			name = native
+			inMap, _ = inMap["Arguments"].(map[string]any)
 		}
 	}
 	state, _ := p["state"].(string)

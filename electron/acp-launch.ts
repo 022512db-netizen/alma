@@ -27,6 +27,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isBuiltinRemoteAcpCommand } from './remote-acp';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
 
 function commandCandidatesOnPath(command: string, pathValue: string = process.env.PATH || ''): string[] {
@@ -384,6 +385,24 @@ export function resolveAgyCliPath(pathValue: string, env: Record<string, string 
 export function isAgyCommand(command: string | null | undefined): boolean {
     const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
     return base === 'agy' || base === 'agy-acp';
+}
+
+const AGY_PYTHON_COMMANDS = new Set(['python', 'python3', 'python3.12']);
+const AGY_BRIDGE_SCRIPTS = new Set(['agy_acp_v11.py', 'agy_acp_run_v11.py']);
+
+/**
+ * Remote AGY bridges use Python -B or -u, or the built-in Go remote-acp bridge.
+ * Only share presentation, model ID handling and replay limits. Local authentication still uses isAgyCommand.
+ */
+export function isAgyInteraction(command: string | null | undefined, args?: readonly string[] | null): boolean {
+    if (isAgyCommand(command)) return true;
+    if (isBuiltinRemoteAcpCommand(command)) return true;
+    const cmdBase = (command ?? '').trim().split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '').toLowerCase() ?? '';
+    if (cmdBase === 'alma-server' && Array.isArray(args) && args.includes('remote-acp-stdio')) return true;
+    if (!AGY_PYTHON_COMMANDS.has(cmdBase)) return false;
+    if (!Array.isArray(args) || args.length < 2 || (args[0] !== '-u' && args[0] !== '-B') || typeof args[1] !== 'string') return false;
+    const script = args[1].split(/[\\/]/).pop() ?? '';
+    return AGY_BRIDGE_SCRIPTS.has(script);
 }
 
 /**

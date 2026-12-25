@@ -14,6 +14,57 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
+func TestWorkpcActivityWithoutDescription(t *testing.T) {
+	var m api.Message
+	pt := api.Part{Type: "tool-执行 RAW_COMMAND", State: "output-available", Input: json.RawMessage(`{"ServerName":"workpc","ToolName":"workpc_run_command","Arguments":{"command":"RAW_COMMAND","machine":"mac"}}`)}
+	m.Message.Parts = []api.Part{pt}
+	g := msgGroup{phases: []msgPhase{{kind: msgPhaseKind(&pt), items: []int{0}}}}
+	verb, object := msgPhaseLabel(&m, &g.phases[0], false, 0)
+	if got := msgActivityDescription(&m, &g); got == "" || got != verb+" "+object || g.phases[0].kind != "running" {
+		t.Fatalf("unexpected fallback: %q", got)
+	}
+}
+
+func TestWorkpcActivityMatchesNative(t *testing.T) {
+	const desc = "核对模型解析"
+	for _, pair := range []struct {
+		op, native, args, want string
+	}{
+		{"run_command", "Bash", `{"command":"RAW_COMMAND","description":"核对模型解析"}`, `{"command":"RAW_COMMAND","description":"核对模型解析"}`},
+		{"read_file", "Read", `{"path":"model.ts"}`, `{"file_path":"model.ts"}`},
+		{"write_file", "Write", `{"path":"model.ts","content":"ok"}`, `{"file_path":"model.ts","content":"ok"}`},
+		{"edit_file", "Edit", `{"path":"model.ts","target":"a","replacement":"b"}`, `{"file_path":"model.ts","old_string":"a","new_string":"b"}`},
+		{"grep", "Grep", `{"pattern":"acp"}`, `{"pattern":"acp"}`},
+		{"find_files", "Glob", `{"pattern":"*.go"}`, `{"pattern":"*.go"}`},
+		{"list_dir", "LS", `{"path":"src"}`, `{"file_path":"src"}`},
+	} {
+		body := `{"ServerName":"workpc","ToolName":"workpc_` + pair.op + `","Arguments":` + pair.args + `}`
+		for _, state := range []string{"input-available", "approval-requested", "output-available", "output-error"} {
+			native := api.Part{Type: "tool-" + pair.native, Input: json.RawMessage(pair.want), State: state}
+			for _, pt := range []api.Part{
+				{Type: "tool-执行 RAW_COMMAND", Input: json.RawMessage(body), State: state},
+				{Type: "dynamic-tool", ToolName: "ACP", Input: json.RawMessage(`{"args":` + body + `}`), State: state},
+			} {
+				if msgPhaseKind(&pt) != msgPhaseKind(&native) || msgRowFor(&pt) != msgRowFor(&native) {
+					t.Fatalf("%s %s: %+v vs %+v", pair.op, state, msgRowFor(&pt), msgRowFor(&native))
+				}
+				if pair.native == "Bash" {
+					var m api.Message
+					m.Message.Parts = []api.Part{{Type: "text", Text: "before"}, pt, {Type: "text", Text: "after"}}
+					g := msgGroup{phases: []msgPhase{{kind: "running", items: []int{1}}}}
+					if got := msgActivityDescription(&m, &g); got != desc {
+						t.Fatalf("activity description = %q", got)
+					}
+					g.phases[0].items = []int{1, 1}
+					if msgActivityDescription(&m, &g) != "" {
+						t.Fatal("a single description cannot represent multiple calls")
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestHdcStepKindAndReadableFallback(t *testing.T) {
 	i18n.SetLanguage("en")
 	if got := hdcStepKind("mcp_tools_bash"); got != "command" {

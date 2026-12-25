@@ -7,6 +7,8 @@ package acproutes
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -19,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -36,6 +39,9 @@ type Service struct {
 	// sets it).
 	Runs SubagentRuns
 	Now  func() time.Time
+	// DB 用于查询内置远程 ACP Provider；FetchRemoteQuota 可在单测中注入远端额度拉取。
+	DB               func() *sql.DB
+	FetchRemoteQuota func(ctx context.Context, baseURL, token string) ([]remoteacp.QuotaWindow, error)
 }
 
 func (s *Service) now() float64 {
@@ -221,16 +227,156 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-// GET /api/acp/agy-usage → {windows}, or 500 {error}.
-func (s *Service) agyUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	rows, err := s.ReadAgyUsage(r.Context())
-	if _, ok := err.(deferErr); ok {
-		return httpx.ErrDefer
-	}
-	if err != nil {
-		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+type remoteQuotaRow struct {
+	id         string
+	acpCommand string
+	acpArgs    []string
+	baseURL    string
+	apiKey     string
+	acpEnv     map[string]string
+}
+
+func parseArgsJSON(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func parseEnvJSON(raw string) map[string]string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var rawMap map[string]any
+	if err := json.Unmarshal([]byte(raw), &rawMap); err != nil {
+		return nil
+	}
+	out := make(map[string]string, len(rawMap))
+	for k, v := range rawMap {
+		if sv, ok := v.(string); ok {
+			out[k] = sv
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func hasExplicitRemoteEnv(env map[string]string) bool {
+	for _, k := range []string{"AGY_ACP_URL", "REMOTE_ACP_URL", remoteacp.EnvURL} {
+		if strings.TrimSpace(env[k]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveRemoteQuotaRow 尝试将 providers 表行解析为远端额度查询配置及优先级。
+func resolveRemoteQuotaRow(row remoteQuotaRow) (*remoteacp.Config, int, bool) {
+	if cfg, ok := remoteacp.ResolveProviderConfig(row.acpCommand, row.acpArgs, row.baseURL, row.apiKey, row.acpEnv); ok {
+		cmd := strings.ToLower(strings.TrimSpace(row.acpCommand))
+		switch {
+		case cmd == "agy":
+			return cfg, 0, true
+		case remoteacp.IsBuiltinRemoteCommand(row.acpCommand):
+			return cfg, 1, true
+		default:
+			return cfg, 2, true
+		}
+	}
+	if hasExplicitRemoteEnv(row.acpEnv) {
+		if cfg, ok := remoteacp.ResolveProviderConfig("", row.acpArgs, row.baseURL, row.apiKey, row.acpEnv); ok {
+			return cfg, 3, true
+		}
+	}
+	return nil, 0, false
+}
+
+func scanRemoteQuotaRow(scan func(dest ...any) error) (remoteQuotaRow, bool) {
+	var id, cmd, argsRaw, baseURL, apiKey, envRaw sql.NullString
+	if err := scan(&id, &cmd, &argsRaw, &baseURL, &apiKey, &envRaw); err != nil {
+		return remoteQuotaRow{}, false
+	}
+	return remoteQuotaRow{
+		id:         id.String,
+		acpCommand: cmd.String,
+		acpArgs:    parseArgsJSON(argsRaw.String),
+		baseURL:    baseURL.String,
+		apiKey:     apiKey.String,
+		acpEnv:     parseEnvJSON(envRaw.String),
+	}, true
+}
+
+// findRemoteQuotaTarget 查询指定 ID 或优先级最高的已启用内置远程 ACP Provider。
+func (s *Service) findRemoteQuotaTarget(ctx context.Context, providerID string) (*remoteacp.Config, bool) {
+	if s.DB == nil {
+		return nil, false
+	}
+	db := s.DB()
+	if db == nil {
+		return nil, false
+	}
+	if providerID != "" {
+		row := db.QueryRowContext(ctx,
+			`SELECT "id", "acp_command", "acp_args", "base_url", "api_key", "acp_env" FROM "providers" WHERE "id" = ? AND "type" = 'acp' LIMIT 1`,
+			providerID,
+		)
+		parsed, ok := scanRemoteQuotaRow(row.Scan)
+		if !ok {
+			return nil, false
+		}
+		cfg, _, matched := resolveRemoteQuotaRow(parsed)
+		return cfg, matched
+	}
+	rows, err := db.QueryContext(ctx,
+		`SELECT "id", "acp_command", "acp_args", "base_url", "api_key", "acp_env" FROM "providers" WHERE "type" = 'acp' AND "enabled" = 1`,
+	)
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+	var best *remoteacp.Config
+	bestRank := math.MaxInt
+	for rows.Next() {
+		parsed, ok := scanRemoteQuotaRow(rows.Scan)
+		if !ok {
+			continue
+		}
+		cfg, rank, matched := resolveRemoteQuotaRow(parsed)
+		if matched && rank < bestRank {
+			best = cfg
+			bestRank = rank
+			if bestRank == 0 {
+				break
+			}
+		}
+	}
+	return best, best != nil
+}
+
+// remoteWindows 拉取远端 ACP 服务额度并转换为标准 Window 切片。
+func (s *Service) remoteWindows(ctx context.Context, cfg *remoteacp.Config) ([]Window, error) {
+	fetch := s.FetchRemoteQuota
+	if fetch == nil {
+		fetch = remoteacp.FetchQuota
+	}
+	items, err := fetch(ctx, cfg.BaseURL, cfg.Token)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]Window, len(items))
+	for i, w := range items {
+		rows[i] = Window{Group: w.Group, Window: w.Window, Remaining: w.Remaining, ResetsAt: w.ResetsAt}
+	}
+	return rows, nil
+}
+
+func writeWindows(w http.ResponseWriter, r *http.Request, rows []Window) {
 	list := make([]any, len(rows))
 	for i, row := range rows {
 		list[i] = row.Object()
@@ -238,5 +384,64 @@ func (s *Service) agyUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	o := jsonx.NewObject()
 	o.Set("windows", list)
 	httpx.JSON(w, r, 200, o)
+}
+
+// GET /api/acp/agy-usage → {windows}, or 500 {error}.
+func (s *Service) agyUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	providerID := strings.TrimSpace(r.URL.Query().Get("providerId"))
+	source := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("source")))
+
+	if providerID != "" {
+		if cfg, ok := s.findRemoteQuotaTarget(r.Context(), providerID); ok {
+			rows, err := s.remoteWindows(r.Context(), cfg)
+			if err != nil {
+				httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+				return nil
+			}
+			writeWindows(w, r, rows)
+			return nil
+		}
+		if source == "remote" {
+			httpx.Error(w, r, http.StatusInternalServerError, "remote ACP provider not configured")
+			return nil
+		}
+	}
+	if source == "remote" {
+		cfg, ok := s.findRemoteQuotaTarget(r.Context(), "")
+		if !ok {
+			httpx.Error(w, r, http.StatusInternalServerError, "no remote ACP provider configured")
+			return nil
+		}
+		rows, err := s.remoteWindows(r.Context(), cfg)
+		if err != nil {
+			httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+			return nil
+		}
+		writeWindows(w, r, rows)
+		return nil
+	}
+
+	rows, err := s.ReadAgyUsage(r.Context())
+	if _, ok := err.(deferErr); ok {
+		return httpx.ErrDefer
+	}
+	if err == nil && len(rows) > 0 {
+		writeWindows(w, r, rows)
+		return nil
+	}
+	if cfg, ok := s.findRemoteQuotaTarget(r.Context(), ""); ok {
+		remoteRows, rerr := s.remoteWindows(r.Context(), cfg)
+		if rerr != nil {
+			httpx.Error(w, r, http.StatusInternalServerError, rerr.Error())
+			return nil
+		}
+		writeWindows(w, r, remoteRows)
+		return nil
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+		return nil
+	}
+	writeWindows(w, r, rows)
 	return nil
 }

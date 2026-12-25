@@ -172,4 +172,66 @@ describe('agy-acp launch env', () => {
             process.env.PATH = savedPath;
         }
     });
+
+    it('matches only official agy commands and exact python -u bridge scripts in isAgyInteraction', async () => {
+        const mod = await import('./acp-launch');
+        expect(mod.isAgyInteraction('agy')).toBe(true);
+        expect(mod.isAgyInteraction('agy-acp')).toBe(true);
+        expect(mod.isAgyInteraction('C:\\tools\\agy.exe')).toBe(true);
+        expect(mod.isAgyInteraction('/usr/local/bin/agy-acp')).toBe(true);
+
+        expect(mod.isAgyInteraction('python', ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(true);
+        expect(mod.isAgyInteraction('/venv/bin/python', ['-B', '/Users/me/Desktop/服务器/acp/agy_acp_v11.py'])).toBe(true);
+        expect(mod.isAgyInteraction('python', ['-B', 'other.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python', ['-B', '-c', 'agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/Users/me/agy_acp_run_v11.py', '--stdio'])).toBe(true);
+        expect(mod.isAgyInteraction('/opt/homebrew/bin/python3.12', ['-u', 'agy_acp_v11.py'])).toBe(true);
+        expect(mod.isAgyInteraction('C:\\Python312\\python.exe', ['-u', 'C:\\bridge\\agy_acp_v11.py'])).toBe(true);
+        expect(mod.isAgyInteraction('D:\\venv\\Scripts\\python3.12.exe', ['-u', 'D:\\bridge\\agy_acp_run_v11.py'])).toBe(true);
+        expect(mod.isAgyInteraction('Python3.exe', ['-u', 'D:\\bridge\\agy_acp_v11.py'])).toBe(true);
+
+        // 原 isAgyCommand 保持不变，不识别 Python 桥接
+        expect(mod.isAgyCommand('python3')).toBe(false);
+
+        // 绝不误认其他 Python、-c/-m、缺 -u 或非精确脚本名
+        expect(mod.isAgyInteraction('python3.11', ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python2', ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('mypython', ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('py', ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-c', 'agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-m', 'agy_acp_v11'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '-c', 'agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '-m', 'agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-B', '-u', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '-B', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/other.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/my_agy_acp_v11.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/agy_acp_v11.py.bak'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/agy_acp_v12.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/agy_acp_v11.py/evil.py'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/agy_acp_v11.py/'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u', '/opt/bridge/AGY_ACP_V11.PY'])).toBe(false);
+        expect(mod.isAgyInteraction('python3', [])).toBe(false);
+        expect(mod.isAgyInteraction('python3', ['-u'])).toBe(false);
+        expect(mod.isAgyInteraction('python3')).toBe(false);
+        expect(mod.isAgyInteraction('python3', null)).toBe(false);
+        expect(mod.isAgyInteraction('C:\\bridge\\agy_acp_v11.py')).toBe(false);
+        expect(mod.isAgyInteraction('gemini', ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(false);
+
+        // 内置远程 ACP 命令与 alma-server remote-acp-stdio 子命令识别
+        expect(mod.isAgyInteraction('remote-acp')).toBe(true);
+        expect(mod.isAgyInteraction('alma-remote-acp')).toBe(true);
+        expect(mod.isAgyInteraction('agy-remote')).toBe(true);
+        expect(mod.isAgyInteraction('agy-remote-acp')).toBe(true);
+        expect(mod.isAgyInteraction('__alma_remote_acp__')).toBe(true);
+        expect(mod.isAgyInteraction('C:\\tools\\AGY-REMOTE.EXE')).toBe(true);
+        expect(mod.isAgyInteraction('/Applications/Alma.app/Contents/Resources/alma-server/go/alma-server', ['remote-acp-stdio'])).toBe(true);
+        expect(mod.isAgyInteraction('C:\\Program Files\\Alma\\go\\alma-server.exe', ['remote-acp-stdio'])).toBe(true);
+        expect(mod.isAgyInteraction('alma-server', ['serve'])).toBe(false);
+        expect(mod.isAgyInteraction('alma-server', [])).toBe(false);
+        expect(mod.isAgyInteraction('node', ['remote-acp-stdio'])).toBe(false);
+        expect(mod.isAgyCommand('remote-acp')).toBe(false);
+        expect(mod.isAgyCommand('alma-server')).toBe(false);
+    });
 });

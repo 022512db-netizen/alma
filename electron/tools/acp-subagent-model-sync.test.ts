@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Provider } from '../database-sqlite';
 
 const mocks = vi.hoisted(() => ({
     syncAcpSessionModel: vi.fn(async () => 'config_option'),
@@ -29,8 +33,23 @@ vi.mock('../ai-model', () => ({
     getStatelessResponsesProviderOptions: vi.fn(),
 }));
 
-import { prepareACPSubagentModel, resolveEffectiveACPSubagentModelId, resolveFallbackSubagentModel } from './agentExecutor';
+import { buildACPConfigForProvider, prepareACPSubagentModel, resolveEffectiveACPSubagentModelId, resolveFallbackSubagentModel } from './agentExecutor';
 import type { TaskRecord } from './taskManager';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+    const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+}
+
+afterEach(() => {
+    while (tempDirs.length) {
+        rmSync(tempDirs.pop()!, { recursive: true, force: true });
+    }
+    delete process.env.ALMA_GO_BIN;
+});
 
 function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
     return {
@@ -104,6 +123,88 @@ describe('ACP subagent model and reasoning effort sync', () => {
             })
         ).toBe('Gemini Helium (Fast)');
         expect(resolveEffectiveACPSubagentModelId('claude-code-acp', 'Opus (recommended)')).toBe('opus');
+        expect(resolveEffectiveACPSubagentModelId('python3', 'Gemini 3 Pro (High)', undefined, ['-u', '/opt/bridge/agy_acp_v11.py'])).toBe(
+            'Gemini 3 Pro (High)'
+        );
+        expect(
+            resolveEffectiveACPSubagentModelId('C:\\Python312\\python.exe', 'Gemini Helium (Fast)', undefined, [
+                '-u',
+                'C:\\bridge\\agy_acp_run_v11.py',
+            ])
+        ).toBe('Gemini Helium (Fast)');
+        expect(resolveEffectiveACPSubagentModelId('python3', 'Gemini 3 Pro (High)', undefined, ['-u', '/opt/bridge/other.py'])).toBe('gemini');
+        expect(resolveEffectiveACPSubagentModelId('python3', 'Gemini 3 Pro (High)', undefined, ['-c', 'agy_acp_v11.py'])).toBe('gemini');
+        expect(resolveEffectiveACPSubagentModelId('python3', 'Gemini 3 Pro (High)', undefined, ['-m', 'agy_acp_v11'])).toBe('gemini');
+        expect(resolveEffectiveACPSubagentModelId('remote-acp', 'Gemini 3 Pro (High)')).toBe('Gemini 3 Pro (High)');
+        expect(resolveEffectiveACPSubagentModelId('/opt/alma/go/alma-server', 'Gemini Helium (XHigh)', undefined, ['remote-acp-stdio'])).toBe(
+            'Gemini Helium (XHigh)'
+        );
+        expect(
+            resolveEffectiveACPSubagentModelId('', 'Gemini 3 Pro (High)', undefined, undefined, {
+                acpCommand: '',
+                baseURL: 'https://remote.example.com',
+                apiKey: 'tok-subagent',
+            })
+        ).toBe('Gemini 3 Pro (High)');
+    });
+
+    it('passes provider.acpArgs when preserving explicit AGY bridge model IDs', async () => {
+        const rawModel = { sessionId: 'sess-agy', sessionResponse: { configOptions: [] } };
+        const languageModel = vi.fn(() => rawModel);
+
+        await prepareACPSubagentModel(
+            { languageModel },
+            { acpCommand: 'python3.12', acpArgs: ['-u', '/opt/bridge/agy_acp_v11.py'] },
+            'Gemini Helium (XHigh)'
+        );
+
+        expect(mocks.syncAcpSessionModel).toHaveBeenCalledWith(rawModel, 'Gemini Helium (XHigh)');
+    });
+
+    it('preserves model ID and reasoning effort for builtin remote ACP with empty acpCommand', async () => {
+        const rawModel = { sessionId: 'sess-remote', sessionResponse: { configOptions: [] } };
+        const languageModel = vi.fn(() => rawModel);
+
+        await prepareACPSubagentModel(
+            { languageModel },
+            { acpCommand: '', baseURL: 'https://remote.example.com', apiKey: 'tok-remote' },
+            'Gemini 3 Pro (High)',
+            'xhigh'
+        );
+
+        expect(mocks.syncAcpSessionModel).toHaveBeenCalledWith(rawModel, 'Gemini 3 Pro (High)');
+        expect(mocks.syncAcpSessionEffort).toHaveBeenCalledWith(rawModel, 'xhigh');
+    });
+
+    it('builds remote ACP subagent spawn config even when acpCommand is empty', async () => {
+        const tmp = makeTempDir('alma-subagent-go-');
+        const goBin = path.join(tmp, 'alma-server');
+        writeFileSync(goBin, '#!/bin/sh\n', { mode: 0o755 });
+        process.env.ALMA_GO_BIN = goBin;
+
+        const provider = {
+            id: 'remote-1',
+            name: 'Remote AGY',
+            type: 'acp',
+            acpCommand: '',
+            acpArgs: [],
+            baseURL: 'https://remote.example.com/',
+            apiKey: 'acp-provider',
+            acpEnv: {
+                REMOTE_ACP_TOKEN: 'tok-from-env',
+                REMOTE_ACP_BRIDGE: '1',
+            },
+        } as unknown as Provider;
+
+        const cfg = await buildACPConfigForProvider(provider, 'Gemini 3 Pro (High)', 'thread-parent', process.cwd());
+        expect(cfg.command).toBe(goBin);
+        expect(cfg.args).toEqual(['remote-acp-stdio']);
+        expect(cfg.requestThreadId).toBe('thread-parent');
+        expect(cfg.apiProviderEnv).toMatchObject({
+            ALMA_REMOTE_ACP_URL: 'https://remote.example.com',
+            ALMA_REMOTE_ACP_TOKEN: 'tok-from-env',
+            REMOTE_ACP_BRIDGE: '1',
+        });
     });
 
     it('falls back to thread model and permits explicit ACP models without an active turn context', async () => {

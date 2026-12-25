@@ -23,6 +23,39 @@ type Part = any;
 // by the clock. The tracker itself runs in milliseconds; the budget is for the
 // import.
 describe('SubagentDeltaTracker', { timeout: 30_000 }, () => {
+    it.each(['output-available', 'output-error'])('streams ACP descriptions and %s once between text parts', async state => {
+        const { SubagentDeltaTracker } = await import('./agentExecutor');
+        const t = new SubagentDeltaTracker();
+        const tool: Part = { type: 'dynamic-tool', toolName: 'Bash', toolCallId: 'acp-1', state: 'input-streaming', input: {} };
+        const parts: Part[] = [{ type: 'text', text: '开始' }, tool];
+        t.initializeWithParts(parts);
+        tool.input.description = '核对任务结果';
+        expect(t.computeDeltas('th', 'm', parts)).toMatchObject([
+            { type: 'part_update', partIndex: 1, updates: { input: { description: '核对任务结果' } } },
+        ]);
+        tool.state = state;
+        if (state === 'output-error') tool.errorText = 'failed';
+        else tool.output = 'done';
+        expect(t.computeDeltas('th', 'm', parts)).toMatchObject([
+            { type: 'part_update', partIndex: 1, updates: { state, ...(tool.errorText ? { errorText: 'failed' } : { output: 'done' }) } },
+        ]);
+        expect(t.computeDeltas('th', 'm', parts)).toEqual([]);
+        parts.push({ type: 'text', text: '结束' });
+        expect(t.computeDeltas('th', 'm', parts)).toMatchObject([{ type: 'part_add', part: { text: '结束' } }]);
+    });
+
+    it('patches nested workpc arguments even when the SDK changes a description in place', async () => {
+        const { SubagentDeltaTracker } = await import('./agentExecutor');
+        const tracker = new SubagentDeltaTracker();
+        const args = { command: 'pnpm typecheck', description: '检查文件' };
+        const input = { ServerName: 'workpc', ToolName: 'workpc_run_command', Arguments: args };
+        const parts: Part[] = [{ type: 'tool-执行命令', toolCallId: 'cmd', state: 'input-available', input }];
+        tracker.initializeWithParts(parts);
+        args.description = '检查类型';
+        expect(tracker.computeDeltas('t', 'm', parts)).toMatchObject([{ type: 'part_update', updates: { input } }]);
+        expect(tracker.computeDeltas('t', 'm', parts)).toEqual([]);
+    });
+
     it('does not re-emit parts that did not change, and emits the ones that did', async () => {
         const { SubagentDeltaTracker } = await import('./agentExecutor');
         const t = new SubagentDeltaTracker();

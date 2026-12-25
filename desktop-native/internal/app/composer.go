@@ -611,21 +611,83 @@ func cmpChipLogoColor(p *theme.Palette, ptype, picon string) ui.Color {
 	return p.Foreground
 }
 
+// acpModelBrand 按模型 ID 或名称解析 ACP 模型的品牌图标键。
+func acpModelBrand(modelID, modelName string) string {
+	resolve := func(raw string) string {
+		key, _, brand := cmpVendor(raw)
+		if key == "anthropic" {
+			return "Claude"
+		}
+		if brand != "" && provBrand(brand) != nil {
+			return brand
+		}
+		return ""
+	}
+	if b := resolve(modelID); b != "" {
+		return b
+	}
+	lowerID := strings.ToLower(strings.TrimSpace(modelID))
+	if i := strings.LastIndex(lowerID, "/"); i >= 0 {
+		lowerID = lowerID[i+1:]
+	}
+	lowerName := strings.ToLower(strings.TrimSpace(modelName))
+	switch {
+	case strings.Contains(lowerID, "claude") || strings.Contains(lowerName, "claude") ||
+		isClaudeAlias(lowerID) || isClaudeAlias(lowerName):
+		return "Claude"
+	case strings.Contains(lowerID, "gemini") || strings.Contains(lowerName, "gemini"):
+		return "Gemini"
+	}
+	if b := resolve(modelName); b != "" {
+		return b
+	}
+	return ""
+}
+
+// isClaudeAlias 判断简写名称是否属于 Claude 模型系列。
+func isClaudeAlias(s string) bool {
+	for _, prefix := range []string{"opus", "sonnet", "haiku"} {
+		if s == prefix || strings.HasPrefix(s, prefix+"-") || strings.HasPrefix(s, prefix+" ") || strings.HasPrefix(s, prefix+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// cmpModelLogo 渲染已选模型图标，ACP 模型优先展示对应模型品牌图标。
+func cmpModelLogo(c *ui.Context, p *theme.Palette, ptype, picon, modelID, modelName string, size float32, color ui.Color) {
+	if ptype == "acp" {
+		if brand := acpModelBrand(modelID, modelName); brand != "" {
+			if svg := provBrand(brand); svg != nil {
+				ui.Icon(c, svg).Size(size, size).Shrink(0).TextColor(color)
+				return
+			}
+		}
+	}
+	provLogo(c, p, ptype, picon, size, color)
+}
+
 // cmpModelChip is PromptInputModelCombobox's trigger: the provider logo,
 // the model's label and a chevron.
 func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, showLabel bool) {
 	label := ""
+	mid := ""
 	ptype, picon := "", ""
 	for i := range a.cmp.models {
 		if m := &a.cmp.models[i]; m.Key() == cur {
-			label, ptype, picon = cmpModelLabel(m), m.ProviderType, cmpIcon(m)
+			label, mid, ptype, picon = cmpModelLabel(m), m.ID, m.ProviderType, cmpIcon(m)
 		}
 	}
 	if label == "" {
 		for _, m := range a.models {
 			if m.Key() == cur {
-				label = m.DisplayName()
+				label, mid = m.DisplayName(), m.ID
 			}
+		}
+	}
+	if mid == "" && cur != "" {
+		if i := strings.IndexByte(cur, ':'); i >= 0 {
+			mid = cur[i+1:]
 		}
 	}
 	if label == "" && cur != "" {
@@ -652,7 +714,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		if ptype == "" {
 			// m2: ProviderLogo draws nothing without a provider type.
 		} else {
-			provLogo(c, p, ptype, picon, iconSize, cmpChipLogoColor(p, ptype, picon))
+			cmpModelLogo(c, p, ptype, picon, mid, label, iconSize, cmpChipLogoColor(p, ptype, picon))
 		}
 		// hidden @xl/toolbar:inline, the label and the chevron (kept without
 		// a logo, which would leave the button empty). Shown, the label is

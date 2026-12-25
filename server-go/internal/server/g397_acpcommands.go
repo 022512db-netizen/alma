@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 )
 
 // G397: GET /api/threads/:threadId/providers/:providerId/acp-commands for
@@ -48,8 +49,34 @@ func (s *Server) acpCommandsGo(ctx context.Context, db *sql.DB, threadID, provid
 // error).
 func acpCommandsConfig(ctx context.Context, db *sql.DB, threadID string, p *jsonx.Object, mcpServer func(context.Context, string) (*acpsession.MCPServer, error), host acpsession.Host, getwd func() (string, error)) (nodebridge.TurnACPConfig, bool) {
 	var none nodebridge.TurnACPConfig
-	acpCommand, ok := p.Val("acpCommand").(string)
+	acpCommand, ok := optString(p.Val("acpCommand"))
 	if !ok {
+		return none, false
+	}
+	args := []string{}
+	switch a := p.Val("acpArgs").(type) {
+	case nil:
+	case []any:
+		for _, x := range a {
+			sx, ok := x.(string)
+			if !ok {
+				return none, false
+			}
+			args = append(args, sx)
+		}
+	default:
+		return none, false
+	}
+	baseURL, ok := optString(p.Val("baseURL"))
+	if !ok {
+		return none, false
+	}
+	apiKey, ok := optString(p.Val("apiKey"))
+	if !ok {
+		return none, false
+	}
+	remoteCfg, isRemote := remoteacp.ResolveProviderConfig(acpCommand, args, baseURL, apiKey, acpsession.AcpUserEnv(p.Val("acpEnv")))
+	if !isRemote && p.Val("acpCommand") == nil {
 		return none, false
 	}
 	wsPath, ok := acpCommandsWorkspace(ctx, db, threadID)
@@ -74,32 +101,6 @@ func acpCommandsConfig(ctx context.Context, db *sql.DB, threadID string, p *json
 	} else if v := p.Val("acpMcpServerIds"); v != nil && !isEmptyArray(v) {
 		return none, false
 	}
-	args := []string{}
-	switch a := p.Val("acpArgs").(type) {
-	case nil:
-	case []any:
-		for _, x := range a {
-			sx, ok := x.(string)
-			if !ok {
-				return none, false
-			}
-			args = append(args, sx)
-		}
-	default:
-		return none, false
-	}
-	authMethodID := ""
-	if acpCommand != "claude-code-acp" && !acpsession.IsAgyCommand(acpCommand) {
-		configured, ok := p.Val("acpAuthMethodId").(string)
-		if !ok && p.Val("acpAuthMethodId") != nil {
-			return none, false
-		}
-		authMethodID = acpsession.AcpAuthMethodFor(acpCommand, configured)
-	}
-	apiKey, ok := p.Val("apiKey").(string)
-	if !ok && p.Val("apiKey") != nil {
-		return none, false
-	}
 	cwd := wsPath
 	if cwd == "" {
 		wd, err := getwd()
@@ -107,6 +108,36 @@ func acpCommandsConfig(ctx context.Context, db *sql.DB, threadID string, p *json
 			return none, false
 		}
 		cwd = wd
+	}
+	if isRemote {
+		mergedEnv := acpsession.WithAcpUserEnv(nil, p.Val("acpEnv"))
+		if mergedEnv == nil {
+			mergedEnv = map[string]*string{}
+		}
+		for k, v := range remoteacp.ConfigToEnv(remoteCfg) {
+			mergedEnv[k] = v
+		}
+		c := nodebridge.TurnACPConfig{
+			Command:        remoteacp.InternalCommand,
+			Args:           []string{},
+			Cwd:            cwd,
+			AuthMethodID:   "",
+			APIProviderEnv: mergedEnv,
+		}
+		if remote, _ := acpWorkspaceAt(ctx, db, cwd); remote != "" {
+			c.MCPServers = acpsession.ConvertMCPServers(servers)
+		} else {
+			c.MCPServers = host.ConvertMCPServersLocal(servers)
+		}
+		return c, true
+	}
+	authMethodID := ""
+	if acpCommand != "claude-code-acp" && !acpsession.IsAgyInteraction(acpCommand, args) {
+		configured, ok := p.Val("acpAuthMethodId").(string)
+		if !ok && p.Val("acpAuthMethodId") != nil {
+			return none, false
+		}
+		authMethodID = acpsession.AcpAuthMethodFor(acpCommand, configured)
 	}
 	spawn := host.ResolveAcpSpawn(acpCommand, args)
 	c := nodebridge.TurnACPConfig{

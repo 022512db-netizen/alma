@@ -22,8 +22,8 @@ type ux29Line struct {
 	text string
 	// ptype/picon, for the model line: the provider's logo instead of
 	// icon, as the model picker shows it (after T3Code #31527).
-	ptype, picon string
-	tone         int // 0 muted, 1 warning, 2 error
+	ptype, picon, mid string
+	tone              int // 0 muted, 1 warning, 2 error
 }
 
 // ux29Lines is what the card says about t under its title.
@@ -36,7 +36,7 @@ func (a *App) ux29Lines(t *api.Thread, now time.Time) []ux29Line {
 		l := ux29Line{icon: sbISparkles, text: m}
 		for i := range a.cmp.models {
 			if cm := &a.cmp.models[i]; cm.Key() == t.Model {
-				l.ptype, l.picon = cm.ProviderType, cmpIcon(cm)
+				l.ptype, l.picon, l.mid = cm.ProviderType, cmpIcon(cm), cm.ID
 				break
 			}
 		}
@@ -111,7 +111,7 @@ func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.T
 						}
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 							if l.ptype != "" {
-								provLogo(c, p, l.ptype, l.picon, 12, fg)
+								cmpModelLogo(c, p, l.ptype, l.picon, l.mid, l.text, 12, fg)
 							} else {
 								ui.Icon(c, l.icon).Size(12, 12).Shrink(0).TextColor(fg)
 							}

@@ -138,7 +138,8 @@ type provState struct {
 	autoACP map[string]bool
 	// acpAsked: an ACP agent with no models yet, asked for its list once
 	// when its card first shows (provModelsSection).
-	acpAsked map[string]bool
+	acpAsked      map[string]bool
+	acpRemoteMode map[string]bool
 }
 
 // provPop is one open popover (combobox, test-model picker, icon picker).
@@ -177,6 +178,7 @@ func (a *App) provState() *provState {
 		st.proxyOpen = map[string]bool{}
 		st.autoACP = map[string]bool{}
 		st.acpAsked = map[string]bool{}
+		st.acpRemoteMode = map[string]bool{}
 	}
 	return st
 }

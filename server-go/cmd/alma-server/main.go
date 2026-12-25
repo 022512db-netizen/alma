@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/debugsrv"
 	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/server"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -185,8 +186,23 @@ func nodeBin() string {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// runRemoteACPStdio 直接以标准输入输出模式运行内置远程 ACP 客户端。
+func runRemoteACPStdio(run func(context.Context) error) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "alma-server: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 // execNode runs the Node CLI with our arguments and exits with its status.
 func execNode(argv []string) {
+	if len(argv) > 0 && argv[0] == "remote-acp-stdio" {
+		fmt.Fprintln(os.Stderr, "alma-server: remote-acp-stdio must not be forwarded to Node")
+		os.Exit(1)
+	}
 	cmd := exec.Command(nodeBin(), append([]string{nodeScript()}, argv...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	signal.Ignore(os.Interrupt) // the child gets the terminal's ^C itself
@@ -320,6 +336,12 @@ func resolvedExecPath() string {
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "remote-acp-stdio" {
+		if code := runRemoteACPStdio(remoteacp.RunStdioFromEnv); code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
 	argv := os.Args[1:]
 	o := parseArgs(argv)
 	if !o.err && o.command == "build-version" {
@@ -365,6 +387,10 @@ func main() {
 	os.Unsetenv("ALMA_SERVER_VERSIONS")
 	os.Unsetenv("ALMA_SERVER_HOME")
 	env, dataDir := prepareDaemonEnv(context.Background(), env, o)
+	execPath := resolvedExecPath()
+	if execPath != "" {
+		env = setEnv(env, "ALMA_GO_BIN", execPath)
+	}
 	fixed, _ := strconv.Atoi(os.Getenv("ALMA_NODE_PORT"))
 
 	srv := server.New(server.Config{
@@ -372,7 +398,7 @@ func main() {
 		Routes:       os.Getenv("ALMA_GO_ROUTES"),
 		DataDir:      dataDir,
 		Daemon:       o.daemon,
-		ExecPath:     resolvedExecPath(),
+		ExecPath:     execPath,
 		BuildVersion: strings.TrimSpace(buildVersion),
 		Child: nodechild.Config{
 			Node:   nodeBin(),

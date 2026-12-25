@@ -108,7 +108,7 @@ func SetConfigOption(ctx context.Context, m ModelTarget, configID, value string)
 // acp` and the agy-acp adapter alike: its ids are what it listed, and the
 // first word of one is another model or none (Discord: 思维怪怪).
 func NormalizeModelID(command, modelID string) string {
-	if IsAgyCommand(command) || IsDshCommand(command) || strings.HasPrefix(modelID, "[") {
+	if IsAgyCommand(command) || IsRemoteAcpCommand(command) || IsDshCommand(command) || strings.HasPrefix(modelID, "[") {
 		return modelID
 	}
 	upper := modelID != "" && modelID[0] >= 'A' && modelID[0] <= 'Z'
@@ -119,4 +119,12 @@ func NormalizeModelID(command, modelID string) string {
 		modelID = modelID[:i]
 	}
 	return strings.ToLower(modelID)
+}
+
+// NormalizeModelIDWithArgs 在保留内置远程 ACP 与旧 Python 桥接模型 ID 的前提下规范化模型名。
+func NormalizeModelIDWithArgs(command string, args []string, modelID string) string {
+	if IsAgyInteraction(command, args) || IsDshCommand(command) || strings.HasPrefix(modelID, "[") {
+		return modelID
+	}
+	return NormalizeModelID(command, modelID)
 }

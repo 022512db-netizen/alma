@@ -449,9 +449,9 @@ func (a *App) qwPaModelCombo(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 		label, fg = ed.model, p.Foreground
 	}
 	// The trigger is cmpModelChip's look: provider logo, label, chevron.
-	ptype, picon := "", ""
+	ptype, picon, mid := "", "", ""
 	if m := a.cmpModel(ed.model); m != nil {
-		ptype, picon = m.ProviderType, cmpIcon(m)
+		ptype, picon, mid = m.ProviderType, cmpIcon(m), m.ID
 	}
 	trig := ui.ButtonBase(c.Key("model-trig")).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).
 		Label(label).MaxWidth(320)
@@ -468,7 +468,7 @@ func (a *App) qwPaModelCombo(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 		if ptype == "" {
 			provLogo(c, p, "custom", "", iconSize, cmpChipLogoColor(p, "custom", ""))
 		} else {
-			provLogo(c, p, ptype, picon, iconSize, cmpChipLogoColor(p, ptype, picon))
+			cmpModelLogo(c, p, ptype, picon, mid, label, iconSize, cmpChipLogoColor(p, ptype, picon))
 		}
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(5).MaxLines(1).Ellipsis("…").Shrink(1)
 		ui.Icon(c, luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9).Shrink(0)

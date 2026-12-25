@@ -320,6 +320,13 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		rec.Set("runInBackground", runInBackground)
 		rec.Set("updatedAt", taskNow())
 		// G428: the call's own budget and effort (task.ts after resumeTask).
+		if res.FromCaller && res.Model != "" {
+			rec.Set("model", model)
+			if callEffort == "" {
+				rec.Set("reasoningEffort", jsjson.Undefined)
+				rec.Set("reasoningEffortFromCaller", false)
+			}
+		}
 		if maxSteps > 0 {
 			rec.Set("maxSteps", maxSteps)
 		}

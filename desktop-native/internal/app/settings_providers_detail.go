@@ -588,129 +588,141 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			argsPh = strings.Join(d.acpArgs, " ")
 		}
 	}
+	remoteMode := false
 	if d == nil {
 		provField(c, p, "name", provT("settings.providersUi.providerName"), func() {
 			a.provDebounced(c, p, st, "name-"+id, prov.Name, provT("settings.providersUi.providerNamePlaceholder"), false, func(v string) {
 				patch(map[string]any{"name": v}, func(x *api.ProvConfig) { x.Name = v })
 			})
 		})
+		remoteMode = st.provACPDetailIsRemote(prov)
+		provField(c, p, "acp-mode", provT("settings.providersUi.acpConnectionMode"), func() {
+			if next, changed := provACPModeBar(c, p, "acp-mode-"+id, remoteMode); changed {
+				st.acpRemoteMode[id] = next
+				remoteMode = next
+			}
+		})
 	}
-	ui.Column(c.Key("cmd")).Children(func() {
-		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
-			ui.Icon(c, siProvTerminal).Size(13, 13).TextColor(p.Foreground)
-			sLabel(c, p, provT("settings.providersUi.command"))
-		})
-		a.provDebounced(c, p, st, "cmd-"+id, prov.AcpCommand, cmdPh, false, func(v string) {
-			var val any = v
-			if v == "" {
-				val = nil
-			}
-			patch(map[string]any{"acpCommand": val}, func(x *api.ProvConfig) { x.AcpCommand = v })
-		})
-		provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(sgTight, 0, 0, 0)
-	})
-	provField(c, p, "args", provT("settings.providersUi.argumentsLabel"), func() {
-		a.provDebounced(c, p, st, "args-"+id, strings.Join(prov.AcpArgs, " "), argsPh, false, func(v string) {
-			args := strings.Fields(v)
-			if args == nil {
-				args = []string{}
-			}
-			patch(map[string]any{"acpArgs": args}, func(x *api.ProvConfig) { x.AcpArgs = args })
-		})
-		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgTight, 0, 0, 0)
-	})
-	if methods := a2ACPAuthMethods(prov.AcpCommand, models != nil); len(methods) > 0 { // a2_settings.go
-		provField(c, p, "auth", provT("settings.providersUi.authenticationMethod"), func() {
-			cur := prov.AcpAuthMethodID
-			if cur == "" {
-				cur = "none"
-			}
-			opts := []selOpt{{"none", provT("settings.providersUi.noneSkipAuth")}}
-			desc := provT("settings.providersUi.selectAuthMethodHint")
-			for _, m := range methods {
-				opts = append(opts, selOpt{m.id, provT(m.name)})
-				if m.id == prov.AcpAuthMethodID {
-					desc = provT(m.desc)
-				}
-			}
-			if v, ok := a.provFitSelect(c, p, "prov-acp-auth-"+id, cur, opts); ok && v != cur {
+	if remoteMode {
+		a.provRemoteACPFields(c, p, st, prov)
+	} else {
+		ui.Column(c.Key("cmd")).Children(func() {
+			ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
+				ui.Icon(c, siProvTerminal).Size(13, 13).TextColor(p.Foreground)
+				sLabel(c, p, provT("settings.providersUi.command"))
+			})
+			a.provDebounced(c, p, st, "cmd-"+id, prov.AcpCommand, cmdPh, false, func(v string) {
 				var val any = v
-				if v == "none" {
-					val, v = nil, ""
+				if v == "" {
+					val = nil
 				}
-				patch(map[string]any{"acpAuthMethodId": val}, func(x *api.ProvConfig) { x.AcpAuthMethodID = v })
-			}
-			provHintText(c, p, desc).Margin(sgTight, 0, 0, 0)
+				patch(map[string]any{"acpCommand": val}, func(x *api.ProvConfig) { x.AcpCommand = v })
+			})
+			provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(sgTight, 0, 0, 0)
 		})
-	}
-	switch prov.AcpCommand {
-	case "agy":
-		ui.Text(c.Key("agy"), provT("settings.providersUi.runAgyAcpLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "commandcode":
-		// Its own key, passed as COMMAND_CODE_API_KEY in place of `cmd login` (Discord: ndemonctur).
-		a.provAPIKeyField(c, p, st, prov, "")
-		ui.Text(c.Key("commandcode"), provT("settings.providersUi.runCommandCodeLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "dsh":
-		// A DeepSeek key, passed as DEEPSEEK_API_KEY; else dsh's own sign-in (Discord: ivan_lu).
-		a.provAPIKeyField(c, p, st, prov, "")
-		ui.Text(c.Key("dsh"), provT("settings.providersUi.runDshLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "cursor-agent":
-		a.provAPIKeyField(c, p, st, prov, "")
-		ui.Text(c.Key("cursor"), provT("settings.providersUi.runCursorLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-	case "agy-acp":
-		// The community adapter drives agy's TUI — what Google's FAQ warns about.
-		ui.Column(c.Key("agy")).Gap(sgTextY).Children(func() {
-			ui.Text(c, provT("settings.providersUi.runAgyLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-			provNote(c, p, provT("settings.providersUi.agyTermsCaveat")).Margin(0)
+		provField(c, p, "args", provT("settings.providersUi.argumentsLabel"), func() {
+			a.provDebounced(c, p, st, "args-"+id, strings.Join(prov.AcpArgs, " "), argsPh, false, func(v string) {
+				args := strings.Fields(v)
+				if args == nil {
+					args = []string{}
+				}
+				patch(map[string]any{"acpArgs": args}, func(x *api.ProvConfig) { x.AcpArgs = args })
+			})
+			provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgTight, 0, 0, 0)
 		})
-	}
-	apiProvider := func(types map[string]bool, noneKey, linkedKey, unlinkedKey, emptyKey string) []*api.ProvConfig {
-		list := st.compatible(types)
-		provField(c, p, "apiprov", provT("settings.providersUi.apiProvider"), func() {
-			cur := prov.AcpAPIProviderID
-			if cur == "" {
-				cur = "none"
-			}
-			opts := []selOpt{{"none", provT(noneKey)}}
+		if methods := a2ACPAuthMethods(prov.AcpCommand, models != nil); len(methods) > 0 { // a2_settings.go
+			provField(c, p, "auth", provT("settings.providersUi.authenticationMethod"), func() {
+				cur := prov.AcpAuthMethodID
+				if cur == "" {
+					cur = "none"
+				}
+				opts := []selOpt{{"none", provT("settings.providersUi.noneSkipAuth")}}
+				desc := provT("settings.providersUi.selectAuthMethodHint")
+				for _, m := range methods {
+					opts = append(opts, selOpt{m.id, provT(m.name)})
+					if m.id == prov.AcpAuthMethodID {
+						desc = provT(m.desc)
+					}
+				}
+				if v, ok := a.provFitSelect(c, p, "prov-acp-auth-"+id, cur, opts); ok && v != cur {
+					var val any = v
+					if v == "none" {
+						val, v = nil, ""
+					}
+					patch(map[string]any{"acpAuthMethodId": val}, func(x *api.ProvConfig) { x.AcpAuthMethodID = v })
+				}
+				provHintText(c, p, desc).Margin(sgTight, 0, 0, 0)
+			})
+		}
+		switch prov.AcpCommand {
+		case "agy":
+			ui.Text(c.Key("agy"), provT("settings.providersUi.runAgyAcpLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+		case "commandcode":
+			// Its own key, passed as COMMAND_CODE_API_KEY in place of `cmd login` (Discord: ndemonctur).
+			a.provAPIKeyField(c, p, st, prov, "")
+			ui.Text(c.Key("commandcode"), provT("settings.providersUi.runCommandCodeLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+		case "dsh":
+			// A DeepSeek key, passed as DEEPSEEK_API_KEY; else dsh's own sign-in (Discord: ivan_lu).
+			a.provAPIKeyField(c, p, st, prov, "")
+			ui.Text(c.Key("dsh"), provT("settings.providersUi.runDshLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+		case "cursor-agent":
+			a.provAPIKeyField(c, p, st, prov, "")
+			ui.Text(c.Key("cursor"), provT("settings.providersUi.runCursorLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+		case "agy-acp":
+			// The community adapter drives agy's TUI — what Google's FAQ warns about.
+			ui.Column(c.Key("agy")).Gap(sgTextY).Children(func() {
+				ui.Text(c, provT("settings.providersUi.runAgyLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+				provNote(c, p, provT("settings.providersUi.agyTermsCaveat")).Margin(0)
+			})
+		}
+		apiProvider := func(types map[string]bool, noneKey, linkedKey, unlinkedKey, emptyKey string) []*api.ProvConfig {
+			list := st.compatible(types)
+			provField(c, p, "apiprov", provT("settings.providersUi.apiProvider"), func() {
+				cur := prov.AcpAPIProviderID
+				if cur == "" {
+					cur = "none"
+				}
+				opts := []selOpt{{"none", provT(noneKey)}}
+				for _, x := range list {
+					opts = append(opts, selOpt{x.ID, x.Name + " (" + x.Type + ")"})
+				}
+				if v, ok := a.provFitSelect(c, p, "prov-acp-api-"+id, cur, opts); ok && v != cur {
+					var val any = v
+					if v == "none" {
+						val, v = nil, ""
+					}
+					patch(map[string]any{"acpApiProviderId": val, "acpModelMapping": nil, "models": []string{}}, func(x *api.ProvConfig) {
+						x.AcpAPIProviderID, x.AcpModelMapping, x.Models = v, nil, []string{}
+					})
+				}
+				hint := provT(unlinkedKey)
+				if prov.AcpAPIProviderID != "" {
+					hint = provT(linkedKey)
+				}
+				provHintText(c, p, hint).Margin(sgTight, 0, 0, 0)
+				if len(list) == 0 {
+					provNote(c, p, provT(emptyKey))
+				}
+			})
+			return list
+		}
+		if prov.AcpCommand == "claude-code-acp" {
+			list := apiProvider(provAnthropicCompat, "settings.providersUi.noneUseAnthropicDirectly", "settings.providersUi.usesProviderKeyClaudeCode",
+				"settings.providersUi.runClaudeLoginHint", "settings.providersUi.noCompatibleProvidersAnthropic")
+			var linked *api.ProvConfig
 			for _, x := range list {
-				opts = append(opts, selOpt{x.ID, x.Name + " (" + x.Type + ")"})
-			}
-			if v, ok := a.provFitSelect(c, p, "prov-acp-api-"+id, cur, opts); ok && v != cur {
-				var val any = v
-				if v == "none" {
-					val, v = nil, ""
+				if x.ID == prov.AcpAPIProviderID {
+					linked = x
 				}
-				patch(map[string]any{"acpApiProviderId": val, "acpModelMapping": nil, "models": []string{}}, func(x *api.ProvConfig) {
-					x.AcpAPIProviderID, x.AcpModelMapping, x.Models = v, nil, []string{}
-				})
 			}
-			hint := provT(unlinkedKey)
-			if prov.AcpAPIProviderID != "" {
-				hint = provT(linkedKey)
-			}
-			provHintText(c, p, hint).Margin(sgTight, 0, 0, 0)
-			if len(list) == 0 {
-				provNote(c, p, provT(emptyKey))
-			}
-		})
-		return list
-	}
-	if prov.AcpCommand == "claude-code-acp" {
-		list := apiProvider(provAnthropicCompat, "settings.providersUi.noneUseAnthropicDirectly", "settings.providersUi.usesProviderKeyClaudeCode",
-			"settings.providersUi.runClaudeLoginHint", "settings.providersUi.noCompatibleProvidersAnthropic")
-		var linked *api.ProvConfig
-		for _, x := range list {
-			if x.ID == prov.AcpAPIProviderID {
-				linked = x
+			if linked != nil && linked.Type != "anthropic" {
+				a.provModelMapping(c, p, st, prov, linked)
 			}
 		}
-		if linked != nil && linked.Type != "anthropic" {
-			a.provModelMapping(c, p, st, prov, linked)
+		if prov.AcpCommand == "codex-acp" {
+			apiProvider(provOpenAICompat, "settings.providersUi.noneUseBuiltinAuth", "settings.providersUi.usesProviderKeyCodex",
+				"settings.providersUi.usesBuiltinCodexAuth", "settings.providersUi.noCompatibleProvidersOpenai")
 		}
-	}
-	if prov.AcpCommand == "codex-acp" {
-		apiProvider(provOpenAICompat, "settings.providersUi.noneUseBuiltinAuth", "settings.providersUi.usesProviderKeyCodex",
-			"settings.providersUi.usesBuiltinCodexAuth", "settings.providersUi.noCompatibleProvidersOpenai")
 	}
 	a.provAcpEnvSection(c, p, st, prov) // settings_providers_acpenv.go
 	if len(st.mcp) > 0 {
@@ -754,6 +766,10 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 	}
 	if models != nil {
 		models()
+	}
+	if remoteMode {
+		provNote(c, p, provT("settings.providersUi.remoteAcpNote")).Margin(0)
+		return
 	}
 	provInfoBox(c, p, "acp-install", provT("settings.providersUi.installation"), func() {
 		ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
@@ -927,6 +943,7 @@ func (a *App) provSetIcon(st *provState, id, v string) {
 // provCustomACPCard is a user-added ACP agent.
 func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
+	remoteMode := st.provACPDetailIsRemote(prov)
 	header := func() {
 		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
@@ -935,14 +952,29 @@ func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, 
 					provListBadge(c, p, "ACP")
 					provStatusBadge(c, p, prov.Enabled)
 				})
-				ui.Text(c, prov.AcpCommand+" "+strings.Join(prov.AcpArgs, " ")).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
+				sub := strings.TrimSpace(prov.AcpCommand + " " + strings.Join(prov.AcpArgs, " "))
+				if remoteMode {
+					if u := provRemoteACPURL(prov); u != "" {
+						sub = u
+					} else if sub == "" {
+						sub = provDefaultRemoteACPCommand
+					}
+				}
+				ui.Text(c, sub).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
 				provTestLine(c, p, st, id)
 			})
 			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if provDeleteBtn(c, p) {
 					st.confirmDelete, st.confirmOpen = id, true
 				}
-				a.provTestButton(c, p, st, prov, prov.AcpCommand == "" || st.testing[id])
+				var disabled bool
+				if remoteMode {
+					_, urlOK := provNormalizeRemoteACPURL(provRemoteACPURL(prov))
+					disabled = !urlOK || provRemoteACPToken(prov) == "" || st.testing[id]
+				} else {
+					disabled = prov.AcpCommand == "" || st.testing[id]
+				}
+				a.provTestButton(c, p, st, prov, disabled)
 				a.provEnableSwitch(c, p, st, prov)
 			})
 		})

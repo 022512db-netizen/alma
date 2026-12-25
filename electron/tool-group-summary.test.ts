@@ -58,6 +58,44 @@ describe('tool-group-summary', () => {
         expect(cleanToolGroupSummary('{"en":"1 other step","zh":"工具调用"}')).toBeNull();
     });
 
+    it('gives older desktops a temporary ACP caption without caching it or exposing the command', async () => {
+        const store = makeMemoryStore();
+        const args = { command: 'RAW_COMMAND', description: '检查类型' };
+        const input = { ServerName: 'workpc', ToolName: 'workpc_run_command', Arguments: args };
+        const parts = [{ type: 'tool-执行 RAW_COMMAND', input, toolCallId: 'a' }];
+        store.getMessage = () => ({ threadId: 'th', message: { role: 'assistant', parts } });
+        const mgr = new ToolGroupSummaryManager({ store, hasModel: async () => false });
+        const key = toolGroupSegmentKey('alma', ['a']);
+        const batch = [{ segmentKey: key, messageId: 'm', toolCallIds: ['a'] }];
+        expect((await mgr.resolveAlmaBatch('th', batch)).summaries[key]?.zh).toBe('检查类型');
+        expect((await mgr.resolveAlmaBatch('other', batch)).summaries).toEqual({});
+        args.description = '';
+        expect((await mgr.resolveAlmaBatch('th', batch)).summaries[key]?.zh).toBe('执行命令');
+        expect((await mgr.resolveAlmaBatch('th', batch, false)).summaries).toEqual({});
+        expect(store.rows.size).toBe(0);
+    });
+
+    it('uses structured ACP call descriptions instead of raw command titles for native summaries', async () => {
+        const store = makeMemoryStore();
+        const envelope = { ServerName: 'workpc', ToolName: 'workpc_run_command', Arguments: { command: 'RAW_COMMAND', description: '核对模型解析' } };
+        const parts = [
+            { type: 'tool-执行 RAW_COMMAND', input: envelope, toolCallId: 'a' },
+            { type: 'dynamic-tool', toolName: '执行 RAW_COMMAND', input: { args: envelope }, toolCallId: 'b', state: 'output-error' },
+        ];
+        store.getMessage = () => ({ threadId: 'th', message: { role: 'assistant', parts } });
+        const generate = vi.fn(async (_system: string, prompt: string) => {
+            expect(prompt).not.toContain('RAW_COMMAND');
+            return { text: '{"zh":"核对模型解析"}', model: 'test' };
+        });
+        const mgr = new ToolGroupSummaryManager({ store, generate, hasModel: async () => true });
+        const key = toolGroupSegmentKey('alma', ['a', 'b']);
+        await mgr.resolveAlmaBatch('th', [{ segmentKey: key, messageId: 'm', toolCallIds: ['a', 'b'] }], true);
+        await mgr.waitIdle();
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(generate.mock.calls[0][1]).toContain('2. Bash — 核对模型解析 [failed]');
+        expect(generate.mock.calls[0][1]).not.toContain('RAW_COMMAND');
+    });
+
     it('persists once and reuses without calling the tool model again', async () => {
         const store = makeMemoryStore();
         const generate = vi.fn(async () => ({

@@ -33,6 +33,8 @@ export interface ToolGroupCall {
     summary?: string;
     arg?: string;
     isError?: boolean;
+    /** Local-only caption for older desktop clients while the summary is pending. */
+    activityCaption?: ToolGroupSummaryText;
 }
 
 export interface ToolGroupInput {
@@ -322,16 +324,55 @@ function isStandaloneAlmaTool(name: string): boolean {
     return false;
 }
 
+const workpcActivityNames = new Map([
+    ['workpc_run_command', 'Bash'],
+    ['workpc_read_file', 'Read'],
+    ['workpc_write_file', 'Write'],
+    ['workpc_edit_file', 'Edit'],
+    ['workpc_find_files', 'Glob'],
+    ['workpc_grep', 'Grep'],
+    ['workpc_list_dir', 'LS'],
+]);
+
+const activityLabels: Record<string, ToolGroupSummaryText> = {
+    Bash: { en: 'Run command', zh: '执行命令', ja: 'コマンド実行', ru: 'Запуск команды' },
+    Read: { en: 'Read file', zh: '读取文件', ja: 'ファイル読み込み', ru: 'Чтение файла' },
+    Write: { en: 'Write file', zh: '写入文件', ja: 'ファイル書き込み', ru: 'Запись файла' },
+    Edit: { en: 'Edit file', zh: '编辑文件', ja: 'ファイル編集', ru: 'Правка файла' },
+    Glob: { en: 'Find files', zh: '查找文件', ja: 'ファイル検索', ru: 'Поиск файлов' },
+    Grep: { en: 'Search contents', zh: '搜索文件内容', ja: '内容を検索', ru: 'Поиск по файлам' },
+    LS: { en: 'List directory', zh: '查看目录', ja: '一覧表示', ru: 'Список файлов' },
+};
+
+function workpcCaption(name: string, input: unknown): ToolGroupSummaryText {
+    const arg = input as Record<string, unknown> | null;
+    for (const text of [arg?.toolSummary, arg?.description]) {
+        if (typeof text !== 'string' || !text.trim()) continue;
+        const caption = clipRunes(collapseWS(text.trim()), 90);
+        return { en: caption, zh: caption, ja: caption, ru: caption };
+    }
+    return activityLabels[name];
+}
+
 function partToToolCall(part: Record<string, unknown>): ToolGroupCall | null {
     const name = partToolName(part);
     if (!name) return null;
     const id = typeof part.toolCallId === 'string' ? part.toolCallId : '';
     if (!id) return null;
+    // AGY titles can contain the entire shell command. Use the structured
+    // operation and the same bounded key argument as a native call.
+    const input = part.input as Record<string, unknown> | null;
+    const envelope = (input?.args ?? input) as Record<string, unknown> | null;
+    const args = envelope?.Arguments;
+    const workpc = envelope?.ServerName === 'workpc' && typeof envelope.ToolName === 'string'
+        ? workpcActivityNames.get(envelope.ToolName)
+        : undefined;
     const state = typeof part.state === 'string' ? part.state : '';
     return {
         id,
-        name,
-        arg: keyArg(part.input),
+        name: workpc ?? name,
+        arg: keyArg(workpc ? args : part.input),
+        ...(workpc ? { activityCaption: workpcCaption(workpc, args) } : {}),
         isError: state === 'output-error' || state === 'output-denied',
     };
 }
@@ -431,22 +472,28 @@ export class ToolGroupSummaryManager {
     ): Promise<{ summaries: Record<string, ToolGroupSummaryText>; pending: string[] }> {
         const keys = [...new Set(segments.map(s => s.segmentKey).filter(Boolean))];
         const summaries = this.store.getBatch(keys);
-        if (!generate || !(await this.canGenerate())) {
-            return { summaries, pending: [] };
-        }
+        if (!generate) return { summaries, pending: [] };
+        const canGenerate = await this.canGenerate();
         const pending: string[] = [];
         let enqueued = 0;
         for (let i = segments.length - 1; i >= 0 && enqueued < MAX_PER_BATCH; i--) {
             const seg = segments[i];
             if (!seg.segmentKey || summaries[seg.segmentKey]) continue;
+            if (!seg.messageId || seg.toolCallIds.length === 0) continue;
+            const input = this.extractAlmaGroup(threadId, seg.messageId, seg.segmentKey, seg.toolCallIds);
+            if (!input || (threadId && input.threadId !== threadId)) continue;
+            // Return a provisional caption on the existing batch endpoint. Only
+            // generated summaries are persisted and pushed over the socket.
+            const caption = input.tools[0]?.activityCaption;
+            if (caption && seg.toolCallIds.length === 1 && seg.segmentKey === toolGroupSegmentKey('alma', seg.toolCallIds)) {
+                summaries[seg.segmentKey] = caption;
+            }
+            if (!canGenerate) continue;
             if (this.isActive(seg.segmentKey)) {
                 pending.push(seg.segmentKey);
                 continue;
             }
             if (this.isCooledDown(seg.segmentKey)) continue;
-            if (!seg.messageId || seg.toolCallIds.length === 0) continue;
-            const input = this.extractAlmaGroup(threadId, seg.messageId, seg.segmentKey, seg.toolCallIds);
-            if (!input) continue;
             if (this.enqueue(input)) {
                 pending.push(seg.segmentKey);
                 enqueued++;

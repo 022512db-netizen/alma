@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/remoteacp"
 )
 
 // G279c: buildAcpSessionConfig + agentLaunch + convertMcpServersToACPFormat
@@ -97,11 +98,31 @@ func UserContextWindow(provider *jsonx.Object, modelID string) int {
 var openAICompatible = map[string]bool{"openai": true, "deepseek": true, "azure": true, "custom": true,
 	"aihubmix": true, "volcengine": true, "zai-coding-plan": true}
 
+// mergeRemoteACPEnv 合并用户自定义 acpEnv 与规范化后的远程 ACP 环境变量。
+func mergeRemoteACPEnv(cfg *remoteacp.Config, rawUserEnv any) map[string]*string {
+	env := acpsession.WithAcpUserEnv(nil, rawUserEnv)
+	if env == nil {
+		env = map[string]*string{}
+	}
+	for k, v := range remoteacp.ConfigToEnv(cfg) {
+		env[k] = v
+	}
+	return env
+}
+
 // BuildTurnACPConfig is buildAcpSessionConfig + agentLaunch for an agent on
 // this computer, MCP servers in ACP's shape: prepare's acp.config.
 func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Object, modelID, workspacePath string) (*nodebridge.TurnACPConfig, error) {
 	acpCommand := str(provider, "acpCommand")
-	if acpCommand == "" {
+	args := strList(provider.Val("acpArgs"))
+	remoteCfg, isRemote := remoteacp.ResolveProviderConfig(
+		acpCommand,
+		args,
+		str(provider, "baseURL"),
+		str(provider, "apiKey"),
+		acpsession.AcpUserEnv(provider.Val("acpEnv")),
+	)
+	if !isRemote && acpCommand == "" {
 		return nil, errors.New("ACP command is required for ACP provider")
 	}
 	var servers []acpsession.MCPServer
@@ -116,6 +137,43 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		if s != nil {
 			servers = append(servers, *s)
 		}
+	}
+	if isRemote {
+		cwd := workspacePath
+		if cwd == "" {
+			if d.Cwd != nil {
+				cwd = d.Cwd()
+			} else {
+				cwd, _ = os.Getwd()
+			}
+		}
+		agentCmd := acpCommand
+		if agentCmd == "" {
+			agentCmd = remoteacp.InternalCommand
+		}
+		c := &nodebridge.TurnACPConfig{
+			Command:        remoteacp.InternalCommand,
+			Args:           []string{},
+			Cwd:            cwd,
+			Agent:          &nodebridge.TurnACPAgent{Command: agentCmd, Args: args},
+			APIProviderEnv: mergeRemoteACPEnv(remoteCfg, provider.Val("acpEnv")),
+		}
+		if compactWindow := UserContextWindow(provider, modelID); compactWindow > 0 {
+			c.CompactWindow = compactWindow
+		}
+		if workspacePath != "" && d.Workspace != nil {
+			_, additional := d.Workspace(ctx, workspacePath)
+			c.AdditionalDirectories = additional
+		}
+		exists := d.Exists
+		if exists == nil {
+			exists = func(p string) bool { _, err := os.Stat(p); return err == nil }
+		}
+		if cwd != "" && !exists(cwd) {
+			return nil, &AgentStartError{"The project folder " + cwd + " is not on this computer, so the agent can't start in it."}
+		}
+		c.MCPServers = d.Host.ConvertMCPServersLocal(servers)
+		return c, nil
 	}
 	mapping, _ := jsonx.AsObject(provider.Val("acpModelMapping"))
 	var env map[string]*string
@@ -211,7 +269,6 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		}
 	}
 
-	args := strList(provider.Val("acpArgs"))
 	spawn := d.Host.ResolveAcpSpawn(acpCommand, args)
 	cwd := workspacePath
 	if cwd == "" {

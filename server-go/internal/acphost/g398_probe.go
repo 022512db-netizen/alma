@@ -39,7 +39,7 @@ func (h *Host) ProbeSession(ctx context.Context, l ProbeLaunch) (int, error) {
 		Session:      jsjson.Obj("cwd", l.Cwd, "mcpServers", []any{}),
 		AuthMethodID: l.AuthMethodID,
 		Stderr:       h.d.Stderr,
-		Spawn:        h.d.Spawn,
+		Spawn:        defaultSpawnFunc(h.d.Spawn),
 	})
 	defer h.mgr.DisposeLoose(&acpsession.ModelAgent{Provider: p})
 	resp, err := p.InitSession(ctx, nil)

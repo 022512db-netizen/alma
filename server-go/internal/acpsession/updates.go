@@ -166,7 +166,7 @@ func (m *Manager) Observe(s *Session, model *acp.Model, h UpdateHooks) {
 	if h.HookContext == nil {
 		h.HookContext = func() (string, bool) { return "", false }
 	}
-	if IsAgyCommand(s.Config.Command) {
+	if IsAgyCommand(s.Config.Command) && !IsRemoteAcpCommand(s.Config.Command) {
 		s.agy = newAgySubagents(model.Inject, m.nest)
 	}
 	model.SetSessionUpdateObserver(func(n *jsjson.Object) *jsjson.Object { return m.observeUpdate(s, h, n) })
