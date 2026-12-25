@@ -92,6 +92,7 @@ function fakeProvider() {
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { isAcpProviderDead } from './acp-dispose';
 import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 
 // A project folder must be here: a missing one is an error, not a spawn that fails.
@@ -545,5 +546,39 @@ describe('the Context Window set on a Claude Code model', () => {
         expect(lastSession()).not.toHaveProperty('_meta');
         await acpSessionManager.getOrCreateSession('win3', 'codex', { ...config(), apiProviderEnv });
         expect(lastSession()).not.toHaveProperty('_meta');
+    });
+});
+
+describe('dead ACP session recovery', () => {
+    it('detects exited, signalled, or killed agent processes on provider or model', () => {
+        expect(isAcpProviderDead(null)).toBe(false);
+        expect(isAcpProviderDead({})).toBe(false);
+        expect(isAcpProviderDead({ agentProcess: { exitCode: null, signalCode: null, killed: false } })).toBe(false);
+        expect(isAcpProviderDead({ agentProcess: { exitCode: 1, signalCode: null, killed: false } })).toBe(true);
+        expect(isAcpProviderDead({ agentProcess: { exitCode: 0, signalCode: null, killed: false } })).toBe(true);
+        expect(isAcpProviderDead({ model: { agentProcess: { exitCode: null, signalCode: 'SIGTERM', killed: false } } })).toBe(true);
+        expect(isAcpProviderDead({ model: { agentProcess: { exitCode: null, signalCode: null, killed: true } } })).toBe(true);
+    });
+
+    it('recreates a session when the existing provider process has exited instead of reusing it', async () => {
+        const proc = { exitCode: null as number | null, signalCode: null as string | null, killed: false };
+        const firstFake = fakeProvider();
+        const firstProvider = { ...firstFake, model: Object.assign(firstFake.model, { agentProcess: proc }) };
+        const freshFake = fakeProvider();
+        const freshProvider = { ...freshFake, model: Object.assign(freshFake.model, { agentProcess: { exitCode: null, signalCode: null, killed: false } }) };
+
+        vi.mocked(createACPProvider)
+            .mockReturnValueOnce(firstProvider as never)
+            .mockReturnValueOnce(freshProvider as never);
+
+        const got1 = await acpSessionManager.getOrCreateSession('dead-1', 'codex', config());
+        expect(got1).toBe(firstProvider);
+        expect(await acpSessionManager.getOrCreateSession('dead-1', 'codex', config())).toBe(firstProvider);
+
+        proc.exitCode = 1;
+        const got2 = await acpSessionManager.getOrCreateSession('dead-1', 'codex', config());
+        expect(got2).toBe(freshProvider);
+        expect(got2).not.toBe(firstProvider);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(firstProvider, expect.anything());
     });
 });

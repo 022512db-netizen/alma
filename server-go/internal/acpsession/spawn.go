@@ -90,6 +90,14 @@ func (a *ModelAgent) SessionCancel(sessionID string) {
 	}
 }
 
+// IsDead reports whether the underlying ACP connection or process has exited.
+func (a *ModelAgent) IsDead() bool {
+	if m := a.Provider.Model(); m != nil {
+		return m.IsDead()
+	}
+	return false
+}
+
 // Close implements Agent (provider.cleanup()).
 func (a *ModelAgent) Close() { a.Provider.Cleanup() }
 

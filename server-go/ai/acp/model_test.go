@@ -581,3 +581,42 @@ func TestOfferedAuthMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestModelIsDead(t *testing.T) {
+	m := NewModel("", "", Settings{Command: "fake"})
+	if m.IsDead() {
+		t.Fatal("fresh unconnected model must not be reported dead")
+	}
+
+	exited := make(chan struct{})
+	m.mu.Lock()
+	m.proc = &AgentProcess{PID: 123, Exited: exited}
+	m.mu.Unlock()
+	if m.IsDead() {
+		t.Fatal("running process must not be reported dead")
+	}
+	close(exited)
+	if !m.IsDead() {
+		t.Fatal("model with exited process must be reported dead")
+	}
+
+	// Verify closed connection Done() is also detected.
+	a := newFakeAgent()
+	m2 := NewModel("", "", Settings{Command: "fake", Spawn: a.spawn(t)})
+	if err := m2.ConnectClient(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if m2.IsDead() {
+		t.Fatal("live connected model must not be reported dead")
+	}
+	_ = m2.proc.Stdout.Close()
+	_ = m2.proc.Stdin.Close()
+	select {
+	case <-m2.Connection().Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("connection did not close after pipe close")
+	}
+	if !m2.IsDead() {
+		t.Fatal("model with closed connection must be reported dead")
+	}
+}

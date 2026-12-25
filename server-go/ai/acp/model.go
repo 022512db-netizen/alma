@@ -325,6 +325,29 @@ func (m *Model) AgentPID() int {
 	return m.proc.PID
 }
 
+// IsDead reports whether an already-established ACP connection or agent process
+// has terminated. A brand-new Model that has not connected yet returns false.
+func (m *Model) IsDead() bool {
+	m.mu.Lock()
+	conn, proc := m.conn, m.proc
+	m.mu.Unlock()
+	if conn != nil {
+		select {
+		case <-conn.Done():
+			return true
+		default:
+		}
+	}
+	if proc != nil && proc.Exited != nil {
+		select {
+		case <-proc.Exited:
+			return true
+		default:
+		}
+	}
+	return false
+}
+
 // DebugLogPath is the ACP_AI_PROVIDER_DEBUG message log ("" when off).
 func (m *Model) DebugLogPath() string { return m.debug.Path() }
 
