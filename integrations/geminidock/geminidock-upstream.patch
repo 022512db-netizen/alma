@@ -1,0 +1,287 @@
+diff --git a/ax_helper.swift b/ax_helper.swift
+index f9a8c6e..026d8d2 100644
+--- a/ax_helper.swift
++++ b/ax_helper.swift
+@@ -1937,7 +1937,8 @@ func modelMatches(_ actual: String, target: String) -> Bool {
+     let a = actual.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+     let t = target.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+     if a.isEmpty || t.isEmpty { return false }
+-    return a == t || a.contains(t)
++    // A shorter name can also be a prefix of another tier. Do not silently send there.
++    return a == t
+ }
+ 
+ func findNextModelMenuItem(_ axApp: AXUIElement) -> AXUIElement? {
+@@ -1987,8 +1988,9 @@ func selectModelIfNeeded(
+     if !startModel.isEmpty { seen.append(startModel) }
+     var cur = startModel
+     var matched = false
+-    for _ in 0..<8 {
++    for _ in 0..<32 {
+         let nxt = pressNextModelAndWait(axApp, nextItem: nextItem, prevModel: cur)
++        if nxt == cur { break }
+         cur = nxt
+         if !nxt.isEmpty && !seen.contains(nxt) {
+             seen.append(nxt)
+@@ -2003,8 +2005,10 @@ func selectModelIfNeeded(
+     }
+     if !matched {
+         // 恢复原模型，避免残留状态变更
+-        for _ in 0..<8 where !startModel.isEmpty && cur != startModel {
+-            cur = pressNextModelAndWait(axApp, nextItem: nextItem, prevModel: cur)
++        for _ in 0..<32 where !startModel.isEmpty && cur != startModel {
++            let next = pressNextModelAndWait(axApp, nextItem: nextItem, prevModel: cur)
++            if next == cur { break }
++            cur = next
+         }
+         let avail = seen.joined(separator: ", ")
+         return (false, cur, false, seen, "当前模式/账号无法切换到模型「\(target)」，当前可切换模型：\(avail)")
+@@ -2439,7 +2443,7 @@ func dismissBackupLimitCardIfPresent(_ axApp: AXUIElement, waitTimeoutSec: Doubl
+ 
+ // MARK: - Background Prompt Input & Send
+ 
+-func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPostWait: Bool = false) -> (ok: Bool, backupSkipped: Bool, error: String?) {
++func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPostWait: Bool = false, quietConv: String? = nil) -> (ok: Bool, backupSkipped: Bool, error: String?) {
+     guard let mw = getMainWindow(axApp), let ta = findComposerTextArea(mw) else {
+         return (false, false, "未找到任务输入框(AXTextArea)")
+     }
+@@ -2489,6 +2493,16 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
+         }
+     }
+ 
++    if let cid = quietConv {
++        guard getGeminiApp()?.isActive == false, let b = findSidebarConversationById(w, convId: cid),
++              let field = findComposerTextArea(w), axString(field, kAXValueAttribute) == prompt else {
++            return (false, false, "发送前窗口或输入内容已变化，未发送")
++        }
++        let s = isElementOrRowSelected(b.element)
++        guard s.btnSelected || s.btnValueSelected || s.parentRowSelected else { return (false, false, "会话已切换，未发送") }
++        axPress(sendBtn)
++        return verifySubmitted(timeout: kSubmitVerifyHalfTimeoutSec * 2) ? (true, false, nil) : (false, false, "MAYBE_SENT：未确认发送，禁止重复派发")
++    }
+     axPress(sendBtn)
+ 
+     var backupSkipped = false
+@@ -2924,6 +2938,10 @@ if cmd == "self-test-wake-transition" {
+ }
+ 
+ func checkAccessibilityTrustedForGemini() -> Bool {
++    // Only prompt when explicitly requested during setup, never on normal chat turns.
++    let ask = cmd == "check" && args.contains("--request-access")
++    var options: [String: Any] = [:]
++    if ask { options[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String] = true }
+     if #available(macOS 27.3, *) {
+         // macOS 27.3 引入按应用授权（系统与 App 保护覆盖 / 辅助功能）；
+         // 仅授权 com.google.GeminiMacOS 时，全局 AXIsProcessTrusted() 会返回 false。
+@@ -2931,11 +2949,10 @@ func checkAccessibilityTrustedForGemini() -> Bool {
+         if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier"),
+            let keyRef = sym.assumingMemoryBound(to: Unmanaged<CFString>?.self).pointee {
+             let key = keyRef.takeUnretainedValue() as String
+-            let options = [key: kGeminiBundleID] as CFDictionary
+-            return AXIsProcessTrustedWithOptions(options)
++            options[key] = kGeminiBundleID
+         }
+     }
+-    return AXIsProcessTrusted()
++    return options.isEmpty ? AXIsProcessTrusted() : AXIsProcessTrustedWithOptions(options as CFDictionary)
+ }
+ 
+ let trusted = checkAccessibilityTrustedForGemini()
+@@ -3296,6 +3313,9 @@ if cmd == "dismiss-backup-prompt" {
+ }
+ 
+ if cmd == "dispatch" {
++    if args.contains("--alma-new-session") {
++        emitAndExit(JSONResult(ok: false, code: 13, error: "旧版 Alma 派发已停用，请重新连接后台会话。"))
++    }
+     var targetDir = ""
+     var mountDir: String? = nil
+     var prompt = ""
+@@ -3814,6 +3834,9 @@ if cmd == "conv-status" {
+ }
+ 
+ if cmd == "continue-conv" {
++    let quiet = args.contains("--alma-quiet")
++    let probe = args.contains("--alma-probe")
++    var expectedAccount = ""
+     var convId = ""
+     var mountDir = ""
+     var prompt = ""
+@@ -3832,11 +3855,17 @@ if cmd == "continue-conv" {
+         } else if args[i] == "--model", i + 1 < args.count {
+             targetModel = args[i + 1]
+             i += 2
++        } else if args[i] == "--alma-account", i + 1 < args.count {
++            expectedAccount = args[i+1]
++            i += 2
+         } else {
+             i += 1
+         }
+     }
+-    if convId.isEmpty || mountDir.isEmpty || prompt.isEmpty {
++    if probe && (!quiet || !prompt.isEmpty) {
++        emitAndExit(JSONResult(ok: false, code: 2, error: "后台探测禁止附带消息"))
++    }
++    if convId.isEmpty || mountDir.isEmpty || (!probe && prompt.isEmpty) {
+         emitAndExit(JSONResult(ok: false, code: 2, error: "continue-conv 需要 --conv-id、--mount-dir 与 --prompt 参数"))
+     }
+     let mountCanonical = canonicalPath(mountDir)
+@@ -3844,6 +3873,16 @@ if cmd == "continue-conv" {
+         emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法续跑", conv_id: convId, continued: false))
+     }
+     let axApp = AXUIElementCreateApplication(app.processIdentifier)
++    if quiet {
++        let screen = readScreenLockSleepSnapshot()
++        guard !screen.screenLocked, !screen.displayAsleep, !screen.isPasswordRequiredFailSafe,
++              !app.isActive, !expectedAccount.isEmpty, expectedAccount == resolveActiveUserAlias(),
++              readAuthorizedConnectedFolders().contains(mountCanonical),
++              let w = getMainWindow(axApp), getOpenPanel(axApp) == nil,
++              let input = findComposerTextArea(w), axString(input, kAXValueAttribute).isEmpty else {
++            emitAndExit(JSONResult(ok: false, code: 13, error: "Gemini 未处于可后台操作状态、存在草稿或授权已变更，未打开窗口。"))
++        }
++    }
+     // 先走统一安全窗口获取与 fail-safe 校验：真密码锁屏或唤醒失败时立刻 code=11 早退，严禁继续操作侧边栏。
+     switch getMainWindowWithSafeWakeDetailed(axApp) {
+     case .window:
+@@ -3881,7 +3920,7 @@ if cmd == "continue-conv" {
+             window_unavailable_reason: failure.reason.rawValue
+         ))
+     }
+-    dismissStaleDialogs(axApp)
++    if !quiet { dismissStaleDialogs(axApp) }
+ 
+     let search = findSidebarConversationWithScroll(axApp, convId: convId)
+     func finishContinue(_ res: JSONResult) -> Never {
+@@ -3939,9 +3978,16 @@ if cmd == "continue-conv" {
+     }
+ 
+     let allConnected = readAuthorizedConnectedFolders()
++    func selected(_ w: AXUIElement) -> Bool {
++        guard let button = findSidebarConversationById(w, convId: convId) else { return false }
++        let s = isElementOrRowSelected(button.element)
++        return s.btnSelected || s.btnValueSelected || s.parentRowSelected
++    }
+     var pressFallbackSelected = false
+-    let pressErr = axPress(btnNow)
+-    if pressErr != .success {
++    let pressErr: AXError = quiet && getMainWindow(axApp).map(selected) == true ? .success : axPress(btnNow)
++    // SwiftUI can replace the pressed row before AXPress returns. Quiet mode
++    // verifies the new row by ID in the wait below, even on AXError.failure.
++    if !quiet && pressErr != .success {
+         let alreadySelected: Bool
+         if let wNow = getMainWindow(axApp) {
+             alreadySelected = isSidebarConversationAlreadySelected(
+@@ -3972,7 +4018,7 @@ if cmd == "continue-conv" {
+ 
+     let settled = waitUntil(timeoutSec: kConvSwitchTimeoutSec, intervalMs: 60) {
+         guard let w2 = getMainWindow(axApp) else { return false }
+-        return findComposerTextArea(w2) != nil
++        return (!quiet || selected(w2)) && findComposerTextArea(w2) != nil
+     }
+     guard settled else {
+         finishContinue(JSONResult(
+@@ -4025,6 +4071,7 @@ if cmd == "continue-conv" {
+     }
+ 
+     if findBackupLimitContinueButton(wCheck) != nil {
++        if quiet { finishContinue(JSONResult(ok: false, code: 13, error: "会话正在等待手动确认")) }
+         let skipped = dismissBackupLimitCardIfPresent(axApp, waitTimeoutSec: 0.0)
+         if skipped {
+             finishContinue(JSONResult(
+@@ -4045,8 +4092,26 @@ if cmd == "continue-conv" {
+         }
+     }
+ 
+-    // 防串话护栏：核对目录芯片与正文均含本件 mount_dir 完整路径
+-    if !conversationMatchesMountDir(wCheck, mountCanonical: mountCanonical, allConnected: allConnected) ||
++    // Original Alma prompts use paths relative to the mount. The exact registered
++    // ID, account, unique folder chip and an Alma task marker are required together.
++    func quietSlotReady(_ w: AXUIElement) -> Bool {
++        guard !app.isActive, selected(w), expectedAccount == resolveActiveUserAlias(),
++              let input = findComposerTextArea(w), axString(input, kAXValueAttribute).isEmpty,
++              isConversationIdleAndReady(w),
++              conversationMatchesMountDir(w, mountCanonical: mountCanonical, allConnected: allConnected) else { return false }
++        var body: [String] = []
++        collectNonSidebarTexts(w, out: &body)
++        return body.contains { $0.contains(".gemini-task/alma-") && $0.contains("brief.md") || $0.contains("[gapp-pool] 初始化后台复用会话槽位（mount=\(mountCanonical)）") }
++    }
++    if quiet {
++        guard quietSlotReady(wCheck) else {
++            finishContinue(JSONResult(ok: false, code: 13, error: "未确认专用任务、目录、选中状态或空白输入框，不派发"))
++        }
++        if probe {
++            finishContinue(JSONResult(ok: true, code: 0, mount_dir: mountCanonical, conv_id: convId,
++                                      conv_found: true, in_progress: false, needs_attention: false, continued: false))
++        }
++    } else if !conversationMatchesMountDir(wCheck, mountCanonical: mountCanonical, allConnected: allConnected) ||
+        !conversationBodyHasMountPath(wCheck, mountCanonical: mountCanonical) {
+         finishContinue(JSONResult(
+             ok: false,
+@@ -4100,7 +4165,10 @@ if cmd == "continue-conv" {
+         }
+     }
+ 
+-    let sent = inputAndSendPromptBackground(axApp, prompt: prompt)
++    if quiet && getMainWindow(axApp).map(quietSlotReady) != true {
++        finishContinue(JSONResult(ok: false, code: 13, error: "后台会话已改变，未发送"))
++    }
++    let sent = inputAndSendPromptBackground(axApp, prompt: prompt, quietConv: quiet ? convId : nil)
+     if !sent.ok {
+         finishContinue(JSONResult(
+             ok: false,
+@@ -4741,6 +4809,55 @@ if cmd == "rename-conv" {
+     ))
+ }
+ 
++// Discover only models that Gemini can actually switch to. Never open the popup or send a prompt.
++if cmd == "list-models" {
++    guard let app = getGeminiApp(), !app.isActive, !readScreenLockSleepSnapshot().isPasswordRequiredFailSafe else {
++        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini 未运行、正在前台使用或屏幕已锁定"))
++    }
++    let ax = AXUIElementCreateApplication(app.processIdentifier)
++    guard let window = getMainWindow(ax), findStopButton(window) == nil,
++          let input = findComposerTextArea(window), axString(input, kAXValueAttribute).isEmpty,
++          let initial = readCurrentModelName(ax), !initial.isEmpty,
++          let next = findNextModelMenuItem(ax) else {
++        emitAndExit(JSONResult(ok: false, code: 13, error: "Gemini 正忙、有草稿或暂时无法轮换模型"))
++    }
++    let account = resolveActiveUserAlias()
++    // Optional on-device check exercises the same function as both dispatch paths.
++    if args.count == 3 && args[1] == "--verify" {
++        let target = args[2]
++        let result = selectModelIfNeeded(ax, targetModel: target)
++        let observed = readCurrentModelName(ax) ?? ""
++        if observed != initial { _ = selectModelIfNeeded(ax, targetModel: initial) }
++        let restored = readCurrentModelName(ax) == initial
++        let ok = restored && result.ok && modelMatches(observed, target: target)
++        emitAndExit(JSONResult(ok: ok, code: ok ? 0 : 14,
++            error: ok ? nil : (restored ? "无法确认目标模型" : "未能恢复初始模型"),
++            model_tier: observed, model_readable: !observed.isEmpty, model_changed: !restored))
++    }
++    var models = [initial]
++    var current = initial
++    var complete = false
++    for _ in 0..<32 {
++        let name = pressNextModelAndWait(ax, nextItem: next, prevModel: current)
++        if name.isEmpty || name == current { break }
++        current = name
++        if name == initial { complete = true; break }
++        if models.contains(name) { break }
++        models.append(name)
++    }
++    if readCurrentModelName(ax) != initial {
++        _ = selectModelIfNeeded(ax, targetModel: initial)
++    }
++    guard readCurrentModelName(ax) == initial, resolveActiveUserAlias() == account else {
++        emitAndExit(JSONResult(ok: false, code: 14, error: "账号变动或未恢复初始模型，请检查 Gemini 选择器"))
++    }
++    guard complete else {
++        emitAndExit(JSONResult(ok: false, code: 13, error: "未完成模型轮换，保留已有列表", model_tier: initial))
++    }
++    emitAndExit(JSONResult(ok: true, code: 0, active_user_alias: account, model_tier: initial,
++                           model_readable: true, model_changed: false, available_models: models))
++}
++
+ if cmd == "read-model" {
+     guard let app = getGeminiApp() else {
+         emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法读取模型档位", model_readable: false))

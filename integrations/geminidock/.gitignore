@@ -1,0 +1,8 @@
+# Runtime state created next to the installed bridge. Never commit it.
+GeminiDock/
+Gemini工作区/
+.geminidock-pool.json
+.geminidock-models.json
+.geminidock-leases/
+.geminidock-ui.lock
+__pycache__/
